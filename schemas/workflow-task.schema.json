@@ -38,7 +38,8 @@
       "enum": [
         "T1",
         "T2",
-        "T3"
+        "T3",
+        "T4"
       ]
     },
     "objective": {
@@ -335,7 +336,7 @@
       "additionalProperties": false,
       "required": ["tier", "source", "recordedAt"],
       "properties": {
-        "tier": { "enum": ["T1", "T2", "T3"] },
+        "tier": { "enum": ["T1", "T2", "T3", "T4"] },
         "source": { "enum": ["DEFAULT", "USER_REQUEST", "LEGACY_PRESERVED"] },
         "recordedAt": { "type": "string", "format": "date-time" },
         "userRequest": { "type": "string", "pattern": "\\S" }
@@ -369,14 +370,16 @@
             "enum": [
               "T1",
               "T2",
-              "T3"
+              "T3",
+              "T4"
             ]
           },
           "to": {
             "enum": [
               "T1",
               "T2",
-              "T3"
+              "T3",
+              "T4"
             ]
           },
           "reason": {

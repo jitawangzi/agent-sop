@@ -18,6 +18,7 @@
 | T1 极速 | 完成实现，真实编译/基础检查通过，说明未验证范围；确有延期才记 `AddFollowUp` | 无独立审查；可延期文档与测试同步 |
 | T2 快速（默认） | 明确验收点，完成实现，同步受影响需求/设计/用例，编译与相关测试通过，完成前 `RecordSync` | 不重复批准，不强制计划或独立审查 |
 | T3 完整 | 当前范围的完整规格、批准、**先编译通过再内审**、独立审查、覆盖与验证；复用仍有效成果 | 执行前**必须先读** `.ai-sop/workflows/agent-t3.md` 和 `.ai-sop/workflows/superpowers-adapter.md` |
+| T4 完整+宿主门禁 | 完整继承 T3 全部门禁，并强制宿主 `.ai-workspace/context/verification-commands.json` 中声明的 `tierGates.T4.requiredBatches` 全部最新通过（未配置则 fail-closed） | 执行前**必须先读** `.ai-sop/workflows/agent-t3.md` 和 `.ai-sop/workflows/superpowers-adapter.md` |
 
 - **T1/T2 无独立代码审核环节**，不依赖 Superpowers 或独立 subagent；禁止在未明确升级时用 `dispatching-parallel-agents`、`using-git-worktrees`、`executing-plans`、`finishing-a-development-branch` 替代 SOP 编排。
 - 有真实延期才用 `AddFollowUp`（解决后 `CloseFollowUp`），**不因待办升档或阻止完成**。
@@ -25,12 +26,12 @@
 ## 开始、执行、完成
 
 1. 准备执行修改时，新任务、切换工作区或跨 Agent 接管先运行 `Task -Operation Discover`；同会话任务已明确时沿用 `taskId`。
-2. 独立修改用 `Start`（T1/T3 须带 `-UserRequest` 原话；新功能名用 PascalCase），继续原修改用 `Resume`；**成功后才能写入**。首次修改前向用户简短说明实际档位与流程，同一任务不重复播报。
+2. 独立修改用 `Start`（T1/T3/T4 须带 `-UserRequest` 原话；新功能名用 PascalCase），继续原修改用 `Resume`；**成功后才能写入**。首次修改前向用户简短说明实际档位与流程，同一任务不重复播报。
 3. 编译/测试用 `Task Run` 留证；满足本档条件后直接 `Task Complete`（内含完成校验，不固定串行 Verify → Status → Complete）。
 
 ```powershell
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature <Feature> -TaskId <TaskId> -Objective "本次目标" -Agent <工具>
-# 默认 T2；人工选择 T1/T3 时加 -Tier T1 或 -Tier T3，以及 -UserRequest "实际选择原话"。
+# 默认 T2；人工选择 T1/T3/T4 时加 -Tier T1 / T3 / T4，以及 -UserRequest "实际选择原话"。
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Resume -Feature <Feature> -TaskId <TaskId> -Agent <工具>
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <工具> -Profile <名称>
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Complete -Feature <Feature> -TaskId <TaskId> -Agent <工具>

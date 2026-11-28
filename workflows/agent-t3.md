@@ -1,8 +1,8 @@
-# T3 执行参考
+# T3 / T4 执行参考
 
-> 仅在用户选择 T3，或接管既有 T3 任务时读取。公共任务入口与 T1/T2 规则以项目根 AGENTS.md 为准。本文件保存详细编排要求，流程顺序见 superpowers-adapter.md。
+> 仅在用户选择 T3/T4，或接管既有 T3/T4 任务时读取。公共任务入口与 T1/T2 规则以项目根 AGENTS.md 为准。本文件保存详细编排要求，流程顺序见 superpowers-adapter.md。T4 完整继承 T3 的全部流程、批准、基线、审查与覆盖门禁，并额外在完成阶段强制校验宿主 `.ai-workspace/context/verification-commands.json` 声明的 `tierGates.T4.requiredBatches`。
 
-新建 T3 任务必须在 Start 带 UserRequest 保存人工选择完整流程的原话；接管原 T3 用 Resume 继承，不补造选择依据。操作成功后、首次修改前，向用户说明本次按 T3（人工指定或沿用原任务）执行完整流程；子 Agent 继承 controller 的任务与档位。只读讨论不因阅读本文件就变成 T3 修改任务。
+新建 T3/T4 任务必须在 Start 带 UserRequest 保存人工选择完整流程的原话；接管原 T3/T4 用 Resume 继承，不补造选择依据。操作成功后、首次修改前，向用户说明本次按 T3/T4（人工指定或沿用原任务）执行完整流程；子 Agent 继承 controller 的任务与档位。只读讨论不因阅读本文件就变成 T3/T4 修改任务。
 
 接管或继续已有 T3 时，先核对已有产物、批准、审查与证据是否仍适用于当前版本和任务范围；符合条件的成果可复用，不从头重复已满足的步骤。发生变化时按对应失效规则补做，不能把旧成功当作当前结果。
 
@@ -205,5 +205,6 @@ AI 可在一次响应内同时呈递 `01_server_rules.md` 与 `06_design_contrac
 | 4 | 必要全局审计与逻辑审计通过 | `implementation-auditor` + `logic-auditor` 报告 PASS | **AI 据独立 subagent 报告自报**（`VerifyCompletion` 不读 08/09） | 修复发现 + 重审 |
 | 5 | 目标自动化场景通过 | Task Run 执行相关项目测试，绑定本次必测 CaseIds | 当前输入下成功且用例范围满足要求；不夸大覆盖 | 修测试 + 重跑 |
 | 6 | 中途失败已修复、复审和回归 | 检查无未解决发现 | 无未解决发现 | 补修复 + 回归 |
+| 7（仅 T4） | 宿主必过验收批次 | `tierGates.T4.requiredBatches` + Task Run 留证 | 全部必过批次最新记录 `outcome=PASSED`、`exitCode=0`、`inputsStable=true`、且 `inputDigest` 匹配当前输入 | 配置或补跑对应批次后重试 Complete |
 
 修改 SOP 脚本本身仍须执行仓库要求的全量套件；普通宿主功能按本次目标运行相关项目测试，不将引擎自身的回归套件当成业务验收。

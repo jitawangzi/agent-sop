@@ -23,11 +23,11 @@
 
 ## 归属
 
-**Superpowers 是 T3 的完整过程引擎**。六个 harness 使用同一任务入口，默认 T2；STRICT 表示具备 T3 能力，不表示自动选择 T3。T1/T2 按各自轻量流程执行，不要求加载完整 Superpowers 编排。工具能力不足时说明缺口，不能自行改档（见 `harness-capability.ps1`）。`workflow-orchestrator` 是人工按需调用的独立审计编排器，不是新任务的默认入口。
+**Superpowers 是 T3/T4 的完整过程引擎**。六个 harness 使用同一任务入口，默认 T2；STRICT 表示具备 T3/T4 能力，不表示自动选择 T3/T4。T1/T2 按各自轻量流程执行，不要求加载完整 Superpowers 编排。工具能力不足时说明缺口，不能自行改档（见 `harness-capability.ps1`）。`workflow-orchestrator` 是人工按需调用的独立审计编排器，不是新任务的默认入口。
 
 ## 流程
 
-先 Discover，再为独立工作 Start 或为原任务 Resume。默认 T2，人工指定优先：T1 实现与编译，T2 实现、相关规格/用例同步及编译/相关测试；两者无默认独立审查。下图仅展开人工选择的 **T3**：专家 Skill 作为执行单元与门禁组件调用。
+先 Discover，再为独立工作 Start 或为原任务 Resume。默认 T2，人工指定优先：T1 实现与编译，T2 实现、相关规格/用例同步及编译/相关测试；两者无默认独立审查。下图仅展开人工选择的 **T3**（T4 完全同构并额外在 `Task Complete` 强制校验宿主 `tierGates.T4.requiredBatches`）：专家 Skill 作为执行单元与门禁组件调用。
 
 ```text
 Task Discover -> Task Start -Tier T3 -UserRequest "人工选择原话"（或 Resume 原 T3 任务）

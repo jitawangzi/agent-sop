@@ -33,7 +33,7 @@ function Initialize-AiSopTaskStart {
     # Capture only this small contract, independently of the source-scan budget.
     # Resume/adoption must never manufacture a pre-edit contract snapshot.
     $Task['startImpact']=Get-AiSopTaskImpactSnapshot $Task $WorkspacePath
-    $full=$Task.tier -eq 'T3' -or $CaptureBaseline
+    $full=(Test-AiSopIsFullTier $Task.tier) -or $CaptureBaseline
     $origin=@{
         status='UNAVAILABLE'; taskId=$Task.taskId; feature=$Task.feature; createdAt=$Task.createdAt
         transactionId=$TransactionId; mode=$(if ($full) { 'FULL' } else { 'BOUNDED' })
@@ -62,7 +62,7 @@ function Initialize-AiSopTaskStart {
         $origin.reason=$_.Exception.Message
     }
     $Task['startInputs']=$origin
-    if ($Task.tier -eq 'T3') {
+    if (Test-AiSopIsFullTier $Task.tier) {
         $Task.baseline.inputsRef=$origin.inputsRef; $Task.baseline.inputDigest=$origin.inputDigest
     }
 }
@@ -249,7 +249,7 @@ function Set-AiSopTaskCaseScope {
 function Get-AiSopTaskScopeProblems {
     param($Task, [string]$WorkspacePath, [string]$SpecDirectory, $ValidationContext)
     $problems=[Collections.Generic.List[string]]::new()
-    if ($Task.tier -ne 'T3') { return @() }
+    if (-not (Test-AiSopIsFullTier $Task.tier)) { return @() }
     try { Get-AiSopTaskChanges $Task $WorkspacePath $ValidationContext | Out-Null } catch { $problems.Add($_.Exception.Message) }
     try { Get-AiSopTaskImpactDisposition $Task $WorkspacePath | Out-Null } catch { $problems.Add($_.Exception.Message) }
     if (-not $Task.caseScope -or -not @($Task.requiredCaseIds).Count) { $problems.Add('TASK_CASE_SCOPE_REQUIRED: SetCaseScope records the related cases and reason; no implicit whole-feature execution scope') }

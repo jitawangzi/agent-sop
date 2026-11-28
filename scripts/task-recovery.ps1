@@ -40,7 +40,7 @@ function Get-AiSopRecoveryGuidance {
         elseif (@($runs | Where-Object { $_.status -eq 'VALID' -and $_.outcome -ne 'RUNNING' }).Count) { $steps.Add(@{code='RETRY_EVIDENCE';message='RetryEvidence can save the validated terminal result without rerunning. If its session has ended, use Recover after execution stops, then Resume.'}) }
         elseif ($runs.Count) { $steps.Add(@{code='RECOVER_RUN';message='Execution stopped without a valid terminal result. Recover the interrupted attempt, then Resume and rerun verification; RetryEvidence cannot save a RUNNING record.'}) }
         if (@($Records | Where-Object { $_.kind -eq 'BASELINE' -and $_.status -ne 'VALID' }).Count) {
-            $steps.Add(@{code='RESTORE_BASELINE';message='T3 original Start inputs are unavailable or incompatible. Restore the recorded Start data/policy, or finish with a compatible original engine after reviewing scope. This blocks acceptance of this T3 task, not independent work: once this task is paused and ownership released, Start a new task without closing the old one, subject to normal ownership checks. Resume only repairs the session; never adopt current files as the old Start snapshot.'})
+            $steps.Add(@{code='RESTORE_BASELINE';message='T3/T4 original Start inputs are unavailable or incompatible. Restore the recorded Start data/policy, or finish with a compatible original engine after reviewing scope. This blocks acceptance of this T3/T4 task, not independent work: once this task is paused and ownership released, Start a new task without closing the old one, subject to normal ownership checks. Resume only repairs the session; never adopt current files as the old Start snapshot.'})
         }
         if ($OwnerStatus -eq 'OTHER_TASK') { $steps.Add(@{code='OTHER_TASK_OWNER';message='The feature owner belongs to another task. Resolve that ownership before resuming this task; do not take over another independent task implicitly.'}) }
         elseif (@($Records | Where-Object { $_.kind -in @('TASK','OWNER','SESSION') -and $_.status -in @('UNAVAILABLE','UNVERIFIED','IDENTITY_MISMATCH') }).Count) { $steps.Add(@{code='INSPECT_AUTHORITY';message='InspectRecovery reports unreadable or mismatched authority. Restore trusted records or inspect transaction recovery; do not delete records or guess an owner.'}) }
@@ -48,7 +48,7 @@ function Get-AiSopRecoveryGuidance {
             if ($Task.status -eq 'PAUSED') { $steps.Add(@{code='RESUME_SESSION';message='Resume the paused task to bind local ownership and a current session.'}) }
             elseif ($OwnerStatus -ne 'ACTIVE') { $steps.Add(@{code='RECOVER_OWNER';message='Recover local ownership, then Resume; no ownership is changed by this diagnosis.'}) }
             elseif ($SessionStatus -in @('ACTIVE','IDLE')) { $steps.Add(@{code='INTENTIONAL_HANDOFF';message='Existing session may still be active; Resume only for intentional handoff.'}) }
-            else { $steps.Add(@{code='RESUME_SESSION';message='Resume to bind a current session. This does not repair a missing T3 baseline or settle unfinished execution.'}) }
+            else { $steps.Add(@{code='RESUME_SESSION';message='Resume to bind a current session. This does not repair a missing T3/T4 baseline or settle unfinished execution.'}) }
         }
     }
     return @($steps.ToArray())
@@ -123,7 +123,7 @@ function Get-AiSopTaskRecoveryDiagnostics {
         }
     }
     if ($task -and $locality -ne 'EXTERNAL') {
-        if ($task.tier -eq 'T3' -and $task.status -notin @('DONE','CANCELLED')) {
+        if ((Test-AiSopIsFullTier $task.tier) -and $task.status -notin @('DONE','CANCELLED')) {
             $baselineRecord=@{kind='BASELINE';status='VALID'}
             try {
                 $baseline=Read-AiSopTaskBaselineInputs $task $WorkspacePath (New-AiSopValidationContext)
@@ -163,7 +163,7 @@ function Get-AiSopTaskRecoveryDiagnostics {
             $steps=@(@{code='EXTERNAL_TASK';message='This is a synchronized ACTIVE record from another workspace, not a local orphan. Start a distinct TaskId for independent work. For handoff, Suspend at its origin and sync before Resume; if origin is unavailable, confirm it stopped before ForceRecovery. Do not recover this record just to unlock parallel work.'})
         }
         if ($parallel -match '^TASK_PARALLEL_T3_UNSUPPORTED:') {
-            $steps=@(@{code='RESOLVE_PARALLEL_T3';message='Preserve both workspaces and pause one T3 at its origin; sync its PAUSED record before continuing. Suspend/Cancel/Recover remain available. Reconcile code/specs and rerun affected validation; never merge approvals or rewrite evidence hashes. See .ai-sop/docs/PARALLEL_TASKS.md.'})+$steps
+            $steps=@(@{code='RESOLVE_PARALLEL_T3';message='Preserve both workspaces and pause one T3/T4 at its origin; sync its PAUSED record before continuing. Suspend/Cancel/Recover remain available. Reconcile code/specs and rerun affected validation; never merge approvals or rewrite evidence hashes. See .ai-sop/docs/PARALLEL_TASKS.md.'})+$steps
         }
     }
     return @{schemaVersion='1.0';executionDelegation=$(if ($ownerMatches) { $owner.executionDelegation } else { $null });taskId=$TaskId;records=$items;readOnly=$true;ownerStatus=$ownerStatus;sessionStatus=$sessionStatus;executionLocality=$locality;parallelProblems=$parallel;guidanceSteps=$steps;suggestedActionCode=$steps[0].code;guidance=($steps.message -join ' ')}

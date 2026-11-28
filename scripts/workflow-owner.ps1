@@ -48,7 +48,7 @@ param(
     [string]$OwnerId,
 
     [Parameter(Mandatory = $false)]
-    [ValidateSet("T1", "T2", "T3", "FAST_TRACK")]
+    [ValidateSet("T1", "T2", "T3", "T4", "FAST_TRACK")]
     [string]$Tier = "T2",
 
     [Parameter(Mandatory = $false)]
@@ -1135,7 +1135,7 @@ if ($TaskId) {
             if ($PSBoundParameters.ContainsKey('Tier') -and $Tier -cne $legacyTier) { throw 'TASK_TIER_CHANGE_REQUIRES_EXPLICIT_OPERATION: preserve the original tier during adoption' }
             $Tier=$legacyTier
         } elseif (-not $PSBoundParameters.ContainsKey('Tier')) { throw 'LEGACY_TIER_REQUIRED: inspect original scope and explicitly select its tier before adoption' }
-        if ($Tier -notin @('T1','T2','T3')) { throw 'LEGACY_TIER_REQUIRED: original tier is not T1/T2/T3' }
+        if (-not (Test-AiSopIsValidTaskTier $Tier)) { throw 'LEGACY_TIER_REQUIRED: original tier is not T1/T2/T3/T4' }
         $taskAfter = [ordered]@{
             schemaVersion='1.0'; taskId=$TaskId; feature=$Feature; ownerId=$OwnerId; tier=$Tier; objective=$Objective
             status='ACTIVE'; nextAction=$NextAction; notes=$Notes; createdAt=$AcceptedAt.ToString('o'); updatedAt=$AcceptedAt.ToString('o')
@@ -1749,7 +1749,7 @@ if ($null -ne $taskAfter) {
         $impactRaw = Get-Content -LiteralPath $impactPath -Raw
         if (-not ($impactRaw | Test-Json -SchemaFile (Join-Path $ClaudeRoot 'schemas/change-impact.schema.json'))) { throw 'IMPACT_SCHEMA_INVALID' }
         $taskChanges=$null
-        if ($taskAfter.tier -eq 'T3') {
+        if (Test-AiSopIsFullTier $taskAfter.tier) {
             $impact=ConvertFrom-AiSopWorkflowJson $impactRaw -AsHashtable
             $taskChanges=Assert-AiSopTaskImpactBinding $taskAfter $impact $ownerWs
             Save-AiSopTaskChangeManifest $taskChanges $ownerWs | Out-Null
@@ -2154,7 +2154,7 @@ if (-not [string]::IsNullOrWhiteSpace($ResolvedSpecDirectory)) {
                             ownerId = $OwnerId
                         }
                         completedSteps = @("CLAIM")
-                        nextAction = if ($effectiveTier -eq "T3") { "brainstorming / requirement draft" } else { "implementation" }
+                        nextAction = if (Test-AiSopIsFullTier $effectiveTier) { "brainstorming / requirement draft" } else { "implementation" }
                         updatedAt = $isoNow
                     }
                     if (-not [string]::IsNullOrWhiteSpace($detectedBaseline)) {
@@ -2193,7 +2193,7 @@ if (-not [string]::IsNullOrWhiteSpace($ResolvedSpecDirectory)) {
                 $hasDes = Test-Path -LiteralPath (Join-Path $ResolvedSpecDirectory "06_design_contract.md") -PathType Leaf
                 if (
                     ($hasReq -or $hasDes) -and
-                    $effectiveTier -ne "T3"
+                    -not (Test-AiSopIsFullTier $effectiveTier)
                 ) {
                     Write-Warning "SPEC_HAS_DESIGN_ARTIFACTS: this legacy owner still uses feature-level approval gates. Use Task Resume to adopt it, or Start an independent task after releasing it; do not create another feature merely to select T1/T2."
                 }

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # Observational only: no authority locks, recovery or business input scan.
 function Invoke-AiSopPreflightGit {
     param([string[]]$Arguments, [Collections.IDictionary]$Cache)
@@ -222,13 +222,13 @@ function Get-AiSopHandoffPreflight {
                 }
             }
             if ($active) {
-                if ($task.startInputs.status -eq 'CAPTURED' -and $targetAlgorithm -and $task.tier -ne 'T3') {
+                if ($task.startInputs.status -eq 'CAPTURED' -and $targetAlgorithm -and -not (Test-AiSopIsFullTier $task.tier)) {
                     try {
                         $origin=Read-AiSopTaskStartInputs $task $WorkspacePath $context
-                        if ($origin.algorithm -cne $targetAlgorithm -or [string]$origin.policyDigest -cne [string]$policy.digest) { $item.diagnostics+=@('START_INPUT_POLICY_MISMATCH: normal tier verification remains available, but this origin cannot support NOT_APPLICABLE or T3 scope under the target input policy') }
+                        if ($origin.algorithm -cne $targetAlgorithm -or [string]$origin.policyDigest -cne [string]$policy.digest) { $item.diagnostics+=@('START_INPUT_POLICY_MISMATCH: normal tier verification remains available, but this origin cannot support NOT_APPLICABLE or T3/T4 scope under the target input policy') }
                     } catch { $item.diagnostics+=@($_.Exception.Message) }
                 }
-                if ($task.tier -eq 'T3') {
+                if (Test-AiSopIsFullTier $task.tier) {
                     try {
                         $baseline=Read-AiSopTaskBaselineInputs $task $WorkspacePath $context
                         if ($targetAlgorithm -and ($baseline.algorithm -cne $targetAlgorithm -or [string]$baseline.policyDigest -cne [string]$policy.digest)) { $item.diagnostics+=@('TARGET_BASELINE_INCOMPATIBLE: finish with the original engine/input policy before upgrading; do not replace the baseline') }

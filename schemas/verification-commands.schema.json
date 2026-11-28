@@ -22,6 +22,28 @@
         "pattern": "\\S"
       }
     },
+    "tierGates": {
+      "description": "Optional per-tier declarative completion gates configured by the host project.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "T4": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requiredBatches": {
+              "description": "Verification batch names whose latest passing, stable, input-current records in task.verifications are required before T4 Complete.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
+              }
+            }
+          }
+        }
+      }
+    },
     "commands": {
       "type": "object",
       "minProperties": 1,

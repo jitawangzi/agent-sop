@@ -1,11 +1,11 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # Task policy metadata is changed by the owner Checkpoint transaction only.
 
 function Assert-AiSopInitialTaskTier {
     param([string]$Tier, [string]$UserRequest)
-    if ($Tier -notin @('T1','T2','T3')) { throw 'TASK_TIER_INVALID' }
+    if (-not (Test-AiSopIsValidTaskTier $Tier)) { throw 'TASK_TIER_INVALID' }
     if ($Tier -ne 'T2' -and [string]::IsNullOrWhiteSpace($UserRequest)) {
-        throw 'TASK_TIER_USER_REQUEST_REQUIRED: new T1/T3 tasks require -UserRequest with the human tier selection; omit Tier to use default T2'
+        throw 'TASK_TIER_USER_REQUEST_REQUIRED: new T1/T3/T4 tasks require -UserRequest with the human tier selection; omit Tier to use default T2'
     }
 }
 
@@ -48,16 +48,16 @@ function Update-AiSopTaskPolicy {
             Set-AiSopTaskStartBaseline $Task $WorkspacePath $Update.inputsRef $Update.reason
         }
         'ChangeTier'  {
-            if ($Update.tier -notin @('T1','T2','T3')) { throw 'TASK_TIER_INVALID' }
+            if (-not (Test-AiSopIsValidTaskTier $Update.tier)) { throw 'TASK_TIER_INVALID' }
             Require-Text $Update.reason 'reason'
             Require-Text $Update.userRequest 'userRequest'
             if ($Task.tier -ceq $Update.tier) { return }
-            if ($Update.tier -eq 'T3') {
+            if (Test-AiSopIsFullTier $Update.tier) {
                 if (-not $Task.baseline.inputsRef) {
                     Set-AiSopTaskStartBaseline $Task $WorkspacePath $Task.startInputs.inputsRef 'Reuse the original task Start snapshot on explicit tier change'
                 } else {
                     # Old manually adopted baselines must not move a light task
-                    # into T3 only to fail provenance checks at completion.
+                    # into full tier only to fail provenance checks at completion.
                     Read-AiSopTaskBaselineInputs $Task $WorkspacePath | Out-Null
                 }
             }
@@ -76,7 +76,7 @@ function Update-AiSopTaskPolicy {
             if ($Update.kind -notin @('compile','test') -or $Update.status -notin @('REQUIRED','NOT_APPLICABLE')) { throw 'APPLICABILITY_INVALID' }
             Require-Text $Update.reason 'reason'
             if ($Update.status -eq 'NOT_APPLICABLE') {
-                if ($Task.tier -eq 'T3') { throw 'T3_VERIFICATION_REQUIRED' }
+                if (Test-AiSopIsFullTier $Task.tier) { throw 'T3_VERIFICATION_REQUIRED' }
                 $latest = @($Task.verifications | Where-Object { $_.kind -eq $Update.kind } | Group-Object batch | ForEach-Object { @($_.Group)[-1] })
                 if (@($latest | Where-Object { $_.exitCode -ne 0 -or -not $_.inputsStable }).Count) { throw 'FAILED_VERIFICATION_NOT_INAPPLICABLE' }
                 $snapshot=Assert-AiSopApplicabilityScope $Task $WorkspacePath

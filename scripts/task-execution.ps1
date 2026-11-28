@@ -1,4 +1,20 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
+
+function Get-AiSopValidTaskTiers {
+    return @('T1', 'T2', 'T3', 'T4')
+}
+
+function Test-AiSopIsValidTaskTier {
+    param([string]$Tier, [switch]$CaseSensitive)
+    $valid = Get-AiSopValidTaskTiers
+    if ($CaseSensitive) { return ($Tier -cin $valid) }
+    return ($Tier -in $valid)
+}
+
+function Test-AiSopIsFullTier {
+    param([string]$Tier)
+    return ($Tier -in @('T3', 'T4'))
+}
 
 function Get-AiSopTaskPath {
     param([string]$SpecDirectory, [string]$TaskId)
@@ -55,8 +71,8 @@ function Get-AiSopTaskParallelProblems {
         } catch { "TASK_INDEX_UNREADABLE:$($entry.Name):$($_.Exception.Message)"; continue }
         if ($locality -ne 'EXTERNAL') {
             "TASK_ACTIVE_CONFLICT:$($other.taskId): local or unknown execution location; Resume or Suspend/Recover this task before independent work. No old completion gates are required."
-        } elseif ($Tier -eq 'T3' -and $other.tier -eq 'T3') {
-            "TASK_PARALLEL_T3_UNSUPPORTED:$($other.taskId): another synchronized T3 is ACTIVE in $($other.executionLocation.workspace). Preserve both workspaces, Suspend one at its origin, sync that task record, then continue. See .ai-sop/docs/PARALLEL_TASKS.md."
+        } elseif ((Test-AiSopIsFullTier $Tier) -and (Test-AiSopIsFullTier $other.tier)) {
+            "TASK_PARALLEL_T3_UNSUPPORTED:$($other.taskId): another synchronized full-tier ($($other.tier)) task is ACTIVE in $($other.executionLocation.workspace). Preserve both workspaces, Suspend one at its origin, sync that task record, then continue. See .ai-sop/docs/PARALLEL_TASKS.md."
         }
     }
 }

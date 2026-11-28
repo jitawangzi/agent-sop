@@ -20,7 +20,7 @@
       "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?$"
     },
     "tier": {
-      "enum": ["T1", "T2", "T3", "FAST_TRACK"]
+      "enum": ["T1", "T2", "T3", "T4", "FAST_TRACK"]
     },
     "gateMode": {
       "enum": ["DUAL", "DESIGN_ONLY"]
@@ -101,10 +101,10 @@
           "pattern": "^[a-fA-F0-9]{64}$"
         },
         "declaredTier": {
-          "enum": ["T1", "T2", "T3", "FAST_TRACK"]
+          "enum": ["T1", "T2", "T3", "T4", "FAST_TRACK"]
         },
         "minRequiredTier": {
-          "enum": ["T1", "T2", "T3", "FAST_TRACK"]
+          "enum": ["T1", "T2", "T3", "T4", "FAST_TRACK"]
         },
         "hasHighRisk": {
           "type": "boolean"

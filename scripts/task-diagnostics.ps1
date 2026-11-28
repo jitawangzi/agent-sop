@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 function Get-AiSopRunProgress {
     param($Record, [string]$WorkspacePath, [string]$SpecDirectory, [string]$TaskId, [ValidateRange(0,200)][int]$LogTailLines=0)
@@ -133,11 +133,11 @@ function Write-AiSopTaskStartSummary {
     param($Task)
     $origin=$Task.startInputs
     if ($origin.status -eq 'CAPTURED') {
-        Write-Output "TASK_START_INPUTS: CAPTURED mode=$($origin.mode); original inputs saved. T3 scope and applicability still require their policy checks."
+        Write-Output "TASK_START_INPUTS: CAPTURED mode=$($origin.mode); original inputs saved. T3/T4 scope and applicability still require their policy checks."
     } else {
         $reason=if ($origin.reason) { [string]$origin.reason } else { 'No complete Start snapshot recorded' }
         $reason=$reason | ConvertTo-Json -Compress
-        Write-Output "TASK_START_INPUTS: UNAVAILABLE reason=$reason; normal T1/T2 verification remains available. T3 upgrade and NOT_APPLICABLE require the original Start snapshot; a future task can use Start -CaptureBaseline before edits."
+        Write-Output "TASK_START_INPUTS: UNAVAILABLE reason=$reason; normal T1/T2 verification remains available. T3/T4 upgrade and NOT_APPLICABLE require the original Start snapshot; a future task can use Start -CaptureBaseline before edits."
     }
 }
 
@@ -151,6 +151,7 @@ function Write-AiSopTaskTierSummary {
         'T1' { '完成修改及适用的编译检查；仅对实际延期的文档或测试事项留痕。T1 仍受任务归属保护。' }
         'T2' { '完成修改，同步受影响的文档和用例，执行适用的编译及相关测试；无需更新时说明依据。' }
         'T3' { '执行完整流程，保留需求与设计批准、独立审核及完整交付门禁。' }
+        'T4' { '执行完整流程并强校验宿主声明的 T4 必过验收批次（tierGates.T4.requiredBatches），保留需求与设计批准、独立审核及完整交付门禁。' }
         default { throw 'TASK_TIER_INVALID' }
     }
     Write-Output "TASK_TIER: $($Task.tier) source=$source; $requirements"

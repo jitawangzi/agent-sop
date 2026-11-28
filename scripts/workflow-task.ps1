@@ -7,7 +7,7 @@ param(
     [string]$Feature,
     [string]$TaskId,
     [ValidatePattern('^[A-Za-z0-9._:-]+$')][string]$NativeSessionId,
-    [ValidateSet('T1','T2','T3')][string]$Tier = 'T2',
+    [ValidateSet('T1','T2','T3','T4')][string]$Tier = 'T2',
     [string]$Objective,
     [ValidateSet('CLAUDE_CODE','CODEX','CURSOR','COPILOT','ANTIGRAVITY','PI')][string]$Agent,
     [ValidatePattern('^[A-Za-z0-9._:-]+$')][string]$ChildNativeSessionId,
@@ -167,7 +167,7 @@ if ($Operation -eq 'Resume' -and -not $TaskId -and $owner -and $owner.status -eq
         $Tier = $legacyTier
     }
     if (-not $PSBoundParameters.ContainsKey('Tier') -and -not (Test-Path -LiteralPath $legacyState)) { throw 'LEGACY_TIER_REQUIRED: inspect original scope and explicitly select its tier before adoption.' }
-    if ($Tier -notin @('T1','T2','T3')) { throw 'LEGACY_TIER_REQUIRED: original tier is not T1/T2/T3; select the intended tier explicitly for adoption' }
+    if (-not (Test-AiSopIsValidTaskTier $Tier)) { throw 'LEGACY_TIER_REQUIRED: original tier is not T1/T2/T3/T4; select the intended tier explicitly for adoption' }
     if (-not $Objective) { $Objective = "Continue existing feature $Feature" }
     & $ownerScript -Operation Transfer @ownerArgs -OwnerId $owner.ownerId -TaskId $TaskId -Tier $Tier -Objective $Objective -ConfirmTakeover:$ConfirmTakeover | Where-Object { $_ -cne $ownerPath -and $_ -cne 'VALID' }
     if ($LASTEXITCODE -ne 0) { throw 'TASK_ADOPTION_FAILED' }
@@ -304,7 +304,7 @@ $runOwner = Read-AiSopWorkflowText $ownerPath | ConvertFrom-Json -AsHashtable
 $runSession = Get-AiSopWorkflowSession -SessionKey (Get-AiSopWorkflowSessionKey -Agent $Agent -NativeSessionId (Get-AiSopInvocationSessionId $Agent) -WorkspacePath $WorkspacePath) -WorkspacePath $WorkspacePath
 $executionBinding = Get-AiSopExecutionBinding $runOwner $runSession.Record
 $before = Get-AiSopInputSnapshot $WorkspacePath
-$bindSpecs = $task.tier -eq 'T3' -and $Kind -eq 'test'
+$bindSpecs = (Test-AiSopIsFullTier $task.tier) -and $Kind -eq 'test'
 $specBefore = if ($bindSpecs) { Get-AiSopTaskSpecDigest $SpecDirectory } else { $null }
 $runId = [guid]::NewGuid().ToString('N')
 $taskDir = Split-Path -Parent (Get-AiSopTaskPath $SpecDirectory $TaskId)
@@ -544,7 +544,7 @@ try {
         try {
             if ($specBefore -cne (Get-AiSopTaskSpecDigest $SpecDirectory)) {
                 $record.inputsStable=$false
-                $inputDiagnostics+='SPEC_CHANGED_DURING_RUN: T3 requirement/design/test-definition changed'
+                $inputDiagnostics+='SPEC_CHANGED_DURING_RUN: T3/T4 requirement/design/test-definition changed'
             }
         } catch {
             $record.inputsStable=$false

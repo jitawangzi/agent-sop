@@ -359,7 +359,7 @@ function Read-AiSopGuardTask {
         throw 'TASK_IDENTITY_MISMATCH'
     }
     if ($task.status -cne 'ACTIVE') { throw 'TASK_INACTIVE' }
-    if ($task.tier -cnotin @('T1', 'T2', 'T3')) { throw 'TASK_TIER_INVALID' }
+    if (-not (Test-AiSopIsValidTaskTier $task.tier -CaseSensitive)) { throw 'TASK_TIER_INVALID' }
     if ((Get-AiSopTaskExecutionLocality $task $Owner.workspacePath) -eq 'EXTERNAL') { throw 'TASK_EXECUTION_LOCATION_MISMATCH' }
     $conflicts=@(Get-AiSopTaskParallelProblems $SpecDirectory $taskId $Owner.workspacePath $task.tier)
     if ($conflicts.Count) { throw ($conflicts[0].Split(':')[0]) }

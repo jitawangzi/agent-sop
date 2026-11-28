@@ -130,7 +130,7 @@ function Get-TaskDocProblems {
         if ($null -ne $value -and $value -notmatch '<[^>]+>' -and $TaskContract[$name].Count -and $value -notin $TaskContract[$name]) { "Invalid Task ${name}: $value" }
     }
     # 非默认档位的可复制示例必须包含人工选择依据，防止文档引导出无法启动的命令。
-    if ($Command.parameters.Operation -eq 'Start' -and $Command.parameters.Tier -in @('T1','T3') -and
+    if ($Command.parameters.Operation -eq 'Start' -and $Command.parameters.Tier -in @('T1','T3','T4') -and
         (-not $Command.parameters.ContainsKey('UserRequest') -or [string]::IsNullOrWhiteSpace($Command.parameters.UserRequest))) {
         'Non-default Task Start requires UserRequest'
     }
@@ -259,11 +259,13 @@ Use `./ai-sop.ps1 Task -Operation Imaginary -MissingSwitch value` or ``./.ai-sop
 ```powershell
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Tier T1 -Objective '修改示例'
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Tier T3 -Objective '修改示例' -UserRequest '按 T3 执行'
+pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Tier T4 -Objective '修改示例'
+pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Tier T4 -Objective '修改示例' -UserRequest '按 T4 执行'
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Objective '默认 T2 示例'
 ```
 '@)
-    Assert-Contract '非默认档位示例遗漏人工原话时应拒绝' (@(Get-TaskDocProblems $tierExamples[0] $taskContract $rootContract) -contains 'Non-default Task Start requires UserRequest')
-    Assert-Contract '显式依据和默认 T2 示例保持可用' (@(Get-TaskDocProblems $tierExamples[1] $taskContract $rootContract).Count -eq 0 -and @(Get-TaskDocProblems $tierExamples[2] $taskContract $rootContract).Count -eq 0)
+    Assert-Contract '非默认档位示例遗漏人工原话时应拒绝' ((@(Get-TaskDocProblems $tierExamples[0] $taskContract $rootContract) -contains 'Non-default Task Start requires UserRequest') -and (@(Get-TaskDocProblems $tierExamples[2] $taskContract $rootContract) -contains 'Non-default Task Start requires UserRequest'))
+    Assert-Contract '显式依据和默认 T2 示例保持可用' (@(Get-TaskDocProblems $tierExamples[1] $taskContract $rootContract).Count -eq 0 -and @(Get-TaskDocProblems $tierExamples[3] $taskContract $rootContract).Count -eq 0 -and @(Get-TaskDocProblems $tierExamples[4] $taskContract $rootContract).Count -eq 0)
 
     $fixture=Join-Path ([IO.Path]::GetTempPath()) ('sop-contract-forwarding-' + [guid]::NewGuid().ToString('N'))
     try {

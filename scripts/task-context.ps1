@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # Shared task identity and validation inputs. No project-domain assumptions.
 . (Join-Path $PSScriptRoot 'workflow-transaction.ps1')
 . (Join-Path $PSScriptRoot 'task-policy.ps1')
@@ -79,7 +79,8 @@ function Get-AiSopTaskProblems {
     try { $snapshot = Get-AiSopValidationSnapshot $WorkspacePath $ValidationContext }
     catch { return @($_.Exception.Message) }
     $specDigest = $null
-    if ($Task.tier -eq 'T3' -and $SpecDirectory) {
+    $isFullTier = Test-AiSopIsFullTier $Task.tier
+    if ($isFullTier -and $SpecDirectory) {
         try { $specDigest=Get-AiSopTaskSpecDigest $SpecDirectory $ValidationContext }
         catch { $problems.Add($_.Exception.Message) }
     }
@@ -90,7 +91,7 @@ function Get-AiSopTaskProblems {
         $applicability = if ($Task.applicability) { $Task.applicability[$kind] } else { $null }
         if ($kind -eq 'test' -and $Task.tier -eq 'T1' -and $applicability.status -ne 'REQUIRED') { continue }
         $records = @($Task.verifications | Where-Object { $_.kind -eq $kind })
-        if ($applicability.status -eq 'NOT_APPLICABLE' -and $Task.tier -ne 'T3') {
+        if ($applicability.status -eq 'NOT_APPLICABLE' -and -not $isFullTier) {
             if ($applicability.inputDigest -cne $snapshot.digest) { $problems.Add("STALE_APPLICABILITY:$kind") }
             try {
                 Assert-AiSopApplicabilityScope $Task $WorkspacePath $ValidationContext | Out-Null
@@ -113,7 +114,7 @@ function Get-AiSopTaskProblems {
             try { $recordInputs=Read-AiSopVerificationInputs $record $WorkspacePath $ValidationContext }
             catch { $problems.Add($_.Exception.Message) }
             if ($record.exitCode -ne 0) { $problems.Add("EXECUTION_FAILED:${kind}:$($record.batch):exit=$($record.exitCode)") }
-            if ($Task.tier -eq 'T3' -and $kind -eq 'test' -and $SpecDirectory -and $record.specDigest -cne $specDigest) {
+            if ($isFullTier -and $kind -eq 'test' -and $SpecDirectory -and $record.specDigest -cne $specDigest) {
                 $problems.Add("STALE_SPEC_EVIDENCE:test:$($record.batch):requirement/design/test-definition changed")
             }
             if ($record.inputDigest -cne $snapshot.digest -or -not $record.inputsStable) {
@@ -124,7 +125,7 @@ function Get-AiSopTaskProblems {
             }
         }
     }
-    if ($Task.tier -eq 'T3') {
+    if ($isFullTier) {
         $latestTests = @($Task.verifications | Where-Object { $_.kind -eq 'test' } | Group-Object batch | ForEach-Object { @($_.Group)[-1] })
         $covered = @($latestTests | Where-Object { $_.exitCode -eq 0 -and $_.inputDigest -ceq $snapshot.digest -and $_.inputsStable -and (-not $SpecDirectory -or $_.specDigest -ceq $specDigest) } | ForEach-Object { if ($_.context.junitConfiguration) { $_.reportEvidence.passedCaseIds } else { $_.caseIds } } | Sort-Object -Unique)
         $missing = @($Task.requiredCaseIds | Where-Object { $_ -notin $covered })
@@ -199,7 +200,7 @@ function Get-AiSopTaskSummary {
         try {
             $problems = @(Get-AiSopTaskProblems $Task $WorkspacePath $SpecDirectory $ValidationContext)
             $verification = if ($problems.Count) { 'NEEDS_ATTENTION' }
-                elseif ($Task.tier -ne 'T3' -and $Task.applicability -and @($Task.applicability.Values | Where-Object { $_.status -eq 'NOT_APPLICABLE' }).Count) { 'APPLICABILITY_RECORDED' }
+                elseif (-not (Test-AiSopIsFullTier $Task.tier) -and $Task.applicability -and @($Task.applicability.Values | Where-Object { $_.status -eq 'NOT_APPLICABLE' }).Count) { 'APPLICABILITY_RECORDED' }
                 else { 'EXECUTION_EVIDENCE_CURRENT' }
             $diagnostics += $problems
         } catch { $verification='UNAVAILABLE'; $diagnostics += $_.Exception.Message }

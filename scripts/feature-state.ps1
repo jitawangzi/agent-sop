@@ -14,7 +14,7 @@ param(
     [Parameter(Mandatory)][ValidateSet("Get", "Set", "Clear")] [string]$Operation,
     [Parameter(Mandatory)] [string]$Feature,
     [Parameter(Mandatory)] [string]$SpecDirectory,
-    [ValidateSet("T1", "T2", "T3", "FAST_TRACK")] [string]$Tier = "",
+    [ValidateSet("T1", "T2", "T3", "T4", "FAST_TRACK")] [string]$Tier = "",
     [ValidateSet("DUAL", "DESIGN_ONLY", "")] [string]$GateMode = "",
     [ValidateSet(
         "INTENT",

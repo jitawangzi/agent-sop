@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "harness-capability.schema.json",
   "title": "AI SOP Harness Capability",
-  "description": "Per-harness runtime capability declaration + admission decision (DC-001/002). STRICT = can run T3 (auto implement + independent review); BLOCKED = T2 only. Unknown capabilities default BLOCKED, never silently degrade.",
+  "description": "Per-harness runtime capability declaration + admission decision (DC-001/002). STRICT = can run T3/T4 (auto implement + independent review); BLOCKED = T2 only. Unknown capabilities default BLOCKED, never silently degrade.",
   "type": "object",
   "additionalProperties": false,
   "required": [

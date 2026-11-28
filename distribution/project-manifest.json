@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "sourceCommit": "ca207c477c5a9d5aedc484131528db8849b7abc6",
+  "sourceCommit": "0d9dd03f9c717e9c82bfbb979abd42787117eae2",
   "sourceUrl": "https://github.com/jitawangzi/agent-sop.git",
   "toolPolicy": {
     "path": "config/hook-tool-policy.json",
@@ -14,8 +14,8 @@
     {
       "source": "distribution/templates/root/CLAUDE.md",
       "target": "CLAUDE.md",
-      "sourceBlobSha256": "5abdeffd4350cf750ee131e7caf79b44cdbb5033368b95e5d7086aee9fe04ec3",
-      "targetSha256": "5abdeffd4350cf750ee131e7caf79b44cdbb5033368b95e5d7086aee9fe04ec3",
+      "sourceBlobSha256": "151a0cac1d6489cfea42b08ece5396e9ad312a175c3ab6ba7674d48bac1fcee9",
+      "targetSha256": "151a0cac1d6489cfea42b08ece5396e9ad312a175c3ab6ba7674d48bac1fcee9",
       "legacySha256": "92bebe5c475de01e480311abe623ab55a714066267decdda906789d3bf86d1f5",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"
@@ -23,8 +23,8 @@
     {
       "source": "distribution/templates/root/AGENTS.md",
       "target": "AGENTS.md",
-      "sourceBlobSha256": "af58deb858d187de272b07a523a718833a38f932db0354aef018f2003bcde256",
-      "targetSha256": "af58deb858d187de272b07a523a718833a38f932db0354aef018f2003bcde256",
+      "sourceBlobSha256": "6726afd77bcd4ded11d41b4cc2f2eb7a56d766f63547e95f6adf6cbc10a3807f",
+      "targetSha256": "6726afd77bcd4ded11d41b4cc2f2eb7a56d766f63547e95f6adf6cbc10a3807f",
       "legacySha256": "4e7a5051f3a3ac8f796bcc7130b7585cbd24db8e3aabf4d28cae806f7c471e08",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"
@@ -32,8 +32,8 @@
     {
       "source": "distribution/templates/root/ANTIGRAVITY.md",
       "target": "ANTIGRAVITY.md",
-      "sourceBlobSha256": "0968f60864fa7f5327239f79eca75caa93658f8e70ddc96a96bc16ba30826271",
-      "targetSha256": "0968f60864fa7f5327239f79eca75caa93658f8e70ddc96a96bc16ba30826271",
+      "sourceBlobSha256": "5e16f98f453bf6bef02bf83899967032241279e3bdf41c30e4c7af621dfa301b",
+      "targetSha256": "5e16f98f453bf6bef02bf83899967032241279e3bdf41c30e4c7af621dfa301b",
       "legacySha256": "48e29a97bf70a1690f3c20a91eb4c2f1bad8d20a340abfaa92e2e76f9e469e25",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"
@@ -50,8 +50,8 @@
     {
       "source": "distribution/templates/root/ai-sop.ps1",
       "target": "ai-sop.ps1",
-      "sourceBlobSha256": "9b1a0bca5acdade75dfd3f0f1da42e7e0029554eda551ed3f891eed5b6f2a51e",
-      "targetSha256": "9b1a0bca5acdade75dfd3f0f1da42e7e0029554eda551ed3f891eed5b6f2a51e",
+      "sourceBlobSha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
+      "targetSha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
       "legacySha256": "559596303d23f80e2a6b8e10d8473e2825720f2decb389f58e1d5c658c4d9534",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"

@@ -119,7 +119,7 @@ function Get-AiSopDispatcherDenyReason {
     $prefix = "AI_SOP_GUARD_${ReasonCode}:"
     switch ($ReasonCode) {
         'TASK_PARALLEL_T3_UNSUPPORTED' {
-            return "$prefix 已同步记录中存在同功能的另一项活动 T3。先保留两边现场，在原工作区暂停其中一项并同步其任务记录，再继续；不能改哈希或删除任务绕过。恢复步骤见 .ai-sop/docs/PARALLEL_TASKS.md。"
+            return "$prefix 已同步记录中存在同功能的另一项活动 T3/T4。先保留两边现场，在原工作区暂停其中一项并同步其任务记录，再继续；不能改哈希或删除任务绕过。恢复步骤见 .ai-sop/docs/PARALLEL_TASKS.md。"
         }
         { $_ -in @('TASK_ACTIVE_CONFLICT','TASK_EXECUTION_LOCATION_MISMATCH','TASK_INDEX_UNREADABLE') } {
             return "$prefix 本工作区任务归属冲突、来源不一致或任务索引损坏。先 Discover/InspectRecovery；本地任务串行，来源未知记录需正常恢复，不能仅因 owner 缺失就当作外部任务。"
@@ -128,7 +128,7 @@ function Get-AiSopDispatcherDenyReason {
             return "$prefix missing active Owner. Run ./ai-sop.ps1 Task -Operation Discover to identify the feature and task; use Start for an independent task or Resume to continue it. For interrupted ownership, inspect Status and InspectRecovery before Recover, then Resume. Confirm the old agent has stopped before any forced recovery; do not auto-Claim or force-release to bypass this guard."
         }
         { $_ -in @('TASK_REQUIRED', 'TASK_NOT_FOUND', 'TASK_INACTIVE', 'SESSION_NOT_FOUND', 'SESSION_INACTIVE', 'SESSION_BINDING_INVALID', 'OWNER_NOT_FOUND') } {
-            return "$prefix 写入前必须存在本会话绑定的 ACTIVE 任务和 T1/T2/T3 档位。先运行 ./ai-sop.ps1 Task -Operation Discover；独立任务使用 Start（未指定默认 T2），继续任务或收编历史归属使用 Resume。Start/Resume 成功并向用户说明实际档位后再修改；正常 T1 也必须登记任务，不可用停用防护替代。"
+            return "$prefix 写入前必须存在本会话绑定的 ACTIVE 任务和 T1/T2/T3/T4 档位。先运行 ./ai-sop.ps1 Task -Operation Discover；独立任务使用 Start（未指定默认 T2），继续任务或收编历史归属使用 Resume。Start/Resume 成功并向用户说明实际档位后再修改；正常 T1 也必须登记任务，不可用停用防护替代。"
         }
         { $_ -in @('TASK_ID_INVALID', 'TASK_PATH_ESCAPE', 'TASK_IDENTITY_MISMATCH', 'TASK_REGISTRY_CORRUPT', 'TASK_TIER_INVALID') } {
             return "$prefix 任务身份、路径或档位无效，已拒绝修改。运行 ./ai-sop.ps1 Task -Operation Discover，再用 Task -Operation InspectRecovery 核对本工作区及任务；不要手改 task.json 或停用防护来绕过。"
@@ -1009,7 +1009,7 @@ function ConvertFrom-AiSopDispatcherDedupResult {
         $reason = [string]$current.ReasonCode
     }
     if ($reason -in @('GUARD_DISABLED', 'GUARD_DISABLED_FOR_FEATURE')) {
-        [Console]::Error.WriteLine("[WARN] ${reason}: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3 正常执行。")
+        [Console]::Error.WriteLine("[WARN] ${reason}: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3/T4 正常执行。")
     }
     $grantId = [string]$DedupResult.Record.bootstrapGrantId
     $agent = [string]$HookEvent.agent
@@ -1221,7 +1221,7 @@ function Invoke-AiSopHookDispatcher {
         }
 
         if (Test-AiSopGuardEscapeEnabled) {
-            [Console]::Error.WriteLine('[WARN] GUARD_DISABLED: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3 正常执行。')
+            [Console]::Error.WriteLine('[WARN] GUARD_DISABLED: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3/T4 正常执行。')
             $watch.Stop()
             return New-AiSopDispatcherResult `
                 -Agent $agent `
@@ -1340,7 +1340,7 @@ function Invoke-AiSopHookDispatcher {
             $agent = Get-AiSopDispatcherInferredAgent -RawPayload $RawPayload
         }
         if (Test-AiSopGuardEscapeEnabled) {
-            [Console]::Error.WriteLine('[WARN] GUARD_DISABLED: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3 正常执行。')
+            [Console]::Error.WriteLine('[WARN] GUARD_DISABLED: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3/T4 正常执行。')
             return New-AiSopDispatcherResult `
                 -Agent $agent `
                 -Decision ALLOW `
@@ -1416,7 +1416,7 @@ function Get-AiSopDispatcherActiveTaskInfo {
             return $null
         }
         $task = Read-AiSopWorkflowText $taskPath | ConvertFrom-Json
-        if ([string]$task.status -cne 'ACTIVE' -or [string]$task.tier -cnotin @('T1', 'T2', 'T3')) {
+        if ([string]$task.status -cne 'ACTIVE' -or -not (Test-AiSopIsValidTaskTier ([string]$task.tier) -CaseSensitive)) {
             return $null
         }
         return [pscustomobject]@{

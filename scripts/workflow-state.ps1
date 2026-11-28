@@ -1983,7 +1983,7 @@ function Validate-ChangeImpactState {
     }
 
     $specDir = Split-Path -Parent $ImpactPath
-    if (-not $TaskId -or (Read-AiSopTask $specDir $TaskId).tier -ne 'T3') { Assert-FeatureBaselineIntegrity -SpecDir $specDir -ProposedBaseline $impact.baseline }
+    if (-not $TaskId -or -not (Test-AiSopIsFullTier (Read-AiSopTask $specDir $TaskId).tier)) { Assert-FeatureBaselineIntegrity -SpecDir $specDir -ProposedBaseline $impact.baseline }
 
     $wsRoot = Resolve-AiSopWorkspaceRoot -StartPath $specDir
     if ([string]::IsNullOrWhiteSpace($wsRoot)) {
@@ -1992,7 +1992,7 @@ function Validate-ChangeImpactState {
     if ($TaskId) {
         $taskRecord = Read-AiSopTask $specDir $TaskId
         $artifactHash = Get-AiSopImpactArtifactHash $ImpactPath ([string]$taskRecord.impactReview.hashAlgorithm)
-        if ($taskRecord.tier -eq 'T3') {
+        if (Test-AiSopIsFullTier $taskRecord.tier) {
             Assert-AiSopTaskImpactBinding $taskRecord $impact $wsRoot $script:TaskValidationContext -CheckReview -ArtifactHash $artifactHash | Out-Null
             Assert-ExtensionImpactCompleteness -Impact $impact -WorkspaceRoot $wsRoot -Baseline $impact.baseline -SpecDir $specDir -TaskId $TaskId
             return $impact
@@ -2121,7 +2121,7 @@ function Get-WorkspaceChangedRelativePaths {
     )
     if ($TaskId -and $SpecDir) {
         $scopeTask=Read-AiSopTask $SpecDir $TaskId
-        if ($scopeTask.tier -eq 'T3') { return [string[]]@((Get-AiSopTaskChanges $scopeTask $WorkspaceRoot $script:TaskValidationContext).manifest.changes | ForEach-Object { $_.path }) }
+        if (Test-AiSopIsFullTier $scopeTask.tier) { return [string[]]@((Get-AiSopTaskChanges $scopeTask $WorkspaceRoot $script:TaskValidationContext).manifest.changes | ForEach-Object { $_.path }) }
     }
     $paths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     if ([string]::IsNullOrWhiteSpace($WorkspaceRoot) -or -not (Test-Path -LiteralPath $WorkspaceRoot)) {
@@ -2350,6 +2350,125 @@ function Get-WorkspaceColdReloadPatterns {
         $patterns.Add($p)
     }
     return [string[]]$patterns.ToArray()
+}
+
+function Get-AiSopT4HostGateEvaluation {
+    param(
+        [Parameter(Mandatory)]$Task,
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [string]$SpecDirectory = ''
+    )
+    $failures = [System.Collections.Generic.List[string]]::new()
+    $checks = [System.Collections.Generic.List[string]]::new()
+
+    if ([string]::IsNullOrWhiteSpace($WorkspaceRoot)) {
+        $failures.Add('T4_HOST_GATES_UNAVAILABLE: workspace root unresolved')
+        $checks.Add('[X] T4 宿主必过批次: 工作区未解析')
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+
+    $resolvedRoot = Resolve-PhysicalPathIdentity $WorkspaceRoot
+    if ([string]::IsNullOrWhiteSpace($resolvedRoot)) {
+        $failures.Add('T4_HOST_GATES_UNAVAILABLE: workspace root unresolved')
+        $checks.Add('[X] T4 宿主必过批次: 工作区路径无效')
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+
+    $configPath = Resolve-PhysicalPathIdentity (Join-Path $resolvedRoot '.ai-workspace/context/verification-commands.json')
+    $rootPrefix = $resolvedRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if ([string]::IsNullOrWhiteSpace($configPath) -or -not $configPath.StartsWith($rootPrefix, $comparison)) {
+        $failures.Add('T4_HOST_GATES_INVALID: .ai-workspace/context/verification-commands.json path escapes workspace')
+        $checks.Add('[X] T4 宿主必过批次: 配置文件路径越界')
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+    if (-not [IO.File]::Exists($configPath)) {
+        $failures.Add('T4_HOST_GATES_UNCONFIGURED: .ai-workspace/context/verification-commands.json missing; T4 requires tierGates.T4.requiredBatches')
+        $checks.Add('[X] T4 宿主必过批次: 未配置 verification-commands.json')
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+
+    $raw = [IO.File]::ReadAllText($configPath)
+    $schemaPath = if ($SchemaRoot) { Join-Path $SchemaRoot 'verification-commands.schema.json' } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/verification-commands.schema.json' }
+    $schemaValid = $false
+    try {
+        $schemaValid = [bool]($raw | Test-Json -SchemaFile $schemaPath -ErrorAction Stop)
+    } catch {
+        $schemaValid = $false
+    }
+    if (-not $schemaValid) {
+        $failures.Add('T4_HOST_GATES_INVALID: .ai-workspace/context/verification-commands.json failed schema validation')
+        $checks.Add('[X] T4 宿主必过批次: verification-commands.json Schema 校验失败')
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+
+    $config = ConvertFrom-AiSopWorkflowJson $raw -AsHashtable
+    $t4Config = if ($config.tierGates -is [Collections.IDictionary]) { $config.tierGates['T4'] } else { $null }
+    $requiredBatches = if ($t4Config -is [Collections.IDictionary] -and $t4Config.Contains('requiredBatches')) {
+        @($t4Config['requiredBatches'] | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    } else {
+        @()
+    }
+    if (-not $requiredBatches.Count) {
+        $failures.Add('T4_HOST_GATES_UNCONFIGURED: tierGates.T4.requiredBatches is missing or empty in .ai-workspace/context/verification-commands.json')
+        $checks.Add('[X] T4 宿主必过批次: 未配置 tierGates.T4.requiredBatches')
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+
+    $snapshot = $null
+    try {
+        $snapshot = Get-AiSopValidationSnapshot $resolvedRoot $script:TaskValidationContext
+    } catch {
+        $failures.Add("T4_INPUT_SNAPSHOT_UNAVAILABLE: $($_.Exception.Message)")
+        $checks.Add("[X] T4 宿主必过批次: 无法获取当前工作区输入摘要 ($($_.Exception.Message))")
+        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+    }
+
+    $specDigest = $null
+    if ($SpecDirectory) {
+        try { $specDigest = Get-AiSopTaskSpecDigest $SpecDirectory $script:TaskValidationContext } catch {
+            $failures.Add($_.Exception.Message)
+            $checks.Add("[X] T4 宿主必过批次: 规格摘要校验失败 ($($_.Exception.Message))")
+            return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
+        }
+    }
+
+    foreach ($batchName in $requiredBatches) {
+        $batchKey = [string]$batchName
+        $matching = @($Task.verifications | Where-Object { $_.batch -ceq $batchKey })
+        if (-not $matching.Count) {
+            $failures.Add("T4_REQUIRED_BATCH_MISSING: required batch '$batchKey' has no record in task.verifications")
+            $checks.Add("[X] T4 宿主必过批次 '$batchKey': 缺失验证记录")
+            continue
+        }
+        $batchFailures = [System.Collections.Generic.List[string]]::new()
+        foreach ($group in @($matching | Group-Object kind)) {
+            $latest = @($group.Group)[-1]
+            if ([string]$latest.outcome -cne 'PASSED' -or $latest.exitCode -ne 0) {
+                $batchFailures.Add("T4_REQUIRED_BATCH_FAILED: required batch '$batchKey' ($($latest.kind)) latest run must have outcome=PASSED and exitCode=0 (got outcome='$($latest.outcome)', exitCode=$($latest.exitCode))")
+            }
+            if ($latest.inputsStable -ne $true) {
+                $batchFailures.Add("T4_REQUIRED_BATCH_UNSTABLE: required batch '$batchKey' ($($latest.kind)) latest run has inputsStable=$($latest.inputsStable)")
+            }
+            if ([string]$latest.inputDigest -cne $snapshot.digest) {
+                $batchFailures.Add("T4_REQUIRED_BATCH_STALE: required batch '$batchKey' ($($latest.kind)) inputDigest does not match current workspace snapshot (rerun required)")
+            }
+            if ($latest.kind -eq 'test' -and $SpecDirectory -and $specDigest -and [string]$latest.specDigest -cne $specDigest) {
+                $batchFailures.Add("T4_REQUIRED_BATCH_STALE_SPEC: required batch '$batchKey' (test) specDigest does not match current specification")
+            }
+        }
+        if ($batchFailures.Count -eq 0) {
+            $checks.Add("[v] T4 宿主必过批次 '$batchKey': 最新记录 PASSED (exitCode=0, inputsStable=true, inputDigest=CURRENT)")
+        } else {
+            foreach ($bf in $batchFailures) { $failures.Add($bf) }
+            $checks.Add("[X] T4 宿主必过批次 '$batchKey': $($batchFailures -join '; ')")
+        }
+    }
+
+    return [pscustomobject]@{
+        Failures = $failures.ToArray()
+        Checks = $checks.ToArray()
+    }
 }
 
 function Test-SourceHasStorageReload {
@@ -2735,8 +2854,8 @@ function Get-SemanticRiskAssessment {
     $taskDelta=$null
     if ($TaskId -and $SpecDir) {
         $scopeTask=Read-AiSopTask $SpecDir $TaskId
-        try { $taskDelta=Get-AiSopTaskChanges $scopeTask $WorkspaceRoot $script:TaskValidationContext -FromStart:($scopeTask.tier -ne 'T3'); $Baseline=$scopeTask.baseline.revision }
-        catch { return [pscustomobject]@{TriggersHit=@('TASK_SCOPE_UNAVAILABLE');Details=@($_.Exception.Message);MinRequiredTier=$(if ($scopeTask.tier -eq 'T3') { 'T3' } else { $null });HasHighRisk=$(if ($scopeTask.tier -eq 'T3') { $true } else { $null });Baseline=$scopeTask.baseline.revision} }
+        try { $taskDelta=Get-AiSopTaskChanges $scopeTask $WorkspaceRoot $script:TaskValidationContext -FromStart:(-not (Test-AiSopIsFullTier $scopeTask.tier)); $Baseline=$scopeTask.baseline.revision }
+        catch { return [pscustomobject]@{TriggersHit=@('TASK_SCOPE_UNAVAILABLE');Details=@($_.Exception.Message);MinRequiredTier=$(if (Test-AiSopIsFullTier $scopeTask.tier) { 'T3' } else { $null });HasHighRisk=$(if (Test-AiSopIsFullTier $scopeTask.tier) { $true } else { $null });Baseline=$scopeTask.baseline.revision} }
     }
     # 1. Resolve baseline from authoritative state or VCS
     try {
@@ -3290,7 +3409,7 @@ function Get-CoveragePlaceholderWarnings {
         $scope.mode='TASK'; $scope.checkedCases=$coverage.cases.Count
         if (-not @($scopeTask.requiredCaseIds).Count) {
             $scope.mode='UNSELECTED'
-            $warnings.Add('COVERAGE_SCOPE_NOT_SELECTED: no task cases selected; contract validation does not establish placeholder/carrier readiness. T1/T2 do not require T3 case-scope registration.')
+            $warnings.Add('COVERAGE_SCOPE_NOT_SELECTED: no task cases selected; contract validation does not establish placeholder/carrier readiness. T1/T2 do not require T3/T4 case-scope registration.')
         }
     }
 
@@ -3827,7 +3946,7 @@ function Test-DesignReviewGate {
             Ok = $false
             Status = $null
             Path = $null
-            Problem = "07_design_review.md missing — T3 requires a design-reviewer report (PASS or PASS_WITH_WARNINGS)"
+            Problem = "07_design_review.md missing — T3/T4 requires a design-reviewer report (PASS or PASS_WITH_WARNINGS)"
         }
     }
     $status = Read-ReviewReportStatus -ReportPath $path
@@ -4460,7 +4579,7 @@ function Sync-FeatureStateTierToT3 {
                 $fsDict[$p.Name] = $p.Value
             }
             $changed = $false
-            if ($fs.tier -ne "T3") {
+            if (-not (Test-AiSopIsFullTier ([string]$fs.tier))) {
                 $fsDict["tier"] = "T3"
                 $changed = $true
             }
@@ -5329,10 +5448,10 @@ switch ($Operation) {
             $delta=$null
             try {
                 if (-not $wsRoot) { throw 'WORKSPACE_UNRESOLVED' }
-                $delta=Get-AiSopTaskChanges $riskTask $wsRoot $script:TaskValidationContext -FromStart:($riskTask.tier -ne 'T3')
+                $delta=Get-AiSopTaskChanges $riskTask $wsRoot $script:TaskValidationContext -FromStart:(-not (Test-AiSopIsFullTier $riskTask.tier))
                 $risk=Get-SemanticRiskAssessment -WorkspaceRoot $wsRoot -Baseline $riskTask.baseline.revision -DeclaredTier $riskTask.tier -SpecDir $specDir -TaskId $TaskId
             } catch {
-                $risk=@{ MinRequiredTier=$(if ($riskTask.tier -eq 'T3') { 'T3' } else { $null }); HasHighRisk=$(if ($riskTask.tier -eq 'T3') { $true } else { $null }); TriggersHit=@('TASK_SCOPE_UNAVAILABLE'); Details=@($_.Exception.Message) }
+                $risk=@{ MinRequiredTier=$(if (Test-AiSopIsFullTier $riskTask.tier) { 'T3' } else { $null }); HasHighRisk=$(if (Test-AiSopIsFullTier $riskTask.tier) { $true } else { $null }); TriggersHit=@('TASK_SCOPE_UNAVAILABLE'); Details=@($_.Exception.Message) }
             }
             $scopeStatus=if (-not $delta -or 'TASK_SCOPE_UNAVAILABLE' -in $risk.TriggersHit) { 'UNAVAILABLE' } elseif (@($risk.TriggersHit | Where-Object { $_ -in @('TASK_DIFF_INCOMPLETE','VCS_ERROR','WORKSPACE_UNRESOLVED','HYBRID_PRODUCTION_VCS_UNSCANNED') }).Count) { 'PARTIAL' } else { 'AVAILABLE' }
             [pscustomobject]@{ workspaceRoot=$wsRoot; taskId=$TaskId; baseline=$riskTask.baseline.revision; changeSetDigest=$delta.changeSetDigest; declaredTier=$riskTask.tier; scopeStatus=$scopeStatus; recommendationOnly=$true; minRequiredTier=$risk.MinRequiredTier; hasHighRisk=$risk.HasHighRisk; triggersHit=@($risk.TriggersHit); details=@($risk.Details); evaluatedAt=[DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Depth 5 | Write-Output
@@ -5673,7 +5792,10 @@ switch ($Operation) {
                             (Test-Path -LiteralPath (Join-Path $specDir "04_change_impact.json") -PathType Leaf)
         
         $effectiveTier = $tier
-        if ($hasWorkflowState -or $hasSpecArtifacts -or $tier -eq "T3") {
+        if ($tier -eq "T4") {
+            $effectiveTier = "T4"
+            if ($phase -eq "unknown" -or [string]::IsNullOrWhiteSpace($phase)) { $phase = "IN_PROGRESS" }
+        } elseif ($hasWorkflowState -or $hasSpecArtifacts -or $tier -eq "T3") {
             $effectiveTier = "T3"
             if ($phase -eq "unknown" -or [string]::IsNullOrWhiteSpace($phase)) { $phase = "IN_PROGRESS" }
         } elseif ($tier -in @("T1", "T2", "FAST_TRACK")) {
@@ -5690,8 +5812,9 @@ switch ($Operation) {
             $checks.Add("[X] 工作区解析失败: spec directory 未位于有效工作区内 (.ai-workspace / .git / .svn)")
         }
 
-        # 1. Gate approval state (T3 only).
-        if ($effectiveTier -eq "T3") {
+        # 1. Gate approval state (T3/T4 only).
+        $isFullTier = Test-AiSopIsFullTier $effectiveTier
+        if ($isFullTier) {
             if (Test-Path -LiteralPath $Path -PathType Leaf) {
                 $st = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json
                 $isDesignOnly = ($st.gateMode -eq "DESIGN_ONLY")
@@ -5712,7 +5835,7 @@ switch ($Operation) {
             $checks.Add("[$(if($covOk){'v'}else{'X'})] 测试覆盖矩阵存在")
         }
         # 3. Compile + design-review evidence (same signals as VerifyCompletion; diagnostic only).
-        if ($effectiveTier -eq "T3" -and (Test-Path -LiteralPath (Join-Path $specDir "06_design_contract.md") -PathType Leaf)) {
+        if ($isFullTier -and (Test-Path -LiteralPath (Join-Path $specDir "06_design_contract.md") -PathType Leaf)) {
             $reviewGate = Test-DesignReviewGate -SpecDir $specDir
             if ($reviewGate.Ok) {
                 $checks.Add("[v] design-reviewer 报告 $($reviewGate.Status)")
@@ -5720,10 +5843,13 @@ switch ($Operation) {
                 $checks.Add("[X] design-reviewer 报告($($reviewGate.Problem))")
             }
         }
+        if ($effectiveTier -eq "T4") {
+            $checks.Add("[X] T4 档位需要通过 -TaskId 执行任务级完成校验（核对 tierGates.T4.requiredBatches）")
+        }
         $compileEvPath = Find-CommandEvidencePath -SpecDir $specDir -WorkspaceRoot $wsRoot -FileName "compile-evidence.json"
-        $needCompileDigest = ($effectiveTier -eq "T3") -or (-not [string]::IsNullOrWhiteSpace($compileEvPath))
+        $needCompileDigest = $isFullTier -or (-not [string]::IsNullOrWhiteSpace($compileEvPath))
         $compileEvProblem = Get-CommandEvidenceProblem -EvidencePath $compileEvPath -RequireWorkingTreeDigest:$needCompileDigest -WorkspaceRoot $wsRoot -SpecDir $specDir
-        if ($effectiveTier -eq "T3") {
+        if ($isFullTier) {
             if ($compileEvProblem) {
                 $checks.Add("[X] 编译证据(compile-evidence.json: $compileEvProblem)")
             } else {
@@ -5806,7 +5932,9 @@ switch ($Operation) {
                             (Test-Path -LiteralPath (Join-Path $specDir "04_change_impact.json") -PathType Leaf)
         
         $effectiveTier = $tier
-        if ($hasWorkflowState -or $hasSpecArtifacts -or $tier -eq "T3") {
+        if ($tier -eq "T4") {
+            $effectiveTier = "T4"
+        } elseif ($hasWorkflowState -or $hasSpecArtifacts -or $tier -eq "T3") {
             $effectiveTier = "T3"
         } elseif ($tier -in @("T1", "T2", "FAST_TRACK")) {
             $effectiveTier = $tier
@@ -5815,6 +5943,7 @@ switch ($Operation) {
         }
         $currentTask = $null
         if ($TaskId) { $currentTask = Read-AiSopTask $specDir $TaskId; $effectiveTier = $currentTask.tier; $phase = $currentTask.status }
+        $isFullTier = Test-AiSopIsFullTier $effectiveTier
         $failures = [System.Collections.Generic.List[string]]::new()
         $checks = [System.Collections.Generic.List[string]]::new()
         
@@ -5829,7 +5958,7 @@ switch ($Operation) {
             foreach ($problem in @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext)) { $failures.Add($problem); $checks.Add("[X] $problem") }
             $checks.Add("[i] Task ${TaskId}: tier=$effectiveTier; completion applies to this task, not the entire feature")
         }
-        if ($effectiveTier -eq "T3") {
+        if ($isFullTier) {
             if (Test-Path -LiteralPath $Path -PathType Leaf) {
                 $st = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json
                 $isDesignOnly = ($st.gateMode -eq "DESIGN_ONLY")
@@ -5963,7 +6092,7 @@ switch ($Operation) {
             $phaseOk = (-not [string]::IsNullOrWhiteSpace($phase)) -and ($phase -ne "INIT") -and ($phase -ne "unknown") -and ($phase -ne "UNCLASSIFIED")
             if (-not $phaseOk) { $failures.Add("feature-state phase is initial/unknown ($phase)") }
             $checks.Add("[$(if($phaseOk){'v'}else{'X'})] feature-state 阶段非初始($phase)")
-            $checks.Add("[v] 语义风险分档: T3已纳管")
+            $checks.Add("[v] 语义风险分档: ${effectiveTier}已纳管")
             $hasDesignArtifact = Test-Path -LiteralPath (Join-Path $specDir "06_design_contract.md") -PathType Leaf
             if ($hasDesignArtifact) {
                 $reviewGate = Test-DesignReviewGate -SpecDir $specDir
@@ -5972,6 +6101,16 @@ switch ($Operation) {
                 } else {
                     $failures.Add([string]$reviewGate.Problem)
                     $checks.Add("[X] design-reviewer 报告")
+                }
+            }
+            if ($effectiveTier -eq "T4") {
+                if (-not $currentTask) {
+                    $failures.Add("T4_TASK_ID_REQUIRED: T4 verification requires -TaskId with task.verifications")
+                    $checks.Add("[X] T4 宿主必过批次: 缺少 -TaskId，无法校验 task.verifications")
+                } else {
+                    $t4GateResult = Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspaceRoot $wsRoot -SpecDirectory $specDir
+                    foreach ($f in $t4GateResult.Failures) { $failures.Add($f) }
+                    foreach ($c in $t4GateResult.Checks) { $checks.Add($c) }
                 }
             }
         } elseif ($effectiveTier -in @("T1", "T2", "FAST_TRACK")) {
@@ -6052,12 +6191,12 @@ switch ($Operation) {
         }
         if (-not $currentTask) {
             $compileEvPath = Find-CommandEvidencePath -SpecDir $specDir -WorkspaceRoot $wsRoot -FileName "compile-evidence.json"
-            $needCompileDigest = ($effectiveTier -eq "T3") -or (-not [string]::IsNullOrWhiteSpace($compileEvPath))
+            $needCompileDigest = $isFullTier -or (-not [string]::IsNullOrWhiteSpace($compileEvPath))
             $compileEvProblem = Get-CommandEvidenceProblem -EvidencePath $compileEvPath -RequireWorkingTreeDigest:$needCompileDigest -WorkspaceRoot $wsRoot -SpecDir $specDir
         }
         if ($currentTask) {
             $checks.Add("[i] Compile/test evidence checked in task record; historical/global evidence is not used")
-        } elseif ($effectiveTier -eq "T3") {
+        } elseif ($isFullTier) {
             if ($compileEvProblem) {
                 $failures.Add("compile-evidence.json: $compileEvProblem — build/classes directory is not compile proof")
                 $checks.Add("[X] 编译证据(compile-evidence.json: $compileEvProblem)")

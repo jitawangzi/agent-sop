@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 # AI SOP unified entry point. Use this instead of remembering multiple script paths.
 #
@@ -24,7 +24,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._:-]+$')][string]$ChildNativeSessionId,
     [ValidateRange(1,480)][int]$DelegationMinutes = 120,
     [ValidatePattern('^[A-Za-z0-9._:-]+$')][string]$NativeSessionId,
-    [ValidateSet('T1','T2','T3')][string]$Tier = 'T2',
+    [ValidateSet('T1','T2','T3','T4')][string]$Tier = 'T2',
     [string]$Objective,
     [string]$Agent,
     [string]$NextAction,
@@ -238,8 +238,9 @@ Actions:
              Task -Operation Resume -Feature X -TaskId fix-1 -Agent CODEX
              Task -Operation Run -Feature X -TaskId fix-1 -Agent CODEX -Kind compile -Executable pwsh -Arguments ...
              Core operations: Discover, Status, Start, Resume, Recover, InspectRecovery, Checkpoint, Suspend, Cancel, Run, RetryEvidence, ReviewImpact, Verify, Complete.
-             Start -CaptureBaseline explicitly captures full inputs before edits (T3 always does).
-             T3 scope: Changes, SetCaseScope -CaseIds ... -Reason ...; SetBaseline accepts only this task's recorded Start inputs.
+             Start -CaptureBaseline explicitly captures full inputs before edits (T3/T4 always do).
+             T3/T4 scope: Changes, SetCaseScope -CaseIds ... -Reason ...; SetBaseline accepts only this task's recorded Start inputs.
+             T4 inherits all T3 gates and additionally enforces host-declared tierGates.T4.requiredBatches in .ai-workspace/context/verification-commands.json.
              Optional test reports: Run -JUnitReports @(...) -CaseMap <mapping.json> (omit CaseIds).
              Invalid pending result: Recover -QuarantineInvalidEvidence -Reason ... after the original execution stops.
              Run accepts -Profile <name> and -TimeoutSeconds <seconds>.

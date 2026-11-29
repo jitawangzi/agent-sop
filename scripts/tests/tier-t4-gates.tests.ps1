@@ -282,6 +282,16 @@ try {
     } | ConvertTo-Json -Depth 8)
     Task Run 't4-main' @{ Profile = 'gm_check' } | Out-Null
 
+    # Delete gm-panel-check input manifest temporarily -> Verify must fail INPUT_MANIFEST_MISSING without printing [v] PASSED for gm-panel-check
+    $gmInputsRef = @((Read-AiSopTask $spec 't4-main').verifications | Where-Object { $_.batch -ceq 'gm-panel-check' })[-1].inputsRef
+    $gmInputsPath = Join-Path $workspace ".ai-workspace/specs/.artifacts/inputs/$gmInputsRef.json"
+    $gmInputsText = [IO.File]::ReadAllText($gmInputsPath)
+    [IO.File]::Delete($gmInputsPath)
+    $missingInputVerifyOut = (& $taskEntry -Operation Verify -WorkspacePath $workspace -Feature Example -TaskId 't4-main' -Agent CODEX 2>&1) | Out-String
+    Assert ($LASTEXITCODE -ne 0 -and $missingInputVerifyOut -match 'INPUT_MANIFEST_MISSING') "Expected INPUT_MANIFEST_MISSING failure when input manifest missing, got: $missingInputVerifyOut"
+    Assert (-not ($missingInputVerifyOut -match "\[v\] T4 宿主必过批次 'gm-panel-check'.*PASSED")) "Contradictory PASSED line emitted when input manifest missing: $missingInputVerifyOut"
+    [IO.File]::WriteAllText($gmInputsPath, $gmInputsText, $utf8NoBom)
+
     $verifyOut = (Task Verify 't4-main') | Out-String
     Assert ($verifyOut -match 'VERIFY_COMPLETION_PASS' -and $verifyOut -match "T4 宿主必过批次 'gm-panel-check'.*PASSED" -and $verifyOut -match "T4 宿主必过批次 'live-acceptance'.*PASSED") "Verify output unexpected: $verifyOut"
     $completeOut = (Task Complete 't4-main') | Out-String

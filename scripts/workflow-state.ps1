@@ -5836,8 +5836,9 @@ switch ($Operation) {
             $checks.Add("[X] 工作区解析失败: spec directory 未位于有效工作区内")
         }
 
+        $taskEvalCache = @{}
         if ($currentTask) {
-            foreach ($problem in @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext)) { $failures.Add($problem); $checks.Add("[X] $problem") }
+            foreach ($problem in @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext $taskEvalCache)) { $failures.Add($problem); $checks.Add("[X] $problem") }
             $checks.Add("[i] Task ${TaskId}: tier=$effectiveTier; completion applies to this task, not the entire feature")
         }
         if ($isFullTier) {
@@ -5990,8 +5991,12 @@ switch ($Operation) {
                     $failures.Add("T4_TASK_ID_REQUIRED: T4 verification requires -TaskId with task.verifications")
                     $checks.Add("[X] T4 宿主必过批次: 缺少 -TaskId，无法校验 task.verifications")
                 } else {
-                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; append passing [v] lines here.
-                    $t4GateResult = Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspacePath $wsRoot -SpecDirectory $specDir -ValidationContext $script:TaskValidationContext
+                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; reuse its evaluation to append passing [v] lines.
+                    $t4GateResult = if ($taskEvalCache.Contains('T4GateEvaluation') -and $taskEvalCache['T4GateEvaluation']) {
+                        $taskEvalCache['T4GateEvaluation']
+                    } else {
+                        Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspacePath $wsRoot -SpecDirectory $specDir -ValidationContext $script:TaskValidationContext
+                    }
                     foreach ($c in @($t4GateResult.Checks | Where-Object { ([string]$_).StartsWith('[v]', [StringComparison]::Ordinal) })) { $checks.Add($c) }
                 }
             }

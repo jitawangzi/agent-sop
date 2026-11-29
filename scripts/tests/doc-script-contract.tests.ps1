@@ -380,8 +380,8 @@ exit 0
         ($agentsText -match 'Guard 拦截后的任务识别' -and $agentsText -match 'InspectRecovery' -and $agentsText -match '旧功能级命令兼容')
     Assert-Contract "AGENTS.md must route read-only Q&A away from loading SOP docs or running Discover/Start" `
         ($agentsText -match '纯问答' -and $agentsText -match '不读\s*`?\.ai-sop/' -and $agentsText -match 'OPERATIONS_REFERENCE\.md')
-    Assert-Contract "Implementation delivery loop must be scoped to T3" `
-        ($engineText -match '### D\. T3 Delivery Loop \(仅 T3 完整交付闭环\)' -and $engineText -match 'T1 不强制增加测试阶段')
+    Assert-Contract "Implementation delivery loop must be scoped to T3/T4" `
+        ($engineText -match '### D\. T3/T4 Delivery Loop \(仅 T3/T4 完整交付闭环\)' -and $engineText -match 'T1 不强制增加测试阶段')
     Assert-Contract "Adapter diagram must use task completion and explicitly select T3" `
         ($adapterText -match 'Task Start -Tier T3' -and $adapterText -match 'Task Complete（内含完成校验；Task Verify 仅作可选的提前诊断）')
     $bugDebuggerSkill = Join-Path $SopRoot "skills/bug-debugger/SKILL.md"

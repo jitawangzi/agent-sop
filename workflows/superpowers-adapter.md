@@ -1,19 +1,19 @@
 # Superpowers Adapter（唯一过程引擎）
 
-宿主 `AGENTS.md` 是公共入口（源模板：[AGENTS.md](../distribution/templates/root/AGENTS.md)）；T3 详细规则见 [T3 执行参考](agent-t3.md)，无 taskId 的旧归属与旧证据见 [旧流程兼容与诊断](agent-legacy.md)。本适配器说明编排顺序，不另设一套档位、批准或完成规则。
+宿主 `AGENTS.md` 是公共入口（源模板：[AGENTS.md](../distribution/templates/root/AGENTS.md)）；T3/T4 详细规则见 [T3/T4 执行参考](agent-t3.md)，无 taskId 的旧归属与旧证据见 [旧流程兼容与诊断](agent-legacy.md)。本适配器说明编排顺序，不另设一套档位、批准或完成规则。
 
 ## 修改任务入口（优先于下方兼容示例）
 
 本规则只用于安装 SOP 的宿主。讨论、解释和只读审核无需档位或 Discover；转为修改源码、测试、配置或项目文档时，新任务、切换功能/工作区或跨 Agent 接管先 `ai-sop.ps1 Task -Operation Discover`，根据用户目标与已有记录选择 Start 或 Resume。独立新任务人工指定优先、未指定 T2；续做继承原档位。Start/Resume 成功后才能写入；首次修改前向用户说明已登记档位、来源及本档义务。同一会话连续执行已确认任务时无需重复 Discover / Resume 或播报；不要求用户记住接管口令。子 Agent 沿用 controller 的 taskId、档位与工作范围，但不自动继承会话写权限。只读审查不调用 Start/Resume/Recover/ConfirmTakeover；读取失败时报告路径或载荷错误，由 controller 处理。任务身份、档位和下一动作记录在功能目录的 `tasks/<taskId>/task.json`，与 SDD 计划内的 Task/Step 区分。
 
-- T1/T2 使用任务自己的档位和验证，不因历史 T3 规格自动升档；无需创建完整计划。
-- T3 沿用本适配器的需求设计、独立审查和覆盖要求。调用 `workflow-state.ps1` 的 ValidateChangeImpact、ValidateTestCoverage、VerifyCompletion 时带 `-TaskId`，避免误走旧执行证据规则。
-- 用 `Task Run` 执行编译和测试并留存真实结果；T3 测试批次提供实际覆盖的 CaseIds。原有文字编译摘录用于审查上下文，不能替代执行记录。
-- T3 Start 固定任务基线。用 `Task Changes` 获取本次内容差异，04 的 taskId/baseline/baselineInputDigest/changedFiles/changeSetDigest 必须对应当前任务；用 SetCaseScope 登记本次必测 CaseIds 和理由，包含 04 要求的回归用例。其他未开发用例不作为本任务执行要求，整体规格覆盖定义仍检查。可选 JUnitReports + CaseMap 从报告映射结果。
+- T1/T2 使用任务自己的档位和验证，不因历史 T3/T4 规格自动升档；无需创建完整计划。
+- T3/T4 沿用本适配器的需求设计、独立审查和覆盖要求。调用 `workflow-state.ps1` 的 ValidateChangeImpact、ValidateTestCoverage、VerifyCompletion 时带 `-TaskId`，避免误走旧执行证据规则。
+- 用 `Task Run` 执行编译和测试并留存真实结果；T3/T4 测试批次提供实际覆盖的 CaseIds。原有文字编译摘录用于审查上下文，不能替代执行记录。
+- T3/T4 Start 固定任务基线。用 `Task Changes` 获取本次内容差异，04 的 taskId/baseline/baselineInputDigest/changedFiles/changeSetDigest 必须对应当前任务；用 SetCaseScope 登记本次必测 CaseIds 和理由，包含 04 要求的回归用例。其他未开发用例不作为本任务执行要求，整体规格覆盖定义仍检查。可选 JUnitReports + CaseMap 从报告映射结果。
 - 检查 04 分析后使用 `Task ReviewImpact` 记录当前绑定；证据就绪后直接 `Task Complete`，内含完成校验，只完成本次修改。`Task Verify` 仅作可选的提前诊断。
 - 日常任务和进度查询用 Task Discover；需要核对当前代码的证据适用性时用根 Status 或 Task Status。异常中断或归属丢失先 InspectRecovery，再按诊断 Recover → Resume。发现 RUNNING 先检查实际进程和日志，不能覆盖旧运行记录。常用验证命令可由宿主 context/verification-commands.json 提供，用 Run -Profile 调用。
 - 长任务重要节点按需 Checkpoint；中断或环境阻塞时直接 Suspend 保存未完成项并释放执行占用。独立后续任务另建身份，接管 Resume 保留原身份和档位。
-- 不同功能可在独立工作区并行；同功能在不同工作区允许 T1/T2 互相并行以及 T3 与 T1/T2 并行，同工作区仍串行，T3 + T3 暂不支持。合并后的输入需要重新验证，详见 [并行与恢复](../docs/PARALLEL_TASKS.md)。
+- 不同功能可在独立工作区并行；同功能在不同工作区允许 T1/T2 互相并行以及 T3/T4 与 T1/T2 并行，同工作区仍串行，T3/T4 与 T3/T4 并行暂不支持。合并后的输入需要重新验证，详见 [并行与恢复](../docs/PARALLEL_TASKS.md)。
 
 下方旧 Claim/Complete 与功能级 evidence 命令用于未迁移任务的兼容路径；新任务以本节及 `shared-artifacts.md` 为准。
 
@@ -50,13 +50,13 @@ Task Discover -> Task Start -Tier T3 -UserRequest "人工选择原话"（T4 用 
 ```
 
 **流程关键点**：
-- 需求与设计默认在同一轮 `brainstorming` skill 调用中连续产出，分两次独立呈递人工确认。合并呈递须满足 [T3 执行参考「人工 review 阶段」](agent-t3.md#人工-review-阶段) 的用户显式要求、DC≤3 且无存储迁移条件，仍分别写入两道 Approve；DESIGN_ONLY 技术契约调整按同节规则处理，不把例外变成默认。
-- 设计产出后由 `design-reviewer` 做**机器闭环自审自修**（宿主宏观规范守门 + 设计完整性自检 + 游戏服缺陷模式对照），不进人工门禁、不占人工时间；存在 `BLOCKER`/`MAJOR` 未修复时不交人工确认。机器闭环**最多 2 轮**（审查→修正→重审）；第 2 轮后仅剩 `MINOR`/`INFO` → 自动豁免通过（`PASS_WITH_WARNINGS`）；仍有 `BLOCKER`/`MAJOR` → 交人工确认。`design-reviewer` 阻断级（`BLOCKER`/`MAJOR`）可判 `NEEDS_FIX`，建议级（`MINOR`/`INFO`）不得判 `NEEDS_FIX`（防挑刺震荡）。**硬证据约束**：进入 `QA(PLAN)` / `writing-plans` 前必须附 `design-reviewer` 审查报告（含 PASS/NEEDS_FIX/PASS_WITH_WARNINGS、发现分级、专项覆盖、循环轮次）；本条仅适用于 T3，无报告不得推进。**独立派发约束**：`design-reviewer` 必须用 Agent 工具作为独立 subagent 派发（`subagent_type=design-reviewer`），禁止用 `Skill()` 内联自审；NEEDS_FIX 时由 controller 回派独立的 `design-architect`（Agent 派发）修正，禁止 design-reviewer 自改方案。
+- 需求与设计默认在同一轮 `brainstorming` skill 调用中连续产出，分两次独立呈递人工确认。合并呈递须满足 [T3/T4 执行参考「人工 review 阶段」](agent-t3.md#人工-review-阶段) 的用户显式要求、DC≤3 且无存储迁移条件，仍分别写入两道 Approve；DESIGN_ONLY 技术契约调整按同节规则处理，不把例外变成默认。
+- 设计产出后由 `design-reviewer` 做**机器闭环自审自修**（宿主宏观规范守门 + 设计完整性自检 + 游戏服缺陷模式对照），不进人工门禁、不占人工时间；存在 `BLOCKER`/`MAJOR` 未修复时不交人工确认。机器闭环**最多 2 轮**（审查→修正→重审）；第 2 轮后仅剩 `MINOR`/`INFO` → 自动豁免通过（`PASS_WITH_WARNINGS`）；仍有 `BLOCKER`/`MAJOR` → 交人工确认。`design-reviewer` 阻断级（`BLOCKER`/`MAJOR`）可判 `NEEDS_FIX`，建议级（`MINOR`/`INFO`）不得判 `NEEDS_FIX`（防挑刺震荡）。**硬证据约束**：进入 `QA(PLAN)` / `writing-plans` 前必须附 `design-reviewer` 审查报告（含 PASS/NEEDS_FIX/PASS_WITH_WARNINGS、发现分级、专项覆盖、循环轮次）；本条仅适用于 T3/T4，无报告不得推进。**独立派发约束**：`design-reviewer` 必须用 Agent 工具作为独立 subagent 派发（`subagent_type=design-reviewer`），禁止用 `Skill()` 内联自审；NEEDS_FIX 时由 controller 回派独立的 `design-architect`（Agent 派发）修正，禁止 design-reviewer 自改方案。
 - **先规划覆盖再切分计划**：`06` 人工确认后先由 `quality-assurance(PLAN)` 产出测试范围与覆盖矩阵（经 `test-plan-auditor` 自动审计），再进入 `writing-plans`。GREENFIELD 不前置最终实现细节（具体新 TC 在 TDD 中产出）；LEGACY_EXTENSION 的旧行为表征 Case 在此阶段定型并编入首个 Task。
 - **LEGACY_EXTENSION 例外**：旧系统加类型/改分发时，抽 1–2 个共享同一分发的 `IDENTICAL_TO_LEGACY` 表征 Case，必须在改生产代码前写好，并能在当前基线上跑绿。锁的是已有行为，不是尚未实现的新类型，也不是每个旧类型一条 Case。表征 Case 必须声明 `assertions.persistenceColdReload` 并在载体方法体包含符合宿主契约的存储冷重载调用。
 - `implementation-auditor`/`logic-auditor` 是 subagent **内审执行单元**，全部 Task 内审通过后由 `quality-assurance(VERIFY)` 执行选定验证路径（含适用时的 Path B 完整业务链路）并配合 `ValidateTestCoverage` 校验证据与覆盖闭环。**Complete 不读实现/逻辑审计报告**（自报）；机器硬门禁分层见 `docs/QUALITY_GATES.md`。
 
-## writing-plans Task 粒度（仅 T3，项目叠加）
+## writing-plans Task 粒度（仅 T3/T4，项目叠加）
 
 `writing-plans` 是 Superpowers 原生技能；本节省制切分，避免小需求被切成多次「实现→编译→内审」。不上机器门禁、不按 Task 个数计分。
 
@@ -75,7 +75,7 @@ Task Discover -> Task Start -Tier T3 -UserRequest "人工选择原话"（T4 用 
 
 SDD 按计划串行执行，不会在执行期合并 Task。切错了，贵的是多轮编译和内审，不是少写两行计划。
 
-## 编译准入再审查（仅 T3，SDD 硬约束）
+## 编译准入再审查（仅 T3/T4，SDD 硬约束）
 
 controller 派发实现/修复时同时传入已有验证批次、命令/Profile 和用例映射；实现者复用这些批次留存 RED/GREEN 与复测，不按轮次新建批次。收到交工后继续独立复审及收尾，不能把一次测试成功当作已完成任务。旧任务出现多个失败/过期批次时，按 [验证续做与收尾](../docs/VERIFICATION_CONTINUATION.md) 核实并重跑，不能删历史或改成通过。
 
@@ -112,7 +112,7 @@ implementation-engine（一次只做一个 Task）
 
 ## 人机交互
 
-以下需求、设计确认与 SDD 编排适用于 T3；T1/T2 只澄清影响当前实现的必要信息，不新增批准阶段。
+以下需求、设计确认与 SDD 编排适用于 T3/T4；T1/T2 只澄清影响当前实现的必要信息，不新增批准阶段。
 
 - 每轮最多 3 个聚焦问题，每个聚焦单一决策点，允许用户一句话给齐（统一口径见 AGENTS.md「汇报」与 `.ai-sop/workflows/agent-t3.md`「人工 review 阶段」）。
 - 对有意义的备选方案进行比较并推荐其一。
@@ -146,7 +146,7 @@ brainstorming 节点按需咨询 `design-architect`；设计产出后由 `design
 任何编辑规范产物的专家调用都属于修改型工作，沿用 controller 的任务范围与档位，但子会话不自动获得写入授权；优先由 controller 落盘，确需交接时按串行交接流程执行。只读 review 直接返回审查结果，由 controller 写入报告与门禁，不认领或接管父任务；读取仍须通过载荷和物理路径检查。
 
 **专家 Skill 自包含（禁止再读 Superpowers 原生全文）**：
-专家执行单元只读本仓库对应 `SKILL.md`。**不要**再去读本机 Superpowers 插件模板（`implementer-prompt.md`、`task-reviewer-prompt.md`、`code-reviewer.md`、`test-driven-development` 等）——那些是 controller 派发/流程模板，与专家 overlay（按协议走查等）冲突。需要的通用纪律已内联在专家 Skill 正文。T3 编排仍由 controller 显式调用 Superpowers 流程 skill。
+专家执行单元只读本仓库对应 `SKILL.md`。**不要**再去读本机 Superpowers 插件模板（`implementer-prompt.md`、`task-reviewer-prompt.md`、`code-reviewer.md`、`test-driven-development` 等）——那些是 controller 派发/流程模板，与专家 overlay（按协议走查等）冲突。需要的通用纪律已内联在专家 Skill 正文。T3/T4 编排仍由 controller 显式调用 Superpowers 流程 skill。
 - **Controller 派发子智能体时的显式 Skill 注入契约 (Prompt Injection Contract)**：
   Controller 在派发 subagent 时，必须在 subagent prompt 的开头显式指明其角色与对应 Skill 路径（这是 prompt 文本约定，不是文件 loader），并附同一句默认规范（文件存在才要求 Read）：
   - **【默认工程规范】**（`design-architect` / `design-reviewer` / `implementation-engine` / `implementation-auditor` / `logic-auditor` 均须带上）：`请用 Read 打开 .ai-workspace/context/coding-style.md（若存在）；它是本角色的默认工程规范，已批 06 不得违反其中硬规则（无 [AUDIT-EXEMPT] 不得用「符合契约」开脱）。不得只凭 Skill 摘要代替阅读原文。`
@@ -164,7 +164,7 @@ brainstorming 节点按需咨询 `design-architect`；设计产出后由 `design
 | 整体收尾 | 全部 Task 后 | 流程合规 + 整体一致性 | Superpowers `requesting-code-review` |
 | 全功能审计（可选手动） | 交付后按需 | 跨任务契约一致 + 整体游戏状态正确性 | `workflow-orchestrator` AUDIT_ONLY 全盘（见下） |
 
-**审查铁律（仅 T3）**：每个 Task 先编译通过，再 spec 合规审查 → 代码质量审查（顺序不可颠倒）→ 发现问题则回派实现者修复并再编译 → 重新审查 → 通过才标记该 Task 完成。整体收尾 `requesting-code-review` 独立于 subagent 内审，禁止跳过（哪怕 1 行改动），也**不能**替代未编译或已过期的任务内审。
+**审查铁律（仅 T3/T4）**：每个 Task 先编译通过，再 spec 合规审查 → 代码质量审查（顺序不可颠倒）→ 发现问题则回派实现者修复并再编译 → 重新审查 → 通过才标记该 Task 完成。整体收尾 `requesting-code-review` 独立于 subagent 内审，禁止跳过（哪怕 1 行改动），也**不能**替代未编译或已过期的任务内审。
 
 ## 模型分级调度
 
@@ -203,21 +203,21 @@ Superpowers 控制器派发 subagent 时，应按角色复杂度选档，平衡�
 
 - `superpowers:dispatching-parallel-agents` — 不另起并行编排；不同功能的独立工作区和测试数据隔离遵循宿主 context 与 SOP 任务规则。
 - `superpowers:using-git-worktrees` — 不自动创建 worktree；代码隔离方式由宿主版本控制约定决定，不能把所有宿主都当成 SVN 工程。
-- `superpowers:executing-plans` — 与本 SOP 的 T3 编排重叠；T3 统一用 `subagent-driven-development`。
+- `superpowers:executing-plans` — 与本 SOP 的 T3/T4 编排重叠；T3/T4 统一用 `subagent-driven-development`。
 - `superpowers:finishing-a-development-branch` — 收尾由验证、Task Complete 和宿主提交约定管理，不额外引入另一套分支交付流程。
-- `superpowers:systematic-debugging` — 缺陷排查与 T3 调试统一以本仓库原生 `bug-debugger` Skill（`.ai-sop/skills/bug-debugger/SKILL.md`）为准；其已吸收根因优先、反向溯源与失败止损纪律，并补齐 Phase 0 只读分诊、A/B/C 三分类与 SOP `Task Run` 衔接，避免两套调试提示词冲突。
+- `superpowers:systematic-debugging` — 缺陷排查与 T3/T4 调试统一以本仓库原生 `bug-debugger` Skill（`.ai-sop/skills/bug-debugger/SKILL.md`）为准；其已吸收根因优先、反向溯源与失败止损纪律，并补齐 Phase 0 只读分诊、A/B/C 三分类与 SOP `Task Run` 衔接，避免两套调试提示词冲突。
 
 ## 执行强度分层
 
-默认 T2，人工指定优先；档位属于本次任务，接管保留，独立新任务不继承。Agent 负责影响分析与建议，不自动升降档。新 Start 选择 T1/T3 必须带 UserRequest 保存已有人工原话；无依据时按默认 T2，不把“简单”“尽快”推断为 T1。选择留痕不是人工身份认证，已有明确选择不重复询问。
+默认 T2，人工指定优先；档位属于本次任务，接管保留，独立新任务不继承。Agent 负责影响分析与建议，不自动升降档。新 Start 选择 T1/T3/T4 必须带 UserRequest 保存已有人工原话；无依据时按默认 T2，不把“简单”“尽快”推断为 T1。选择留痕不是人工身份认证，已有明确选择不重复询问。
 
 - **T1**：先 Start 再实现，通过 Task Run 编译。确需延期的文档、测试用例或验证用 AddFollowUp 记录；无影响就不创建待办。已选择 T1 不重复确认。
 - **T2**：需求与验收点明确即可实施，同步受影响的需求、设计与用例，编译和相关测试通过；RecordSync 记录已更新或无需更新的具体依据。无需头脑风暴、正式计划、独立代码审核，也不默认启动完整业务环境。
-- **T3**：本适配器的完整 Superpowers 流程；已有成果仍适用于当前输入与范围时复用。T3 所需工具不可用时说明缺口，不自行降档。
-- **适用性**：T1/T2 的 SetApplicability 需要完整 startInputs，起点至当前改动仅限 Start 前声明的 nonExecutable 路径，且策略未变；理由本身不能豁免源码变化。Start 输出起点采集结果，需要完整起点时在修改前 Start -CaptureBaseline；UNAVAILABLE 不阻塞普通本档验证。失败、缺测试、环境故障不是不适用。新任务没有第四档快通道。
+- **T3/T4**：本适配器的完整 Superpowers 流程（T4 额外强制校验宿主 `.ai-workspace/context/verification-commands.json` 声明的 `tierGates.T4.requiredBatches`）；已有成果仍适用于当前输入与范围时复用。T3/T4 所需工具或 T4 `supportedTiers` 不可用时说明缺口，不自行降档。
+- **适用性**：T1/T2 的 SetApplicability 需要完整 startInputs，起点至当前改动仅限 Start 前声明的 nonExecutable 路径，且策略未变；理由本身不能豁免源码变化。Start 输出起点采集结果，需要完整起点时在修改前 Start -CaptureBaseline；UNAVAILABLE 不阻塞普通本档验证。失败、缺测试、环境故障不是不适用。历史 `FAST_TRACK` 快通道已移除；纯文档/配置适用性通过 T1/T2 与 `SetApplicability` 处理。
 - **变更与提醒**：ChangeTier 必须附人工原话和原因；保留失败证据。Start/Resume 自动提示当前工作区未解决 FollowUp，不等待确认、不自动扩展任务。具体命令见 SUPERPOWERS_MANUAL.md。
 
-T2 更新已批准规格语义需 ResetApproval，避免旧批准继续代表新版本，但无需当次重走 T3 批准；相关 T3 验收时再确认。T1 待同步项和旧任务的验收状态均不阻塞独立新任务。
+T2 更新已批准规格语义需 ResetApproval，避免旧批准继续代表新版本，但无需当次重走 T3/T4 批准；相关 T3/T4 验收时再确认。T1 待同步项和旧任务的验收状态均不阻塞独立新任务。
 
 ## 领域门禁组件（节点级，非流程引擎）
 
@@ -239,12 +239,12 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTe
 - 单任务内审（subagent 内）覆盖该 Task 的 spec 合规、代码质量与高风险逻辑，由 `implementation-auditor`/`logic-auditor` 作执行单元完成。**准入**：实现者已返回【编译证据】且 `exitCode=0`；否则不得派审。生产代码再改后必须再编译再审。
 - 整体收尾由 Superpowers `requesting-code-review` 完成，覆盖流程合规与整体一致性。
 - 跨任务全盘审计为可选的手动全功能审计（见上），按需触发。
-- QA 遵循项目测试上下文与 `quality-assurance` 的路径决策表。覆盖定义用 SyncCoverage；执行通过 Task Run 保存证据，T3 使用 SetCaseScope 登记本次必测用例。未使用 taskId 的历史流程才按旧功能级兼容规则处理 executionEvidence，不给新任务补旧证据。
+- QA 遵循项目测试上下文与 `quality-assurance` 的路径决策表。覆盖定义用 SyncCoverage；执行通过 Task Run 保存证据，T3/T4 使用 SetCaseScope 登记本次必测用例（T4 另需通过全部宿主声明的 `tierGates.T4.requiredBatches`）。未使用 taskId 的历史流程才按旧功能级兼容规则处理 executionEvidence，不给新任务补旧证据。
 - 完成校验会复查测试覆盖与所需的项目测试。
 
 ## 宿主版本控制与并行
 
-先读取宿主 context 的版本控制与并行约定，确认代码、`.ai-workspace`、`specs` 各自所属仓库；它们可能使用不同 VCS。公共规则见宿主 `AGENTS.md`「项目知识与文档一致性」及「暂停、接管与异常」。同功能有限并行使用独立工作副本和 TaskId，允许 T1/T2 互相并行以及 T3 与 T1/T2 并行，合并后重新验证；不增加测试数据隔离服务或跨工作区串行队列。共享外部环境的使用遵循宿主已有约定。
+先读取宿主 context 的版本控制与并行约定，确认代码、`.ai-workspace`、`specs` 各自所属仓库；它们可能使用不同 VCS。公共规则见宿主 `AGENTS.md`「项目知识与文档一致性」及「暂停、接管与异常」。同功能有限并行使用独立工作副本和 TaskId，允许 T1/T2 互相并行以及 T3/T4 与 T1/T2 并行，合并后重新验证；不增加测试数据隔离服务或跨工作区串行队列。共享外部环境的使用遵循宿主已有约定。
 
 以下仅适用于明确采用 **SVN + 本地 Git 检查点** 的宿主：SVN 是团队源码真源与代码隔离手段，本地 Git 仅作 SDD 的 commit 检查点 / review diff / 回滚。项目如提供运行时隔离工具，按项目 context 使用，通用流程不假定存在 Tomcat 或特定脚本。
 

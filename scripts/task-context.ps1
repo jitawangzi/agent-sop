@@ -70,7 +70,7 @@ function Get-AiSopTaskSpecDigest {
 }
 
 function Get-AiSopTaskProblems {
-    param($Task, [string]$WorkspacePath, [string]$SpecDirectory = '', $ValidationContext)
+    param($Task, [string]$WorkspacePath, [string]$SpecDirectory = '', $ValidationContext, [Collections.IDictionary]$OutEvaluation = $null)
     $problems = [Collections.Generic.List[string]]::new()
     if (-not $ValidationContext) { $ValidationContext=New-AiSopValidationContext }
     if ($SpecDirectory -and $Task.status -notin @('DONE','CANCELLED')) {
@@ -133,6 +133,7 @@ function Get-AiSopTaskProblems {
     }
     if ($Task.tier -ceq 'T4') {
         $t4Eval = Get-AiSopT4HostGateEvaluation -Task $Task -WorkspacePath $WorkspacePath -SpecDirectory $SpecDirectory -Snapshot $snapshot -SpecDigest $specDigest -ValidationContext $ValidationContext
+        if ($null -ne $OutEvaluation) { $OutEvaluation['T4GateEvaluation'] = $t4Eval }
         foreach ($f in $t4Eval.Failures) { $problems.Add($f) }
     }
     return $problems.ToArray()
@@ -290,6 +291,7 @@ function Get-AiSopT4HostGateEvaluation {
     )
     $failures = [Collections.Generic.List[string]]::new()
     $checks = [Collections.Generic.List[string]]::new()
+    if (-not $ValidationContext) { $ValidationContext = New-AiSopValidationContext }
 
     $cfg = Get-AiSopVerificationCommandsConfig $WorkspacePath
     if ($cfg.status -eq 'PATH_ESCAPE' -or $cfg.status -eq 'INVALID') {
@@ -350,6 +352,7 @@ function Get-AiSopT4HostGateEvaluation {
             }
             foreach ($p in @(Get-AiSopRunDefinitionProblems $latest $WorkspacePath)) { $extraProblems.Add($p) }
             try { Assert-AiSopJUnitResult $latest } catch { $extraProblems.Add($_.Exception.Message) }
+            try { Read-AiSopVerificationInputs $latest $WorkspacePath $ValidationContext | Out-Null } catch { $extraProblems.Add($_.Exception.Message) }
         }
         if ($batchFailures.Count -eq 0 -and $extraProblems.Count -eq 0) {
             $checks.Add("[v] T4 宿主必过批次 '$batchKey': 最新记录 PASSED (exitCode=0, inputsStable=true, inputDigest=CURRENT)")

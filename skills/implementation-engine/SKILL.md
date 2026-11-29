@@ -94,7 +94,7 @@ description: 游戏服务端高级开发工程师，负责基于当前宿主架�
 - **Configuration Validation**：`CONFIG_APPLY` 必须执行宿主定义的配置格式、加载和目标场景校验；仅当配置流程生成代码或同时修改生产代码时才要求生产编译。
 - **Storage & Protocol Naming Gate**：严格核对宿主 `coding-style.md` 与 `proto-rules.md`。若宿主明确规定了持久化字段映射/简写硬规则，而已批 `06` 违反了宿主硬规则，不得按图索骥将错误键名写进生产代码——返回 `BLOCKED`（设计缺口 / `[DESIGN_FLAW]`），由 controller 回设计修正；若宿主无此类简写规则，则按宿主正常命名实现，不强加简写。
 
-### D. T3 Delivery Loop (仅 T3 完整交付闭环) [CRITICAL]
+### D. T3/T4 Delivery Loop (仅 T3/T4 完整交付闭环) [CRITICAL]
 - **统一准则**：
   - 本节仅适用于已选择 T3/T4 的任务（T4 完整继承 T3 闭环并额外受宿主 `tierGates.T4.requiredBatches` 门禁约束）；T1/T2 使用开头的轻量要求，不因调用本 Skill 自动进入本节。
   - 在 T3/T4 内按影响范围选择审计与回归深度，必测范围包含相关回归用例；是否启动完整业务环境由验证需求决定。

@@ -308,10 +308,10 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 ## 四、能力准入（STRICT/BLOCKED）
 
-`harness-capability.ps1` 对每个工具判定能跑 T3 还是支持 T1/T2：
+`harness-capability.ps1` 对每个工具判定能跑 T3/T4 还是支持 T1/T2：
 - **关键能力** = {subagent, evidence}（全满足→STRICT，任一缺失→BLOCKED）
 - **辅助能力** = {skillDiscovery, blockingHook, workspace, pauseResume}（记录，不 gating）
-- 全关键满足 → STRICT（可跑 T3 自动实现+独立审查）
+- 全关键满足 → STRICT（可跑 T3/T4 自动实现+独立审查；T4 另须目标引擎 `runtime-compatibility.json` 在 `supportedTiers` 声明 `T4`）
 - 任一关键缺失/未知 → BLOCKED（支持 T1/T2，明确输出缺口，不静默降级）
 
 当前判定（`distribution/harness-capability.json`，由 `harness-capability.ps1 -All` 生成的快照；运行时以脚本探测为准）：
@@ -334,8 +334,8 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - 双人工批准（requirement + design）+ SHA 锁定 + 篡改检测。
 
 ### Guard（.ai-sop/scripts/guard-production-edit.ps1）
-- 已接入 Hook 的工作区 FILE_EDIT 需 session-bound owner、关联的 ACTIVE task 及合法 T1/T2/T3；工作区、功能和任务身份必须一致。历史 owner-only 通过 Resume 收编，安全读取与治理专用入口保留各自路由。
-- 新任务默认 T2；T1/T3 Start 需要 UserRequest 并随任务事务保存选择依据，续做保留原档位，改档保留 tierHistory。首次修改前按登记结果回显档位来源和义务，子 Agent 继承同一任务。人工原话属于自报留痕。
+- 已接入 Hook 的工作区 FILE_EDIT 需 session-bound owner、关联的 ACTIVE task 及合法 T1/T2/T3/T4；工作区、功能和任务身份必须一致。历史 owner-only 通过 Resume 收编，安全读取与治理专用入口保留各自路由。
+- 新任务默认 T2；T1/T3/T4 Start 需要 UserRequest 并随任务事务保存选择依据，续做保留原档位，改档保留 tierHistory。首次修改前按登记结果回显档位来源和义务，子 Agent 继承同一任务。人工原话属于自报留痕。
 - 手动停用：`.ai-sop/.guard-disabled`、`AI_SOP_SKIP_OWNER_GUARD`（兼容 `SERVER_NEW_SKIP_OWNER_GUARD`）与一次性 token，仅用于人工明确的紧急维护；输出 GUARD_DISABLED / GUARD_DISABLED_FOR_FEATURE，不再称 T1 逃逸。
 - 写前保证限于真实接入且识别到的调用；Codex 通过 .codex/hooks.json、Pi 通过 .pi/extensions/ai-sop.js 接入；支持的客户端必须实际启用或信任适配。Complete 仍按任务档位验证，不增设阻止 Agent 正常结束回复的门禁。
 

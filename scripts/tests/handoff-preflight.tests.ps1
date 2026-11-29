@@ -198,6 +198,11 @@ try {
     Assert ($history.tasks[0].localState.owner -eq 'NOT_APPLICABLE' -and $history.tasks[0].localState.session -eq 'NOT_APPLICABLE') 'Historical ownership printed as an unexplained empty field'
     $unknown=Get-AiSopHandoffPreflight $workspace Example one (Join-Path $root 'missing-engine')
     Assert (@($unknown.issues | Where-Object code -eq 'ENGINE_COMPATIBILITY_UNKNOWN').Count -eq 1) 'Unknown target engine presented as compatible'
+    $origTier=$one.tier; $one.tier='T4'; SaveTask $one
+    $t4NoCfg=Get-AiSopHandoffPreflight $workspace Example one
+    Assert (@($t4NoCfg.artifacts | Where-Object { $_.path -eq '.ai-workspace/context/verification-commands.json' -and $_.status -eq 'MISSING' }).Count -eq 1) 'T4 preflight did not inventory missing verification-commands.json'
+    Assert (($t4NoCfg.tasks[0].diagnostics -join ' ') -match 'T4_HOST_GATES_UNCONFIGURED') 'T4 preflight did not surface missing T4 host gates'
+    $one.tier=$origTier; SaveTask $one
     Put '.ai-workspace/context/verification-commands.json' '{"schemaVersion":"1.0","commands":{"build":{"kind":"compile","executable":"pwsh","arguments":["-NoProfile","-Command","exit 0"]}}}'
     $profile=Get-AiSopVerificationProfile $workspace build
     $one.verifications=@(@{kind='compile';batch='build';command='fixture';exitCode=0;executedAt=[DateTimeOffset]::UtcNow.ToString('o');inputDigest=$snapshot.digest;inputsRef=$ref;inputsStable=$true;caseIds=@();runId=('d'*32);outcome='PASSED';context=@{profile='build';profileDigest=$profile.digest;profileDigestAlgorithm=$profile.digestAlgorithm}})

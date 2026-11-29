@@ -157,6 +157,20 @@ function Write-AiSopTaskTierSummary {
     Write-Output "TASK_TIER: $($Task.tier) source=$source; $requirements"
 }
 
+function Get-AiSopUnmappedT4RequiredBatches {
+    param([hashtable]$ConfigResult)
+    if (-not $ConfigResult -or $ConfigResult.status -ne 'OK' -or -not $ConfigResult.requiredBatches.Count) { return @() }
+    $declaredBatches = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($ConfigResult.config.commands -is [Collections.IDictionary]) {
+        foreach ($profileName in $ConfigResult.config.commands.Keys) {
+            $cmd = $ConfigResult.config.commands[$profileName]
+            $effectiveBatch = if ($cmd.batch) { [string]$cmd.batch } else { [string]$profileName }
+            [void]$declaredBatches.Add($effectiveBatch)
+        }
+    }
+    return @($ConfigResult.requiredBatches | Where-Object { -not $declaredBatches.Contains([string]$_) })
+}
+
 function Write-AiSopT4HostGateAdvisory {
     param($Task, [string]$WorkspacePath)
     if ($Task.tier -cne 'T4' -or [string]::IsNullOrWhiteSpace($WorkspacePath)) { return }
@@ -179,18 +193,8 @@ function Write-AiSopT4HostGateAdvisory {
             return
         }
         Write-Output ("T4_HOST_GATES: CONFIGURED requiredBatches=" + ($cfg.requiredBatches -join ','))
-        $declaredBatches = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        if ($cfg.config.commands -is [Collections.IDictionary]) {
-            foreach ($profileName in $cfg.config.commands.Keys) {
-                $cmd = $cfg.config.commands[$profileName]
-                $effectiveBatch = if ($cmd.batch) { [string]$cmd.batch } else { [string]$profileName }
-                [void]$declaredBatches.Add($effectiveBatch)
-            }
-        }
-        foreach ($reqBatch in $cfg.requiredBatches) {
-            if (-not $declaredBatches.Contains($reqBatch)) {
-                Write-Output "T4_HOST_GATES_HINT: required batch '$reqBatch' does not match any commands.*.batch in verification-commands.json (ignore if invoked via ad-hoc Task Run -Batch '$reqBatch'; avoid confusing profile key names with batch names)."
-            }
+        foreach ($reqBatch in @(Get-AiSopUnmappedT4RequiredBatches $cfg)) {
+            Write-Output "T4_HOST_GATES_HINT: required batch '$reqBatch' does not match any commands.*.batch in verification-commands.json (ignore if invoked via ad-hoc Task Run -Batch '$reqBatch'; avoid confusing profile key names with batch names)."
         }
     } catch {
         Write-Output "T4_HOST_GATES_ADVISORY: unable to inspect verification-commands.json ($($_.Exception.Message))."

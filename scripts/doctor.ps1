@@ -257,7 +257,12 @@ if ($contextExists) {
 . (Join-Path $PSScriptRoot 'task-context.ps1')
 $t4Cfg = Get-AiSopVerificationCommandsConfig $WorkspaceRoot
 if ($t4Cfg.status -eq 'OK' -and $t4Cfg.requiredBatches.Count -gt 0) {
-    Add-Check "T4 Host Gates" $true ("Configured requiredBatches=" + ($t4Cfg.requiredBatches -join ','))
+    $t4Detail = "Configured requiredBatches=" + ($t4Cfg.requiredBatches -join ',')
+    $unmappedBatches = @(Get-AiSopUnmappedT4RequiredBatches $t4Cfg)
+    if ($unmappedBatches.Count -gt 0) {
+        $t4Detail += "; WARN unmapped requiredBatches=" + ($unmappedBatches -join ',') + " (must match Task Run -Batch or commands.*.batch)"
+    }
+    Add-Check "T4 Host Gates" $true $t4Detail
 } elseif ($t4Cfg.status -eq 'INVALID' -or $t4Cfg.status -eq 'PATH_ESCAPE') {
     Add-Check "T4 Host Gates" $true ("WARN: verification-commands.json invalid ($($t4Cfg.detail)) — T4 Complete will fail closed")
 } else {

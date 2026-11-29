@@ -47,7 +47,7 @@
 | **AI 产生幻觉偷改代码** | AI 随着上下文增长发生疲劳，跳过方案评审直接修改核心生产代码。 | **工具调用级 PreToolUse Hook 物理阻断**：未持有合法租约直接拒绝写入磁盘（Exit 2）。 |
 | **AI 偷偷放宽测试标准** | 实现遇阻时，AI 经常会偷偷把需求或测试断言删减，伪造“全部通过”假象。 | **SHA-256 证据一致性门禁**：需求与设计一旦锁定，后续校验发现摘要不匹配时拒绝沿用旧批准。 |
 | **多 Agent / 跨 IDE 并发踩踏** | 多个会话或不同 IDE 同时操作同一文件，导致代码被静默覆盖与回退。 | **两阶段事务锁与 Session 状态机**：物理文件锁排队、租约 TTL 超时自愈、崩溃安全日志。 |
-| **改动 1 行代码耗费重型流程** | 修一个错别字也要走完 30 分钟的全套大模型拆解，极其浪费 Token 和时间。 | **T1 / T2 / T3 人工选择**：默认 T2，按时间要求选择流程强度，风险分析仅提供建议。 |
+| **改动 1 行代码耗费重型流程** | 修一个错别字也要走完 30 分钟的全套大模型拆解，极其浪费 Token 和时间。 | **T1 / T2 / T3 / T4 人工选择**：默认 T2，按时间与验收要求选择流程强度，风险分析仅提供建议。 |
 | **无法融入企业私有工程** | 强依赖理想化的独立 Git 分支，无法适配企业现有的 SVN 工作副本或多端口沙盒。 | **原生混合 VCS 支持**：无侵入嵌入 SVN / Git Monorepo，动态分配端口与运行时隔离。 |
 
 > **设计目标**：用可执行检查约束已接入的工具调用，并把结论绑定到输入、命令和结果。门禁通过不证明业务无缺陷；完整边界见 [质量保证设计](docs/QUALITY_GATES.md)。
@@ -137,13 +137,13 @@ Agent-SOP 实现了一套**无中心依赖的文件级两阶段事务（2PC）�
   ```
 - 通过 `workflow-state.ps1 -Operation SyncCoverage` 自动生成机器可读的 `05_test_coverage.json` 覆盖矩阵。
 - 在交付前，机检引擎会逐条扫描 P0/P1 用例的 `setup`、`trigger`、`assertions` 映射。**只要有任何一条核心业务需求未被自动化测试断言覆盖，交付命令直接报 FAIL 阻断**。
-- T3 Complete 还要求 `07_design_review.md`（绑当前 06 SHA）与 `compile-evidence.json`（绑当前工作区 digest）。`build/classes` 不算编译过。分层见 [`docs/QUALITY_GATES.md`](docs/QUALITY_GATES.md)。
+- T3/T4 Complete 还要求 `07_design_review.md`（绑当前 06 SHA）与编译/测试证据（`compile-evidence.json` 或 Task Run 证据绑当前工作区 digest；T4 额外校验宿主声明的 `tierGates.T4.requiredBatches`）。`build/classes` 不算编译过。分层见 [`docs/QUALITY_GATES.md`](docs/QUALITY_GATES.md)。
 
 ---
 
 ## 🤝 与 Superpowers 生态的深度融合与架构分工
 
-在完整的 T3 研发流程中，**Agent-SOP 与业界知名的 [Superpowers](https://github.com/obra/superpowers) 形成了完美的“大脑与身体”互补关系**：
+在完整的 T3/T4 研发流程中，**Agent-SOP 与业界知名的 [Superpowers](https://github.com/obra/superpowers) 形成了完美的“大脑与身体”互补关系**：
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -164,7 +164,7 @@ Agent-SOP 实现了一套**无中心依赖的文件级两阶段事务（2PC）�
 │  🔐 需求与设计 SHA-256 内容一致性门禁 (防 AI 偷改断言)                │
 │  👥 领域专家智能体 (design-reviewer / logic-auditor / 实现引擎)        │
 │  🔒 跨 IDE 两阶段事务文件锁与崩溃自愈 (Schema 1.1)                     │
-│  🚦 T1 / T2 / T3 人工选择，默认 T2 (平衡速度与完整度)                │
+│  🚦 T1 / T2 / T3 / T4 人工选择，默认 T2 (平衡速度与完整度)             │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -172,22 +172,23 @@ Agent-SOP 实现了一套**无中心依赖的文件级两阶段事务（2PC）�
 1. **Superpowers 是“顶层大脑”**：负责任务的思考流与认知编排。它指导 AI 如何有条理地与人类沟通、如何分解 Plan、如何调度子 Agent。
 2. **Agent-SOP 是“骨骼与操作系统”**：负责底层的物理防护网与确定性基础设施。它将 Superpowers 的“纯提示词软约束”升级为“已接入工具调用的执行门禁”，并为每个执行步骤提供本项目专属的领域专家（替换掉了通用的 code-reviewer）。
 3. **分层解耦与独立性**：
-   - **T3 重型功能**：深度结合 Superpowers 的思考编排能力 + Agent-SOP 的物理治理底座。
+   - **T3 / T4 重型功能**：深度结合 Superpowers 的思考编排能力 + Agent-SOP 的物理治理底座（T4 额外强制校验宿主声明的 `tierGates.T4.requiredBatches`）。
    - **T1 / T2 修改**：完全不依赖 Superpowers；T2 同步相关规格与用例，T1 可记录非阻断待同步事项。
 
 ---
 
 ## 🚦 执行强度 T 档分流
 
-档位表示本次交付的流程强度。默认 T2，人工指定优先；同一变更可根据时间要求选择不同档位，Agent 不自行升降档。
+档位表示本次交付的流程强度。默认 T2，人工指定优先；同一变更可根据时间与验收要求选择不同档位，Agent 不自行升降档。
 
 | 档位 | 选择方式 | 本次交付要求 |
 |---|---|---|
 | T1 极速 | 人工明确选择，适合急需交付的修复或协议调整 | 实现、编译；确有延期才记录待同步文档、用例或验证，不重复确认 |
 | T2 快速 | 默认，适合日常独立小任务 | 明确需求和验收点，代码与相关规格/用例同步，编译及相关测试；无需独立审核 |
 | T3 完整 | 人工选择完整流程 | Superpowers 需求、设计、计划、实现、独立审核和完整验证；复用仍有效的成果 |
+| T4 强门禁 | 人工明确选择并在宿主配置 `tierGates.T4.requiredBatches` | 完整继承 T3 全部门禁，并在 Complete 额外强制校验宿主声明的必过验收批次全部最新通过（未配置则 fail-closed 拦截） |
 
-纯文档等在 T1/T2 内说明验证适用性，不另设第四档。Start/Resume 自动提醒未解决的待同步事项，不阻止启动或完成；人工改档使用 ChangeTier，保留历史证据。详见 [操作手册](SUPERPOWERS_MANUAL.md)。
+历史 `FAST_TRACK` 快通道已移除，纯文档等在 T1/T2 内说明验证适用性。Start/Resume 自动提醒未解决的待同步事项，不阻止启动或完成；人工改档使用 ChangeTier，保留历史证据。详见 [操作手册](SUPERPOWERS_MANUAL.md)。
 
 ---
 
@@ -257,15 +258,15 @@ pwsh -NoProfile -File ./ai-sop.ps1 Doctor
 
 > **执行效果**：AI 先 Discover 识别功能，再 Start 独立任务或 Resume 原任务，修改代码并同步受影响的规格/用例，通过 Task Run 编译与运行相关测试，用 RecordSync 记录同步结果，最后直接 Complete（内含完成校验，Verify 仅作可选的提前诊断）。无需完整头脑风暴或独立代码审核；未指定档位时同样默认 T2。
 
-#### 路径 2：完整新功能开发（T3 模式，双门禁严密闭环 🛡️）
+#### 路径 2：完整新功能开发 / 强门禁验收（T3 / T4 模式，双门禁严密闭环 🛡️）
 
-当你希望按完整流程开发时，明确选择 T3：
+当你希望按完整流程开发时，明确选择 T3（或配置宿主 `tierGates.T4.requiredBatches` 后选择 T4）：
 
 ```text
 按 T3 开发批量导入功能 BatchImport，包括需求、设计、实现和验证。
 ```
 
-> **执行效果**：Agent-SOP 将自动接管整个研发流程，展开需求头脑风暴（产出 `01_server_rules.md` 待你确认）→ 架构设计并经 `design-reviewer` 机器审查（产出 `06_design_contract.md` 待你确认）→ 拆分任务并派发子智能体进行 TDD 编码与双重内审 → 全自动交付！
+> **执行效果**：Agent-SOP 将自动接管整个研发流程，展开需求头脑风暴（产出 `01_server_rules.md` 待你确认）→ 架构设计并经 `design-reviewer` 机器审查（产出 `06_design_contract.md` 待你确认）→ 拆分任务并派发子智能体进行 TDD 编码与双重内审 → 全自动交付（选择 T4 时额外由宿主声明的必过批次硬门禁守门）！
 
 ---
 
@@ -287,11 +288,11 @@ pwsh -NoProfile -File ./scripts/run-all-tests.ps1
 
 | Harness / 工具 | 准入支持等级 | 推荐使用流程 | 拦截机制 |
 |---|:---:|:---:|---|
-| **Claude Code** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3 | 深度挂载 `PreToolUse` Hook |
-| **Antigravity** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3 | 跨 Subagent 治理与锁协同 |
-| **Cursor** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3 | Rules & Hooks 自动投影 |
-| **GitHub Copilot** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3 | Task/Subagent 桥接与门禁 |
-| **Pi / 极简终端** | `BLOCKED` (轻量) | 默认 T2；T3 缺能力时提示，不静默降档 | 静态规则与编译保护 |
+| **Claude Code** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3/T4 | 深度挂载 `PreToolUse` Hook |
+| **Antigravity** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3/T4 | 跨 Subagent 治理与锁协同 |
+| **Cursor** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3/T4 | Rules & Hooks 自动投影 |
+| **GitHub Copilot** | `STRICT` (全功能) | 默认 T2，人工按需选 T1/T3/T4 | Task/Subagent 桥接与门禁 |
+| **Pi / 极简终端** | `BLOCKED` (轻量) | 默认 T2；T3/T4 缺能力时提示，不静默降档 | 静态规则与编译保护 |
 
 ---
 
@@ -303,7 +304,7 @@ pwsh -NoProfile -File ./scripts/run-all-tests.ps1
 - **Deterministic Guardrails**: Checks supported tool calls through enabled `PreToolUse` hooks. This is not an OS sandbox and cannot prevent arbitrary same-privilege writes.
 - **Cryptographic Gates**: Binds requirements (`01`), designs (`06`) and execution evidence with SHA-256 content digests. Hashes are not signatures and do not prove semantic correctness or authorship.
 - **Transactional Multi-Agent Locks**: Implements 2-Phase Commit (2PC) crash-safe journals and ordered file locks across multiple IDE sessions (Claude Code, Cursor, Antigravity, Copilot).
-- **Task Tiers**: Defaults to T2 (implementation, relevant documentation/tests and verification). Users can choose T1 (urgent implementation and compilation) or T3 (the full workflow); agents advise on risk without changing the selected tier. Deferred T1 work remains visible without blocking independent tasks.
+- **Task Tiers**: Defaults to T2 (implementation, relevant documentation/tests and verification). Users can explicitly choose T1 (urgent implementation and compilation), T3 (the full workflow), or T4 (T3 plus declarative host `tierGates.T4.requiredBatches` fail-closed completion gates); agents advise on risk without changing the selected tier. Deferred T1 work remains visible without blocking independent tasks.
 - **Hybrid VCS & Runtime Isolation**: First-class support for both enterprise SVN working copies and Git monorepos with isolated port/directory sandboxes.
 
 ---

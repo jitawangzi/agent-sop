@@ -273,7 +273,7 @@ function Read-AiSopVerificationInputs {
 function New-AiSopValidationContext {
     # Explicitly passed, invocation-local cache. Never shared across commands or
     # between the before/after snapshots of Run.
-    return @{ snapshots=@{}; specDigests=@{}; manifests=@{} }
+    return @{ snapshots=@{}; specDigests=@{}; manifests=@{}; verificationCommands=@{} }
 }
 
 function Get-AiSopValidationSnapshot {

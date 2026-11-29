@@ -50,7 +50,7 @@ T1/T2 的执行入口不计算规格摘要，轻量 Verify 的风险扫描失败
 
 可选验证定义使用独立绑定：新 Profile 摘要 `profile-command-v2` 只覆盖所选命令的规范化字段，并对 `caseMap`、`junitReports` 做工作区物理路径规范化（Windows 不区分大小写）；JUnit 配置 `junit-map-v1` 记录规范化映射与来源路径。运行结束及当前任务验收均重新读取定义，不因 context 目录未进入业务输入指纹而漏掉变更。对象键序、排版与映射项排列不改变新摘要，命令参数顺序、参数中的换行及 executable 原文仍有意义；其他 Profile 的有效改动不影响本批次。已有 `profile-command-v1` 仍核对原命令字段摘要，无版本 Profile 仍核对原整文件摘要，不重解释旧证据。旧映射无来源路径则诊断未绑定、要求相关批次重跑；历史终态默认不重验、不迁移。缺失或非法配置报告具体 kind/batch。定义与命令改变仍通过 Reason 留痕，不能刷新旧 PASS 的绑定。这只检查定义完整性，不证明命令和测试本身足够有效。
 
-`AssessRisk -TaskId` 对 T1/T2/T3 均只返回任务诊断，不写入功能批准、风险状态或任务归属。T1/T2 使用 Start 时已记录的有限输入快照筛选本次变化；快照缺失或无法读取时返回 `scopeStatus=UNAVAILABLE`、空摘要及未知风险，不借用功能差异、不自动升级。T3 缺少基线仍保留其原有保守诊断。`recommendationOnly=true` 表示风险建议不会替代人工指定的强度。
+`AssessRisk -TaskId` 对 T1/T2/T3/T4 均只返回任务诊断，不写入功能批准、风险状态或任务归属。T1/T2 使用 Start 时已记录的有限输入快照筛选本次变化；快照缺失或无法读取时返回 `scopeStatus=UNAVAILABLE`、空摘要及未知风险，不借用功能差异、不自动升级。T3/T4 缺少基线仍保留其原有保守诊断。`recommendationOnly=true` 表示风险建议不会替代人工指定的强度。
 
 批准状态读取统一优先选择 `00_workflow_state.json`，缺失时兼容 `workflow-state.json`，覆盖校验和基线完整性检查遵循同一规则。新版文件存在但损坏时必须报错，不能回退旧批准；新建状态继续使用规范文件名。
 
@@ -74,9 +74,9 @@ Status/Discover、InspectRecovery、Preflight 共用只读恢复建议：校验 
 
 暂停释放的是执行占用，不是验收义务；本次 T2 DONE 不能替原 T3 宣告功能整体完成。独立后续任务不继承旧测试欠账，实际依赖与代码重叠仍需先辨明。
 
-Claim（包括 Start 和 PAUSED Resume）、BindSession、RebindSession、Transfer（包括旧 owner 收编）、ChangeTier 及 Schema 1.1 Validate 在 Session → Owner → Grant 锁内检查同功能其他 ACTIVE task.json，随后以原两阶段事务提交。同工作区或来源 UNKNOWN 的 ACTIVE 均冲突；Schema 1.1 的 executionLocation 明确属于外部工作区时，仅 T3 + T3 冲突，允许 T1/T2 互相并行及 T3 与 T1/T2 并行。新来源在取得归属的同一事务中记录，不作为独立授权。Validate、写前防护拒绝自身记录的外部来源与本地归属矛盾，不能通过 Rebind/Transfer 静默覆盖。
+Claim（包括 Start 和 PAUSED Resume）、BindSession、RebindSession、Transfer（包括旧 owner 收编）、ChangeTier 及 Schema 1.1 Validate 在 Session → Owner → Grant 锁内检查同功能其他 ACTIVE task.json，随后以原两阶段事务提交。同工作区或来源 UNKNOWN 的 ACTIVE 均冲突；Schema 1.1 的 executionLocation 明确属于外部工作区时，仅 T3/T4 + T3/T4 冲突，允许 T1/T2 互相并行及 T3/T4 与 T1/T2 并行。新来源在取得归属的同一事务中记录，不作为独立授权。Validate、写前防护拒绝自身记录的外部来源与本地归属矛盾，不能通过 Rebind/Transfer 静默覆盖。
 
-同会话 Resume 的 Validate 使用锁内 owner.taskId 排除自身；写前防护和完成检查也拒绝已同步可见的 T3 + T3。PAUSED、DONE、CANCELLED 不挡新任务；Suspend、Cancel、Recover 不增加并行冲突前置检查，恢复无需补旧完成门禁。外部 ACTIVE 的 Recover 必须确认原执行停止并显式 ForceRecovery。检查只覆盖已同步状态，不是跨机器锁，未同步的两个 T3 仍可能分别启动；保全、语义合并与证据重验见 [恢复说明](PARALLEL_TASKS.md)。
+同会话 Resume 的 Validate 使用锁内 owner.taskId 排除自身；写前防护和完成检查也拒绝已同步可见的 T3/T4 + T3/T4（沿用错误码 `TASK_PARALLEL_T3_UNSUPPORTED` 保持向后兼容）。PAUSED、DONE、CANCELLED 不挡新任务；Suspend、Cancel、Recover 不增加并行冲突前置检查，恢复无需补旧完成门禁。外部 ACTIVE 的 Recover 必须确认原执行停止并显式 ForceRecovery。检查只覆盖已同步状态，不是跨机器锁，未同步的两个 T3/T4 仍可能分别启动；保全、语义合并与证据重验见 [恢复说明](PARALLEL_TASKS.md)。
 
 Guard 在锁内核对 owner/session 的完整绑定、epoch 与任务身份，并拒绝未决事务。Session.lastTransactionId 会被单独的 Grant 发放推进，因此不要求它等于 owner.lastTransactionId；两个值仍进入授权快照。正常 Resume 的 Validate 或被拒绝的命令不能因此让原有写权限失效。
 
@@ -88,7 +88,7 @@ Cancel 提交成功后，非阻塞提示该任务已关闭的 FollowUp；取消�
 
 04 的新 startImpact/impactReview 显式记录 `sha256-text-lf-v1`，只消除文本 CRLF/LF 差异。旧无标记记录仍用原字节摘要，不重新解释旧证据；业务输入原始字节哈希保持不变。机器生成的 inputs/changes 清单使用无格式化换行的规范 JSON，不需要为此迁移内容地址。
 
-T1/T2 的 NOT_APPLICABLE 必须提供具体理由，同时绑定 startInputsRef 和当前输入。声明及 Verify 都检查起点到当前的全部输入增删改仅落在项目预先配置的 nonExecutable 字面路径中，并检查输入策略未变；未配置路径按可能执行输入处理。这些文件仍被哈希，不能用事后改配置或重声明消除源码变化。起点未知、旧豁免无起点绑定时改回 REQUIRED 并正常验证，不自动升级档位。不能豁免尚未解决的失败或环境故障；T3 不接受此轻量豁免。nonExecutable 的语义正确性仍由项目维护者/Agent 负责，不以扩展名猜测语义。旧任务仍能读取，正常 T1/T2 验证不要求补起点，不强制迁移历史 DONE。
+T1/T2 的 NOT_APPLICABLE 必须提供具体理由，同时绑定 startInputsRef 和当前输入。声明及 Verify 都检查起点到当前的全部输入增删改仅落在项目预先配置的 nonExecutable 字面路径中，并检查输入策略未变；未配置路径按可能执行输入处理。这些文件仍被哈希，不能用事后改配置或重声明消除源码变化。起点未知、旧豁免无起点绑定时改回 REQUIRED 并正常验证，不自动升级档位。不能豁免尚未解决的失败或环境故障；T3/T4 不接受此轻量豁免（均按 `T3_VERIFICATION_REQUIRED` 拦截，保持向后兼容）。nonExecutable 的语义正确性仍由项目维护者/Agent 负责，不以扩展名猜测语义。旧任务仍能读取，正常 T1/T2 验证不要求补起点，不强制迁移历史 DONE。
 
 > 面向：维护 SOP 的人，以及需要分清「机器查什么 / AI 自报什么」的人。  
 > 各档完成条件见宿主投影 `AGENTS.md`「执行强度：默认 T2，人工显式选择优先」与「开始、执行、完成」（[源模板](../distribution/templates/root/AGENTS.md)）；T3 详细清单见 [T3 执行参考「完成验收」](../workflows/agent-t3.md#完成验收)。

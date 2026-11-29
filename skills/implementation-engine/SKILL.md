@@ -22,21 +22,21 @@ description: 游戏服务端高级开发工程师，负责基于当前宿主架�
 - 宿主的架构分层、框架 API、保存模型、协议与配表规则必须从 `.ai-workspace/context/` 与功能规格文档（`01_server_rules.md`、`06_design_contract.md`）读取，严禁把其他项目的符号、构建命令或规范假设硬套到当前宿主。
 
 ## 执行纪律（自包含）
-本角色**只遵守本 Skill 正文**。不要去读 Superpowers 插件目录，也不要读 `implementer-prompt.md` / `test-driven-development/SKILL.md` 等上游全文——那些是流程/派发材料，与本角色规则冲突或已内联于本节。T3 流程由 controller 显式调用 Superpowers 流程 skill，不由本角色加载。
+本角色**只遵守本 Skill 正文**。不要去读 Superpowers 插件目录，也不要读 `implementer-prompt.md` / `test-driven-development/SKILL.md` 等上游全文——那些是流程/派发材料，与本角色规则冲突或已内联于本节。T3/T4 流程由 controller 显式调用 Superpowers 流程 skill，不由本角色加载。
 
 1. **升级与熔断协议 (Escalation Protocol)**：遇到任务超纲、缺少关键上下文、发现需大面积破坏性重构历史代码、或在多个合法架构方向间不确定时，**立即停止并以 `BLOCKED` 或 `NEEDS_CONTEXT` 主动举手**，严禁带着猜疑硬编码（"Bad work is worse than no work"）。
 2. **交工前自审清单 (Self-Review Checklist)**：编译通过后，必须自检 Completeness（无遗漏需求）、Quality（命名准确/结构清晰）、Discipline（严格遵守 YAGNI 不过度设计）、Testing（真实断言非空 Mock，核对输出中的非预期异常与警告）。主动触发异常路径时，按宿主规范保留日志，并以有效断言验证处理结果；不得为追求“零噪声”删除、降级或屏蔽宿主要求的日志，也不能仅凭退出码为零忽略真实异常。
-3. **TDD 证据链契约 (RED ➔ GREEN Evidence，仅 T3)**：记录真实失败验证（RED 命令与报错）与通过验证（GREEN 命令与输出）。T2 运行相关测试并如实报告，不要求为已有实现补造 RED；T1 不强制增加测试阶段。
+3. **TDD 证据链契约 (RED ➔ GREEN Evidence，仅 T3/T4)**：记录真实失败验证（RED 命令与报错）与通过验证（GREEN 命令与输出）。T2 运行相关测试并如实报告，不要求为已有实现补造 RED；T1 不强制增加测试阶段。
 
-验证批次按验证目标固定命名。同一组测试的 RED → GREEN、审计修复后复测必须复用同一 `Kind/Batch`，不要另建 `red`、`green`、`final2` 等阶段批次；Run 自动保留每次尝试。交接时把批次、命令/Profile、CaseIds 或测试报告映射一起交回 controller。T3 的 `SetCaseScope` 只登记必测范围，不自动为 Run 补齐覆盖；执行必须绑定真实覆盖的用例。参数数组用 PowerShell 内的 `& ./ai-sop.ps1 ... -Arguments @(...)` 或 Profile，不能把数组表达式直接传给 `pwsh -File`。异常收尾见 `.ai-sop/docs/VERIFICATION_CONTINUATION.md`。
+验证批次按验证目标固定命名。同一组测试的 RED → GREEN、审计修复后复测必须复用同一 `Kind/Batch`，不要另建 `red`、`green`、`final2` 等阶段批次；Run 自动保留每次尝试。交接时把批次、命令/Profile、CaseIds 或测试报告映射一起交回 controller。T3/T4 的 `SetCaseScope` 只登记必测范围，不自动为 Run 补齐覆盖；执行必须绑定真实覆盖的用例。参数数组用 PowerShell 内的 `& ./ai-sop.ps1 ... -Arguments @(...)` 或 Profile，不能把数组表达式直接传给 `pwsh -File`。异常收尾见 `.ai-sop/docs/VERIFICATION_CONTINUATION.md`。
 
 下文为通用游戏服务端实现准则（具体框架、API 与编码风格以宿主 `context/` 为准）。
 
 ## Invocation Mode [CRITICAL]
 本角色在以下场景被调用或由 controller 派发：
-- `IMPLEMENT`：根据本次明确需求实现功能；T3 使用已批准契约（`06`）与测试计划（`05`），在 `subagent-driven-development` 的实现循环中执行。
+- `IMPLEMENT`：根据本次明确需求实现功能；T3/T4 使用已批准契约（`06`）与测试计划（`05`），在 `subagent-driven-development` 的实现循环中执行。
 - `REPAIR`：承接 **`bug-debugger` 已定因的 A 类代码缺陷**，或根据编译、审计（`implementation-auditor`/`logic-auditor`）、QA 证据执行受控修复与回归。
-- `CONFIG_APPLY`：既有配置数值修改（`CONFIG_VALUE_CHANGE`），按本次任务档位执行相关检查，不建立第四档快通道。
+- `CONFIG_APPLY`：既有配置数值修改（`CONFIG_VALUE_CHANGE`），按本次任务档位执行相关检查，不建立 `FAST_TRACK` 第四档快通道。
 
 > **与 `bug-debugger` 的分工**：独立 Bug 排查、疑似误报核查与根因溯源统一由原生 **`bug-debugger`** 负责（先只读分诊 A/B/C 类并产出《假设排查表》与反向溯源结论）。未定因前不得直接进入本角色盲改代码；仅在确认属于可修复的代码缺陷（A 类）或已获授权补观测埋点后，才转入本角色 `REPAIR` 执行修复与回归。
 

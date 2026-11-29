@@ -349,6 +349,10 @@ try {
     $resumeOut = (& $rootEntry Task -Operation Resume -Feature Example -TaskId 't4-upgrade' -Agent CODEX) | Out-String
     Assert ($resumeOut -match 'T4_HOST_GATES: CONFIGURED requiredBatches=gm-panel-check,unmapped-batch') "Resume missing T4_HOST_GATES advisory: $resumeOut"
     Assert ($resumeOut -match 'T4_HOST_GATES_HINT:.*unmapped-batch') "Resume missing unmapped batch hint: $resumeOut"
+    # Refresh installed .ai-sop/scripts copy so Doctor exercises current doctor.ps1 & task-diagnostics.ps1
+    Copy-Item -LiteralPath $scripts -Destination $sopInstallDir -Recurse -Force
+    $docUnmappedOut = (& $rootEntry Doctor *>&1) | Out-String
+    Assert ($docUnmappedOut -match 'T4 Host Gates.*Configured requiredBatches=gm-panel-check,unmapped-batch' -and $docUnmappedOut -match 'WARN unmapped requiredBatches=unmapped-batch') "Doctor missing T4 unmapped batch warning: $docUnmappedOut"
     Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
         schemaVersion = '1.0'
         tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }
@@ -358,6 +362,17 @@ try {
             live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
         }
     } | ConvertTo-Json -Depth 8)
+    $docOkOut = (& $rootEntry Doctor *>&1) | Out-String
+    Assert ($docOkOut -match 'T4 Host Gates.*Configured requiredBatches=gm-panel-check,live-acceptance' -and $docOkOut -notmatch 'WARN unmapped requiredBatches') "Doctor T4 clean check failed: $docOkOut"
+
+    # 15. Task entry command allowlist (-Tier T4) and feature-level T4_*_REQUIRED without -TaskId
+    . (Join-Path $scripts 'task-entry-command.ps1')
+    $entryAllowed = Get-AiSopTaskEntryCommand -CommandText "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier T4 -Objective 'Allow T4' -UserRequest '按 T4 执行' -Agent CODEX" -WorkspacePath $workspace -Cwd $workspace -Agent 'CODEX' -NativeSessionId 't4-main-session' -ToolArguments @{ CommandLine = "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier T4 -Objective 'Allow T4' -UserRequest '按 T4 执行' -Agent CODEX" }
+    Assert ($null -ne $entryAllowed -and $entryAllowed.reasonCode -eq 'TASK_BOOTSTRAP_COMMAND') 'task-entry-command.ps1 rejected -Tier T4'
+
+    $checkNoTaskOut = (& $stateEntry -Operation CheckCompletion -Path (Join-Path $spec '00_workflow_state.json') 2>&1) | Out-String
+    Assert ($checkNoTaskOut -match 'T4 档位需要通过 -TaskId 执行任务级完成校验') "CheckCompletion without -TaskId under T4 missing T4 guidance: $checkNoTaskOut"
+    Fails { & $stateEntry -Operation VerifyCompletion -Path (Join-Path $spec '00_workflow_state.json') } 'T4_TASK_ID_REQUIRED'
 
     # 14. Parallel exclusion: T4 + T3 across external workspaces is blocked
     $extWorkspace = Join-Path $root 'workspace-ext'

@@ -108,7 +108,7 @@ function Get-AiSopTaskProblems {
         # green batch cannot hide an unresolved failure in another batch.
         foreach ($group in @($records | Group-Object batch)) {
             $record = @($group.Group)[-1]
-            foreach ($problem in @(Get-AiSopRunDefinitionProblems $record $WorkspacePath)) { $problems.Add($problem) }
+            foreach ($problem in @(Get-AiSopRunDefinitionProblems $record $WorkspacePath $ValidationContext)) { $problems.Add($problem) }
             try { Assert-AiSopJUnitResult $record } catch { $problems.Add($_.Exception.Message) }
             $recordInputs=$null
             try { $recordInputs=Read-AiSopVerificationInputs $record $WorkspacePath $ValidationContext }
@@ -246,18 +246,31 @@ function ConvertTo-AiSopProfilePath {
 }
 
 function Get-AiSopVerificationCommandsConfig {
-    param([string]$WorkspacePath)
+    param([string]$WorkspacePath, $ValidationContext = $null)
     if ([string]::IsNullOrWhiteSpace($WorkspacePath)) {
         return @{ status='INVALID'; path=''; config=$null; requiredBatches=@(); detail='workspace root unresolved' }
     }
     $path = $null
+    $resolvedRoot = $null
     try {
+        $resolvedRoot = Resolve-PhysicalPathIdentity $WorkspacePath
+        if ($ValidationContext -and $ValidationContext.verificationCommands -is [Collections.IDictionary] -and $ValidationContext.verificationCommands.Contains($resolvedRoot)) {
+            return $ValidationContext.verificationCommands[$resolvedRoot]
+        }
         $path = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/context/verification-commands.json'
     } catch {
-        return @{ status='PATH_ESCAPE'; path=''; config=$null; requiredBatches=@(); detail=$_.Exception.Message }
+        $res = @{ status='PATH_ESCAPE'; path=''; config=$null; requiredBatches=@(); detail=$_.Exception.Message }
+        if ($resolvedRoot -and $ValidationContext -and $ValidationContext.verificationCommands -is [Collections.IDictionary]) {
+            $ValidationContext.verificationCommands[$resolvedRoot] = $res
+        }
+        return $res
     }
     if (-not [IO.File]::Exists($path)) {
-        return @{ status='MISSING'; path=$path; config=$null; requiredBatches=@(); detail="missing $path" }
+        $res = @{ status='MISSING'; path=$path; config=$null; requiredBatches=@(); detail="missing $path" }
+        if ($ValidationContext -and $ValidationContext.verificationCommands -is [Collections.IDictionary]) {
+            $ValidationContext.verificationCommands[$resolvedRoot] = $res
+        }
+        return $res
     }
     $raw = [IO.File]::ReadAllText($path)
     $schemaPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/verification-commands.schema.json'
@@ -268,7 +281,11 @@ function Get-AiSopVerificationCommandsConfig {
         $schemaValid = $false
     }
     if (-not $schemaValid) {
-        return @{ status='INVALID'; path=$path; raw=$raw; config=$null; requiredBatches=@(); detail='.ai-workspace/context/verification-commands.json failed schema validation' }
+        $res = @{ status='INVALID'; path=$path; raw=$raw; config=$null; requiredBatches=@(); detail='.ai-workspace/context/verification-commands.json failed schema validation' }
+        if ($ValidationContext -and $ValidationContext.verificationCommands -is [Collections.IDictionary]) {
+            $ValidationContext.verificationCommands[$resolvedRoot] = $res
+        }
+        return $res
     }
     $config = ConvertFrom-AiSopWorkflowJson $raw -AsHashtable
     $t4Config = if ($config.tierGates -is [Collections.IDictionary]) { $config.tierGates['T4'] } else { $null }
@@ -277,10 +294,17 @@ function Get-AiSopVerificationCommandsConfig {
     } else {
         @()
     }
-    return @{ status='OK'; path=$path; raw=$raw; config=$config; requiredBatches=$requiredBatches; detail='' }
+    $res = @{ status='OK'; path=$path; raw=$raw; config=$config; requiredBatches=$requiredBatches; detail='' }
+    if ($ValidationContext -and $ValidationContext.verificationCommands -is [Collections.IDictionary]) {
+        $ValidationContext.verificationCommands[$resolvedRoot] = $res
+    }
+    return $res
 }
 
 function Get-AiSopT4HostGateEvaluation {
+    # Note on return contract: Failures contains T4 host-gate violations (T4_* / specDigest).
+    # Per-record definition/JUnit/input-manifest errors ($extraProblems, which Get-AiSopTaskProblems
+    # emits independently) suppress [v] PASSED lines and surface as [X] in Checks without duplicating Failures.
     param(
         [Parameter(Mandatory)]$Task,
         [string]$WorkspacePath,
@@ -293,7 +317,7 @@ function Get-AiSopT4HostGateEvaluation {
     $checks = [Collections.Generic.List[string]]::new()
     if (-not $ValidationContext) { $ValidationContext = New-AiSopValidationContext }
 
-    $cfg = Get-AiSopVerificationCommandsConfig $WorkspacePath
+    $cfg = Get-AiSopVerificationCommandsConfig $WorkspacePath $ValidationContext
     if ($cfg.status -eq 'PATH_ESCAPE' -or $cfg.status -eq 'INVALID') {
         $code = if ($cfg.status -eq 'PATH_ESCAPE') { 'T4_HOST_GATES_INVALID: .ai-workspace/context/verification-commands.json path escapes workspace' } else { "T4_HOST_GATES_INVALID: $($cfg.detail)" }
         $failures.Add($code)
@@ -350,7 +374,7 @@ function Get-AiSopT4HostGateEvaluation {
             if ($latest.kind -eq 'test' -and $SpecDirectory -and $SpecDigest -and [string]$latest.specDigest -cne $SpecDigest) {
                 $batchFailures.Add("T4_REQUIRED_BATCH_STALE_SPEC: required batch '$batchKey' (test) specDigest does not match current specification")
             }
-            foreach ($p in @(Get-AiSopRunDefinitionProblems $latest $WorkspacePath)) { $extraProblems.Add($p) }
+            foreach ($p in @(Get-AiSopRunDefinitionProblems $latest $WorkspacePath $ValidationContext)) { $extraProblems.Add($p) }
             try { Assert-AiSopJUnitResult $latest } catch { $extraProblems.Add($_.Exception.Message) }
             try { Read-AiSopVerificationInputs $latest $WorkspacePath $ValidationContext | Out-Null } catch { $extraProblems.Add($_.Exception.Message) }
         }
@@ -367,9 +391,9 @@ function Get-AiSopT4HostGateEvaluation {
 }
 
 function Get-AiSopVerificationProfile {
-    param([string]$WorkspacePath, [string]$Name, [ValidateSet('profile-command-v1','profile-command-v2')][string]$DigestAlgorithm='profile-command-v2')
+    param([string]$WorkspacePath, [string]$Name, [ValidateSet('profile-command-v1','profile-command-v2')][string]$DigestAlgorithm='profile-command-v2', $ValidationContext = $null)
     if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$') { throw 'PROFILE_NAME_INVALID' }
-    $cfg = Get-AiSopVerificationCommandsConfig $WorkspacePath
+    $cfg = Get-AiSopVerificationCommandsConfig $WorkspacePath $ValidationContext
     if ($cfg.status -eq 'PATH_ESCAPE') { throw 'PROFILE_PATH_ESCAPE' }
     if ($cfg.status -eq 'MISSING') { throw "PROFILE_CONFIG_MISSING: $($cfg.path)" }
     if ($cfg.status -eq 'INVALID') { throw 'PROFILE_CONFIG_INVALID' }
@@ -398,14 +422,14 @@ function Get-AiSopVerificationProfile {
 }
 
 function Get-AiSopRunDefinitionProblems {
-    param($Record, [string]$WorkspacePath)
+    param($Record, [string]$WorkspacePath, $ValidationContext = $null)
     $scope="$($Record.kind):$($Record.batch)"
     if ($Record.context.profile) {
         try {
             $digest=switch ([string]$Record.context.profileDigestAlgorithm) {
-                'profile-command-v2' { (Get-AiSopVerificationProfile $WorkspacePath $Record.context.profile 'profile-command-v2').digest }
-                'profile-command-v1' { (Get-AiSopVerificationProfile $WorkspacePath $Record.context.profile 'profile-command-v1').digest }
-                '' { (Get-AiSopVerificationProfile $WorkspacePath $Record.context.profile 'profile-command-v1').legacyDigest }
+                'profile-command-v2' { (Get-AiSopVerificationProfile $WorkspacePath $Record.context.profile 'profile-command-v2' $ValidationContext).digest }
+                'profile-command-v1' { (Get-AiSopVerificationProfile $WorkspacePath $Record.context.profile 'profile-command-v1' $ValidationContext).digest }
+                '' { (Get-AiSopVerificationProfile $WorkspacePath $Record.context.profile 'profile-command-v1' $ValidationContext).legacyDigest }
                 default { throw 'PROFILE_DIGEST_ALGORITHM_UNSUPPORTED' }
             }
             if ($Record.context.profileDigest -cne $digest) { "STALE_PROFILE_EVIDENCE:${scope}:$($Record.context.profile); rerun the selected profile" }

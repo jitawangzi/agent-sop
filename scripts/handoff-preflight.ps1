@@ -233,8 +233,12 @@ function Get-AiSopHandoffPreflight {
                         if ($capabilities -and (-not $capabilities.supportedTiers -or 'T4' -cnotin @($capabilities.supportedTiers))) {
                             $item.diagnostics += @('TARGET_TIER_UNSUPPORTED: target engine runtime-compatibility.json does not declare T4 support')
                         }
-                        if ([IO.File]::Exists((Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/context/verification-commands.json'))) {
-                            Add-AiSopPreflightArtifact $artifacts $WorkspacePath '.ai-workspace/context/verification-commands.json' 'VERIFICATION_DEFINITION' $identity $repositories | Out-Null
+                        Add-AiSopPreflightArtifact $artifacts $WorkspacePath '.ai-workspace/context/verification-commands.json' 'VERIFICATION_DEFINITION' $identity $repositories | Out-Null
+                        $t4Cfg = Get-AiSopVerificationCommandsConfig $WorkspacePath $context
+                        if ($t4Cfg.status -eq 'PATH_ESCAPE' -or $t4Cfg.status -eq 'INVALID') {
+                            $item.diagnostics += @("T4_HOST_GATES_INVALID: $($t4Cfg.detail)")
+                        } elseif ($t4Cfg.status -eq 'MISSING' -or -not $t4Cfg.requiredBatches.Count) {
+                            $item.diagnostics += @('T4_HOST_GATES_UNCONFIGURED: .ai-workspace/context/verification-commands.json missing or tierGates.T4.requiredBatches is empty')
                         }
                     }
                     try {
@@ -243,7 +247,7 @@ function Get-AiSopHandoffPreflight {
                     } catch { $item.diagnostics+=@($_.Exception.Message) }
                 }
                 foreach ($record in @($task.verifications | Group-Object kind,batch | ForEach-Object { @($_.Group)[-1] })) {
-                    $item.diagnostics+=@(Get-AiSopRunDefinitionProblems $record $WorkspacePath)
+                    $item.diagnostics+=@(Get-AiSopRunDefinitionProblems $record $WorkspacePath $context)
                     if ($capabilities -and $record.context.profileDigestAlgorithm -and $record.context.profileDigestAlgorithm -cnotin $capabilities.verificationDefinitionBindings) { $item.diagnostics+=@('TARGET_DEFINITION_BINDING_UNSUPPORTED: selected Profile semantics are not supported by the target engine') }
                     if ($record.context.profile) {
                         Add-AiSopPreflightArtifact $artifacts $WorkspacePath '.ai-workspace/context/verification-commands.json' 'VERIFICATION_DEFINITION' $identity $repositories | Out-Null

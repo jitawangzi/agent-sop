@@ -5837,8 +5837,10 @@ switch ($Operation) {
         }
 
         $taskEvalCache = @{}
+        $taskProblems = @()
         if ($currentTask) {
-            foreach ($problem in @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext $taskEvalCache)) { $failures.Add($problem); $checks.Add("[X] $problem") }
+            $taskProblems = @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext $taskEvalCache)
+            foreach ($problem in $taskProblems) { $failures.Add($problem); $checks.Add("[X] $problem") }
             $checks.Add("[i] Task ${TaskId}: tier=$effectiveTier; completion applies to this task, not the entire feature")
         }
         if ($isFullTier) {
@@ -5991,13 +5993,17 @@ switch ($Operation) {
                     $failures.Add("T4_TASK_ID_REQUIRED: T4 verification requires -TaskId with task.verifications")
                     $checks.Add("[X] T4 宿主必过批次: 缺少 -TaskId，无法校验 task.verifications")
                 } else {
-                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; reuse its evaluation to append passing [v] lines.
+                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; reuse its evaluation and avoid a duplicate scan if snapshot already failed.
                     $t4GateResult = if ($taskEvalCache.Contains('T4GateEvaluation') -and $taskEvalCache['T4GateEvaluation']) {
                         $taskEvalCache['T4GateEvaluation']
-                    } else {
+                    } elseif (-not @($taskProblems | Where-Object { $_ -match '^T4_|INPUT_SNAPSHOT|WORKSPACE_|TASK_PARALLEL_' }).Count) {
                         Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspacePath $wsRoot -SpecDirectory $specDir -ValidationContext $script:TaskValidationContext
+                    } else {
+                        $null
                     }
-                    foreach ($c in @($t4GateResult.Checks | Where-Object { ([string]$_).StartsWith('[v]', [StringComparison]::Ordinal) })) { $checks.Add($c) }
+                    if ($t4GateResult) {
+                        foreach ($c in @($t4GateResult.Checks | Where-Object { ([string]$_).StartsWith('[v]', [StringComparison]::Ordinal) })) { $checks.Add($c) }
+                    }
                 }
             }
         } elseif ($effectiveTier -in @("T1", "T2", "FAST_TRACK")) {

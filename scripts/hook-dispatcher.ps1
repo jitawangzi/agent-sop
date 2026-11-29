@@ -40,9 +40,9 @@ foreach ($dependency in @(
     "workflow-transaction.ps1",
     "workflow-session.ps1",
     "workflow-command-grant.ps1",
+    'task-execution.ps1',
     'task-entry-command.ps1',
     'read-only-shell.ps1',
-    'task-execution.ps1',
     "guard-production-edit.ps1"
 )) {
     $depPath = Join-Path $PSScriptRoot $dependency
@@ -74,9 +74,9 @@ foreach ($dependency in @(
     "workflow-transaction.ps1",
     "workflow-session.ps1",
     "workflow-command-grant.ps1",
+    'task-execution.ps1',
     'task-entry-command.ps1',
     'read-only-shell.ps1',
-    'task-execution.ps1',
     "guard-production-edit.ps1"
 )) {
     . (Join-Path $PSScriptRoot $dependency)

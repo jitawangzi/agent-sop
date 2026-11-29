@@ -248,25 +248,25 @@ Preflight 将清单文件损坏与任务引用不匹配分开：文件有效但�
 旧安装没有 Preflight 入口时，可直接运行候选引擎的 `scripts/preflight.ps1 -WorkspacePath <宿主根目录>`，先检查再决定升级。没有指定 Feature/TaskId 时检查未结束或有待同步项的任务；`-IncludeHistory` 纳入全部历史。`-Json` 输出 schemaVersion 1.0 的单个报告。发现问题时返回 NEEDS_ATTENTION，但报告成功生成仍退出 0；参数、路径或执行错误才失败。结果是非原子的即时观察，不代表目标代码相同或远端同步成功，也不是新门禁，不要求每个 T1/T2 任务先执行。
 
 
-本指南说明多个 harness（Claude Code / GitHub Copilot / Antigravity / Cursor / Codex / Pi）如何使用 AI SOP 开发宿主项目。**T3 由 Superpowers 过程引擎编排；T2/T1 用 AGENTS.md 与按需专家 Skills，不调用 Superpowers**。T3 派发角色须绑定项目专家 Skill；详见 `.ai-sop/workflows/superpowers-adapter.md`。各 harness 共享 `.ai-workspace/context/` 与规范化功能产物。各工具的能力差异（能跑 T3 还是支持 T1/T2）见 `.ai-sop/scripts/harness-capability.ps1` 的 STRICT/BLOCKED 判定。
+本指南说明多个 harness（Claude Code / GitHub Copilot / Antigravity / Cursor / Codex / Pi）如何使用 AI SOP 开发宿主项目。**T3/T4 由 Superpowers 过程引擎编排；T2/T1 用 AGENTS.md 与按需专家 Skills，不调用 Superpowers**。T3/T4 派发角色须绑定项目专家 Skill；详见 `.ai-sop/workflows/superpowers-adapter.md`。各 harness 共享 `.ai-workspace/context/` 与规范化功能产物。各工具的能力差异（能跑 T3/T4 还是支持 T1/T2）见 `.ai-sop/scripts/harness-capability.ps1` 的 STRICT/BLOCKED 判定。
 
 ## 指令分层与规则索引
 
-宿主 `AGENTS.md` 是默认加载的公共入口，T3 与旧流程细节按触发场景读取。下表记录拆分前各类规则的现行位置，供维护和排查使用，不是新增的任务步骤。T3 的“必须读取”需要 Agent 实际打开文件，仅看见路径不代表已读取。默认入口缩短不改变各档完成条件或机器门禁。
+宿主 `AGENTS.md` 是默认加载的公共入口，T3/T4 与旧流程细节按触发场景读取。下表记录拆分前各类规则的现行位置，供维护和排查使用，不是新增的任务步骤。T3/T4 的“必须读取”需要 Agent 实际打开文件，仅看见路径不代表已读取。默认入口缩短不改变各档完成条件或机器门禁。
 
 | 原规则主题 | 现行位置 |
 |---|---|
 | 任务入口、T 档、证据、起点、待同步提醒 | [入口模板](distribution/templates/root/AGENTS.md)「执行强度」「开始、执行、完成」；命令细节见本手册开头的 Task 使用说明 |
-| 暂停、跨 Agent 接管、损坏恢复、有限并行 | 入口模板「暂停、接管与异常」；[并行范围与双 T3 恢复](docs/PARALLEL_TASKS.md)；本手册的 Preflight 与事务恢复说明 |
-| T3 工作流、影响与覆盖、独立审查、人工确认及例外 | [T3 执行参考](workflows/agent-t3.md)，编排顺序见 [适配器](workflows/superpowers-adapter.md) |
-| 全新功能与旧系统扩展、全功能审计、AUDIT-EXEMPT | T3 执行参考中的对应章节；全功能审计仍为人工按需触发 |
+| 暂停、跨 Agent 接管、损坏恢复、有限并行 | 入口模板「暂停、接管与异常」；[并行范围与双 T3/T4 恢复](docs/PARALLEL_TASKS.md)；本手册的 Preflight 与事务恢复说明 |
+| T3/T4 工作流、影响与覆盖、独立审查、人工确认及例外 | [T3/T4 执行参考](workflows/agent-t3.md)，编排顺序见 [适配器](workflows/superpowers-adapter.md) |
+| 全新功能与旧系统扩展、全功能审计、AUDIT-EXEMPT | T3/T4 执行参考中的对应章节；全功能审计仍为人工按需触发 |
 | 共享项目知识、规范优先级、已批准文档修改 | 入口模板「项目知识与文档一致性」与本手册「项目上下文与能力诊断」 |
-| 规范产物、ID 缩写、专家职责与派发约束 | T3 执行参考「规范功能产物」「领域专家 Skills」；[共享产物契约](workflows/shared-artifacts.md) |
-| 完成定义、验证范围与机检/自报边界 | 入口模板的档位表；T3 执行参考「完成验收」；[质量门禁](docs/QUALITY_GATES.md) |
+| 规范产物、ID 缩写、专家职责与派发约束 | T3/T4 执行参考「规范功能产物」「领域专家 Skills」；[共享产物契约](workflows/shared-artifacts.md) |
+| 完成定义、验证范围与机检/自报边界 | 入口模板的档位表；T3/T4 执行参考「完成验收」；[质量门禁](docs/QUALITY_GATES.md) |
 | Claim / Transfer / ForceRelease、feature-state、旧诊断与 FAST_TRACK | [旧流程兼容与诊断](workflows/agent-legacy.md)；不用于创建新任务 |
 | SVN 与本地 Git、VCS 增删移动、运行时隔离 | 入口模板「项目知识与文档一致性」；适配器「宿主版本控制与并行」保留 SVN 宿主条件示例；具体工具由宿主 context 指定 |
-| 工具能力、Superpowers 缺失、术语释义 | 本手册下一节、[能力矩阵](scripts/harness-capability.ps1)、[架构说明](docs/ARCHITECTURE.md)；Superpowers 是 T3 流程技能包，harness 指 AI 编码工具 |
-| 进度、SOP 拦截与交接汇报 | 入口模板「汇报」；T3 人工澄清与批准的详细规则见 T3 执行参考「人工 review 阶段」 |
+| 工具能力、Superpowers 缺失、术语释义 | 本手册下一节、[能力矩阵](scripts/harness-capability.ps1)、[架构说明](docs/ARCHITECTURE.md)；Superpowers 是 T3/T4 流程技能包，harness 指 AI 编码工具 |
+| 进度、SOP 拦截与交接汇报 | 入口模板「汇报」；T3/T4 人工澄清与批准的详细规则见 T3/T4 执行参考「人工 review 阶段」 |
 
 ## 项目上下文与能力诊断
 
@@ -274,7 +274,7 @@ Preflight 将清单文件损坏与任务引用不匹配分开：文件有效但�
 
 context 的 `<!-- context-meta owner:X reviewedAt:YYYY-MM expiresAt:YYYY-MM -->` 标记用于过期提醒。Doctor 提示 WARN 后，Agent 仍须说明过期文件并核实现行代码/配置，不能根据旧 context 改坏正确实现。强制工程规范与功能 06 冲突时，以强制规范为准，记设计缺陷并 ResetApproval -Gate design；经人工确认的 AUDIT-EXEMPT 除外。项目存储字段、协议命名等具体规则留在 context，不写入通用引擎。
 
-`harness-capability.ps1` 的 STRICT/BLOCKED 表是能力声明，**不是运行时探测**。某工具版本实际缺少 subagent/evidence 时，可在本机 `.ai-sop/.harness-capability-override.json`（gitignored，不共享）记录降级，例如 `{"CLAUDE_CODE":{"subagent":false,"_reason":"当前环境无法派发独立审查"}}`。脚本合并覆盖后重判，Doctor 提示覆盖存在；不能以静态 STRICT 声明代替真实独立审查。已选 T3 缺能力时保留进度并说明缺口，由用户选择切换工具或改档；T1/T2 不依赖这些能力，不因此受阻。
+`harness-capability.ps1` 的 STRICT/BLOCKED 表是能力声明，**不是运行时探测**。某工具版本实际缺少 subagent/evidence 时，可在本机 `.ai-sop/.harness-capability-override.json`（gitignored，不共享）记录降级，例如 `{"CLAUDE_CODE":{"subagent":false,"_reason":"当前环境无法派发独立审查"}}`。脚本合并覆盖后重判，Doctor 提示覆盖存在；不能以静态 STRICT 声明代替真实独立审查。已选 T3/T4 缺能力时保留进度并说明缺口，由用户选择切换工具或改档；T1/T2 不依赖这些能力，不因此受阻。
 
 ## 安装器的等待上限与日志
 
@@ -284,18 +284,18 @@ context 的 `<!-- context-meta owner:X reviewedAt:YYYY-MM expiresAt:YYYY-MM -->`
 
 日志保存在系统临时目录的 `ai-sop-install-<标识>/` 中，包含每次 Git 操作的 stdout、stderr；失败还保留结构化诊断。失败后先按返回路径查看日志，不连续盲目重试。SVN 模式在 clone/checkout 成功前保留当前安装；发现上次未决安装事务时保留其日志与备份，先检查、恢复，再重试。
 
-宿主根 `AGENTS.md` 只保留日常 T1/T2、任务交接与证据规则。已选 T3 时必须再读 `.ai-sop/workflows/agent-t3.md` 和适配器；旧功能级归属/证据按需读 `.ai-sop/workflows/agent-legacy.md`。精简入口不改变档位、批准或完成门禁。
+宿主根 `AGENTS.md` 只保留日常 T1/T2、任务交接与证据规则。已选 T3/T4 时必须再读 `.ai-sop/workflows/agent-t3.md` 和适配器；旧功能级归属/证据按需读 `.ai-sop/workflows/agent-legacy.md`。精简入口不改变档位、批准或完成门禁。
 
 ## 🧭 用户任务选择
 
 - 日常任务直接描述，默认 T2；用户提供的明确需求可以直接实施。
 - 时间紧时明确说“按 T1，先完成实现并编译”，可以用于紧急修复或协议调整。Agent 不重复要求确认。
-- 希望完整需求设计、计划、审核和验证时明确说“按 T3”。复杂功能建议 T3，但最终由人工决定。
-- 纯文档/配置不再构成第四档；按当前档位判断编译和测试的适用性。
+- 希望完整需求设计、计划、审核和验证时明确说“按 T3”；需叠加宿主必过验收批次硬门禁时明确说“按 T4”（需宿主配置 `tierGates.T4.requiredBatches`）。复杂功能建议 T3/T4，但最终由人工决定。
+- 历史 `FAST_TRACK` 快通道已移除；纯文档/配置在 T1/T2 内按 `SetApplicability` 判断编译和测试适用性。
 
 ## 为什么不需要声明流程模式
 
-各 harness 统一以 Superpowers 为过程引擎（仅 T3）。用户明确选择 T3 后，Superpowers 才按阶段选择对应的过程 Skill；默认 T2 不调用这些完整流程节点：
+各 harness 统一以 Superpowers 为过程引擎（仅 T3/T4）。用户明确选择 T3/T4 后，Superpowers 才按阶段选择对应的过程 Skill；默认 T2 不调用这些完整流程节点：
 
 | 任务形态 | 默认路由与过程 Skill |
 |---|---|
@@ -304,7 +304,7 @@ context 的 `<!-- context-meta owner:X reviewedAt:YYYY-MM expiresAt:YYYY-MM -->`
 | 需求/设计批准后实现 | `quality-assurance(PLAN)` -> `test-plan-auditor` -> `writing-plans` -> `subagent-driven-development` + `test-driven-development` -> `quality-assurance(VERIFY)` & `ValidateTestCoverage` |
 | 交付前验证 | `requesting-code-review` -> `verification-before-completion` |
 
-**不要手动激活 `workflow-orchestrator` 作为顶层调度器**。它是 T3 主流程之外的**人工手动片段编排器**（当前用于全功能审计，可扩展），不是完整功能从需求到交付的调度器。完整 T3 功能统一走 Superpowers。
+**不要手动激活 `workflow-orchestrator` 作为顶层调度器**。它是 T3/T4 主流程之外的**人工手动片段编排器**（当前用于全功能审计，可扩展），不是完整功能从需求到交付的调度器。完整 T3/T4 功能统一走 Superpowers。
 
 ## 工作流概览
 
@@ -349,18 +349,19 @@ flowchart TD
 
 ### 执行强度档位（T 档）与提示词指定
 
-默认 T2，人工明确选择优先。相同任务可按时间要求选择不同档位，Agent 不因风险分析自行改档。新 Start 省略 Tier 或仅指定 T2 均按默认 T2 登记；选择 T1/T3 必须带非空 `-UserRequest`，否则在创建任务和归属前拒绝。人工明确选择 T2 时也可用该参数记录。已有选择直接引用原话，不另设审批；这是 Agent 留痕，不是不可伪造的人工授权。
+默认 T2，人工明确选择优先。相同任务可按时间与验收要求选择不同档位，Agent 不因风险分析自行改档。新 Start 省略 Tier 或仅指定 T2 均按默认 T2 登记；选择 T1/T3/T4 必须带非空 `-UserRequest`，否则在创建任务和归属前拒绝。人工明确选择 T2 时也可用该参数记录。已有选择直接引用原话，不另设审批；这是 Agent 留痕，不是不可伪造的人工授权。
 
 | 档位 | 选择方式 | 完成要求 |
 |---|---|---|
 | T1 极速 | 人工明确选择 | 实现及真实编译；确有延期才记录待同步事项 |
 | T2 快速 | 默认，或“快速修改” | 实现、相关需求/设计/用例同步、编译与相关测试 |
 | T3 完整 | 人工要求完整流程 | 完整 Superpowers 流程，复用仍有效的成果 |
+| T4 强门禁 | 人工明确要求强门禁 | 完整继承 T3 全部门禁，并额外强制校验宿主 `tierGates.T4.requiredBatches` 全部最新通过 |
 
-工具能力不足以执行 T3 时说明缺口，不能自动降档。接管保留原任务档位；独立新任务不继承历史 T3。新任务的选择依据随任务保存，旧任务 Resume 不追溯补证，旧 owner 收编保留历史档位。
+工具能力不足以执行 T3/T4（或目标引擎不支持 T4）时说明缺口，不能自动降档。接管保留原任务档位；独立新任务不继承历史 T3/T4。新任务的选择依据随任务保存，旧任务 Resume 不追溯补证，旧 owner 收编保留历史档位。
 
 ```powershell
-# 人工已明确选择 T1，Agent 引用该次真实请求；T3 同样带 UserRequest。
+# 人工已明确选择 T1，Agent 引用该次真实请求；T3/T4 同样带 UserRequest。
 & ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId fix-1 -Agent CODEX `
   -Tier T1 -Objective '修复当前问题并提供编译结果' -UserRequest '这次用 T1，文档和测试稍后补'
 ```
@@ -378,7 +379,7 @@ flowchart TD
 
 RecordSync 的 UPDATED/UNCHANGED 是 Agent 的语义核对记录，不用新的文档哈希门禁证明语义正确；旧文档无需变化时无需为了完成表修改文件。T2 必须有这条简短记录，T1 不要求。T2 修改已批准规格的语义时先 ResetApproval，记录本次需求依据；无需当次走 T3 重新批准，但不得刷新哈希冒充旧批准仍覆盖新版本。
 
-ChangeTier 只改变活动任务的交付要求，保留原 taskId、ownerId、历史执行结果及 tierHistory。必须记录人工请求，不能由风险扫描或工具故障代替人工决定；失败测试不会被改成通过。恢复暂停任务先 Resume，再按人工要求改档。升级 T3 后须满足 T3 的规格、审核和测试要求，旧轻量证据不自动成为 T3 证据。
+ChangeTier 只改变活动任务的交付要求，保留原 taskId、ownerId、历史执行结果及 tierHistory。必须记录人工请求，不能由风险扫描或工具故障代替人工决定；失败测试不会被改成通过。恢复暂停任务先 Resume，再按人工要求改档。升级 T3/T4 后须满足 T3/T4 的规格、审核和测试要求（T4 另需满足宿主 `tierGates.T4.requiredBatches`），旧轻量证据不自动成为 T3/T4 证据。
 
 纯解释性文档等确无构建或可执行行为影响时，可在 T1/T2 记录适用性。项目应在 Start 前通过 verification-inputs.json 的可选 nonExecutable 列表声明这些字面路径及理由；这些文件仍进入指纹，不是 exclude。未声明的文件按可能影响构建/执行处理，不依据扩展名自动豁免。无需改变任何验证输入的治理文档修正，也可在起点完整时登记：
 
@@ -391,7 +392,7 @@ ChangeTier 只改变活动任务的交付要求，保留原 taskId、ownerId、�
 
 将 Applicability 设为 REQUIRED 可明确要求该验证（包括 T1 中人工要求的相关测试）。NOT_APPLICABLE 同时绑定 startInputsRef 与当前输入：创建时和 Verify 时都比较起点，所有新增/修改/删除的验证输入必须属于预先声明的 nonExecutable 范围，输入算法和策略须与 Start 一致。先改源码再写“只改文档”、事后扩大豁免路径、缺起点或旧声明未绑定起点，均不能跳过验证；正常执行本档编译/相关测试即可，不要求因此升级 T3。原有 NOT_APPLICABLE 可改回 REQUIRED 后正常验证。项目声明是否符合真实语义仍由维护者和 Agent 核实，机器不宣称理解业务含义。
 
-测试失败、测试缺失、环境不可用不得写成不适用；尚未解决的失败也不能用此命令豁免。T1/T2 的源码修改默认需要编译，T1 仍默认不要求测试，T3 不接受轻量豁免。RecordSync 的 Tests=NOT_APPLICABLE 仅描述用例同步，不替代测试执行适用性。
+测试失败、测试缺失、环境不可用不得写成不适用；尚未解决的失败也不能用此命令豁免。T1/T2 的源码修改默认需要编译，T1 仍默认不要求测试，T3/T4 不接受轻量豁免（均按 `T3_VERIFICATION_REQUIRED` 拦截，保持向后兼容）。RecordSync 的 Tests=NOT_APPLICABLE 仅描述用例同步，不替代测试执行适用性。
 
 ### 待同步事项：可见但不阻塞
 
@@ -414,9 +415,9 @@ ChangeTier 只改变活动任务的交付要求，保留原 taskId、ownerId、�
 - CloseFollowUp 由当前活动任务执行；可关闭同功能历史任务的待办，保持原任务 DONE/PAUSED/CANCELLED 状态，以同一事务更新来源记录和当前任务。跨功能事项在对应功能的任务中处理。
 - 取消解决任务时会以 FOLLOW_UP_CANCEL_REVIEW 列出该任务关闭的事项，提醒核实实际修改是否保留；提醒不阻止 Cancel 或后续 Start，不自动回滚关闭状态。确需重新处理时使用 ReopenFollowUp 并给出 Reason，将事项改回 PENDING，原关闭依据及重新打开的任务、时间保存在 resolutionHistory。来源任务的完成状态保持不变。
 - 实际完成记 RESOLVED，Resolution 给出文件、用例或验证结果等具体依据；人工明确不需要处理记 NOT_NEEDED，并附 UserRequest。暂不处理仍保留 PENDING，不需要额外命令。
-- Discover/Status 显示来源任务的待办，FollowUps 可集中查询。提醒查询失败仅报诊断，不阻止新任务。仅有标记不阻塞任何档位；相关 T3 整体验收仍需消除实际规格或验证缺口。
+- Discover/Status 显示来源任务的待办，FollowUps 可集中查询。提醒查询失败仅报诊断，不阻止新任务。仅有标记不阻塞任何档位；相关 T3/T4 整体验收仍需消除实际规格或验证缺口。
 
-## 人机交互约定（以下完整编排仅 T3）
+## 人机交互约定（以下完整编排仅 T3/T4）
 
 - 每轮最多 3 个关键问题，允许用户一句话给齐。
 - 对有意义的备选方案进行比较并推荐其一。
@@ -454,7 +455,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Complete `
 
 ## 任务写前 Guard
 
-已实际接入 PreToolUse 的适配器通过 `./.ai-sop/scripts/hook-dispatcher.ps1` 调用 `guard-production-edit.ps1`。所有被识别为 FILE_EDIT 的工作区编辑（含源码、测试、配置和项目文档）都需当前会话绑定的 ACTIVE 任务、合法 T1/T2/T3 及一致的工作区/功能/owner 身份；仅有旧 owner 没有 taskId 时返回 TASK_REQUIRED，先 Discover 辨认，再 Resume 收编。只读查询与专用任务登记/恢复命令保持各自路由，避免登记前被写前检查锁住。
+已实际接入 PreToolUse 的适配器通过 `./.ai-sop/scripts/hook-dispatcher.ps1` 调用 `guard-production-edit.ps1`。所有被识别为 FILE_EDIT 的工作区编辑（含源码、测试、配置和项目文档）都需当前会话绑定的 ACTIVE 任务、合法 T1/T2/T3/T4 及一致的工作区/功能/owner 身份；仅有旧 owner 没有 taskId 时返回 TASK_REQUIRED，先 Discover 辨认，再 Resume 收编。只读查询与专用任务登记/恢复命令保持各自路由，避免登记前被写前检查锁住。
 
 正常 T1 同样需要 Start/Resume、验证与 Complete，不通过停用防护执行。`AI_SOP_SKIP_OWNER_GUARD=1`（兼容旧名 `SERVER_NEW_SKIP_OWNER_GUARD`）、`.ai-sop/.guard-disabled` 和一次性 `.guard-token.json` 仅用于人工明确要求的紧急维护；Agent 不得自行用来处理小改、赶工或绕过本任务失败。启用时输出 GUARD_DISABLED 或 GUARD_DISABLED_FOR_FEATURE，明确表示防护停用，不能作为 T1 合规或完成证据；维护后恢复防护。
 
@@ -462,15 +463,15 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Complete `
 
 ## 有限并行开发
 
-不同功能可以并行；同功能在独立工作区允许 T1/T2 互相并行以及 T3 与 T1/T2 并行，同工作区同功能仍串行，T3 + T3 暂不支持。两个 SVN 工作副本可以检出同一分支，由人工最终合并；Git 分支不是隔离身份，实际物理目录才是。代码、`.ai-workspace`、`specs` 都要保有各自的可写副本，不能通过目录链接共用一份规格。
+不同功能可以并行；同功能在独立工作区允许 T1/T2 互相并行以及 T3/T4 与 T1/T2 并行，同工作区同功能仍串行，T3/T4 + T3/T4 暂不支持（均沿用错误码 `TASK_PARALLEL_T3_UNSUPPORTED` 拦截）。两个 SVN 工作副本可以检出同一分支，由人工最终合并；Git 分支不是隔离身份，实际物理目录才是。代码、`.ai-workspace`、`specs` 都要保有各自的可写副本，不能通过目录链接共用一份规格。
 
-不额外启动服务、建立测试数据隔离或跨工作区排队；每个任务完成自己的档位要求，合并后再验证受影响部分。宿主若有端口、运行环境或共享数据约定，读取对应 context。详细步骤及误开双 T3 的保全恢复见 [有限并行](docs/PARALLEL_TASKS.md)。
+不额外启动服务、建立测试数据隔离或跨工作区排队；每个任务完成自己的档位要求，合并后再验证受影响部分。宿主若有端口、运行环境或共享数据约定，读取对应 context。详细步骤及误开双 T3/T4 的保全恢复见 [有限并行](docs/PARALLEL_TASKS.md)。
 
 ## 使用模板
 
-以下模板可直接复制，替换 `<...>` 即可。完整流程模板明确选择 T3，其余修改默认 T2，人工指定优先；Agent 不因任务名称或功能规模自行升级。无需手动声明 Skill。
+以下模板可直接复制，替换 `<...>` 即可。完整流程模板明确选择 T3（或配置宿主 `tierGates.T4.requiredBatches` 后选择 T4），其余修改默认 T2，人工指定优先；Agent 不因任务名称或功能规模自行升级。无需手动声明 Skill。
 
-日常模板采用 T2 完成要求；已有人工指定的 T1/T3 时按该档位调整，不用模板覆盖人工选择。T1 允许延期同步规格/用例，实际欠项记 FollowUp；T2 直接依据已明确的需求修改、同步并验证，不强制 Superpowers、重复批准或独立审计，只澄清影响实现的关键歧义。修改已批准规格的语义仍须先 ResetApproval，不能沿用失效批准；T3 则按完整流程重新确认变更后的需求/设计。只读审核按指定范围报告发现与验证缺口，不自动变成开发或验收任务。
+日常模板采用 T2 完成要求；已有人工指定的 T1/T3/T4 时按该档位调整，不用模板覆盖人工选择。T1 允许延期同步规格/用例，实际欠项记 FollowUp；T2 直接依据已明确的需求修改、同步并验证，不强制 Superpowers、重复批准或独立审计，只澄清影响实现的关键歧义。修改已批准规格的语义仍须先 ResetApproval，不能沿用失效批准；T3/T4 则按完整流程重新确认变更后的需求/设计。只读审核按指定范围报告发现与验证缺口，不自动变成开发或验收任务。
 
 只要任务涉及 `<FeatureName>`，提示词就应同时携带：
 
@@ -591,7 +592,7 @@ Agent 会复核“无需修改需求和设计”是否成立；发现契约差�
 请先定位根因并说明判责依据；只有实现缺陷才修改代码，补充或复用相关回归用例，完成编译与相关测试，并记录同步结果。
 ```
 
-全档位（T1/T2/T3）的 Bug 排查均统一收口到原生 `bug-debugger`（先只读执行 Phase 0 分诊与根因溯源，不提前 `Task Start`；**禁用 `superpowers:systematic-debugging`**）。只有确认属于可修复的 A 类代码缺陷后才进入修改入口并由 `implementation-engine(REPAIR)` 受控修复与同批次回归；T2 不强制调用 Superpowers，需求/设计有歧义时先澄清，非代码/误报（C 类）或难复现（B 类）只输出证据与取证清单。
+全档位（T1/T2/T3/T4）的 Bug 排查均统一收口到原生 `bug-debugger`（先只读执行 Phase 0 分诊与根因溯源，不提前 `Task Start`；**禁用 `superpowers:systematic-debugging`**）。只有确认属于可修复的 A 类代码缺陷后才进入修改入口并由 `implementation-engine(REPAIR)` 受控修复与同批次回归；T2 不强制调用 Superpowers，需求/设计有歧义时先澄清，非代码/误报（C 类）或难复现（B 类）只输出证据与取证清单。
 
 ### 9. Bug 列表批量处理
 
@@ -623,7 +624,7 @@ Bug 文件位于 <BUGS.md 路径>。
    Superpowers 流程（需求→设计→design-reviewer 审查→确认→实现→审计→验证）。
 ```
 
-拆分计划确认后，对每个子功能用模板 1（T3 完整新功能开发）启动，规格目录用各子功能自己的目录。每个子功能用 Task Start 创建任务、独立交付；不同功能在独立工作区可并行，同功能遵循 [有限并行范围](docs/PARALLEL_TASKS.md)，不并行两个 T3。全部子功能完成后，可用模板 11 做跨子功能审计。
+拆分计划确认后，对每个子功能用模板 1（T3/T4 完整新功能开发）启动，规格目录用各子功能自己的目录。每个子功能用 Task Start 创建任务、独立交付；不同功能在独立工作区可并行，同功能遵循 [有限并行范围](docs/PARALLEL_TASKS.md)，不并行两个 T3/T4。全部子功能完成后，可用模板 11 做跨子功能审计。
 
 ### 11. 全功能审计（手动，人工把关）
 
@@ -796,7 +797,7 @@ audit_fix_policy=REPORT_ONLY。
 
 任何编辑规范产物的专家调用都属于修改型工作，沿用 controller 的任务范围与档位，但子会话不自动获得写入授权；优先由 controller 落盘，需要实现子会话时按 [显式执行委派](docs/EXECUTION_DELEGATION.md) 执行 Join → Delegate → Run → RevokeDelegation；父会话保持归属，同一任务只允许一个执行者。只读 review 直接返回审查结果，由 controller 写入报告与门禁，不认领或接管父任务；读取仍须通过载荷和物理路径检查。
 
-## 审计门禁（仅 T3，三层职责）
+## 审计门禁（仅 T3/T4，三层职责）
 
 | 层 | 何时 | 视角 | 执行 |
 |---|---|---|---|
@@ -899,15 +900,15 @@ pwsh -NoProfile -File .\.ai-sop\scripts\run-all-tests.ps1
 
 这是本地的硬门禁（替代 GitHub CI）：失败必须先修复，不得跳过。它保证改动不会回归既有工作流脚本。新增脚本应同时新增 `*.tests.ps1`，聚合器会自动发现；对新脚本自身的首次提交，门禁适用于其后的变更。
 
-T3 最后由 Superpowers `verification-before-completion` 复查测试覆盖与所需项目测试；T1/T2 按本次任务档位收尾。
+T3/T4 最后由 Superpowers `verification-before-completion` 复查测试覆盖与所需项目测试；T1/T2 按本次任务档位收尾。
 
 ## 完成定义与交付闭环
 
-收尾说明实际档位、文档/用例同步或无需更新的依据、验证结果及 Complete 是否成功；T1 的真实延期事项保留 FollowUp。允许暂停或报告未完成，不以阻止结束回复代替完成检查。各档位完成条件以宿主 `AGENTS.md` 的档位表及「开始、执行、完成」为准（[源模板](distribution/templates/root/AGENTS.md)）；T3 详细清单见 [T3 执行参考「完成验收」](workflows/agent-t3.md#完成验收)，无 taskId 的旧命令见 [旧流程兼容与诊断](workflows/agent-legacy.md)。分层设计（机器 vs 自报、证据绑定）见 [QUALITY_GATES.md](docs/QUALITY_GATES.md)。
+收尾说明实际档位、文档/用例同步或无需更新的依据、验证结果及 Complete 是否成功；T1 的真实延期事项保留 FollowUp。允许暂停或报告未完成，不以阻止结束回复代替完成检查。各档位完成条件以宿主 `AGENTS.md` 的档位表及「开始、执行、完成」为准（[源模板](distribution/templates/root/AGENTS.md)）；T3/T4 详细清单见 [T3/T4 执行参考「完成验收」](workflows/agent-t3.md#完成验收)，无 taskId 的旧命令见 [旧流程兼容与诊断](workflows/agent-legacy.md)。分层设计（机器 vs 自报、证据绑定）见 [QUALITY_GATES.md](docs/QUALITY_GATES.md)。
 
 ### 交付闭环时序
 
-新任务正常收尾为 Task Run 留证 → Task Complete（内含完成校验，Verify 仅作可选的提前诊断）；T1/T2/T3 分别检查各自完成条件，T2 需要 RecordSync，T3 另需适用的批准与覆盖/影响绑定。中断或环境阻塞用 Checkpoint / Suspend。以下是无 taskId 的旧功能级 T3 与 SVN 交付示例，不要求新任务补写功能级执行证据：
+新任务正常收尾为 Task Run 留证 → Task Complete（内含完成校验，Verify 仅作可选的提前诊断）；T1/T2/T3/T4 分别检查各自完成条件，T2 需要 RecordSync，T3/T4 另需适用的批准与覆盖/影响绑定，T4 还额外检查宿主 `tierGates.T4.requiredBatches`。中断或环境阻塞用 Checkpoint / Suspend。以下是无 taskId 的旧功能级 T3 与 SVN 交付示例，不要求新任务补写功能级执行证据：
 
 ```text
 阶段 1（验证）：AI 运行 VerifyCompletion（硬门禁：01/06 APPROVED+SHA、覆盖矩阵无占位、07_design_review PASS/PASS_WITH_WARNINGS 且审查对象 sha256 匹配当前 06、compile-evidence exitCode=0 且 workingTreeDigest 匹配当前工作区；仅类型/公共分发扩展或风险无法评估时要求 04；类型/公共分发扩展时再校验 8 切面与表征方法体。implementation-auditor/logic-auditor 仍为自报）

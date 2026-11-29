@@ -19,7 +19,7 @@ Complete 内含本档完成校验，成功才保存 DONE、释放归属。Verify
 
 ## 任务状态、异常恢复和验证命令配置
 
-`ai-sop.ps1 Status` 与 `Task -Operation Status` 使用同一任务摘要；支持 `-Feature`、`-TaskId` 筛选。Discover 显示相同的任务/归属/会话信息而不扫描全部验证输入。摘要中的 `recordedApprovals` 是批准记录展示，`EXECUTION_EVIDENCE_CURRENT` 只说明执行证据适用；`APPLICABILITY_RECORDED` 表示含不适用声明，不是未运行的命令通过，完整 T3 收尾由 Complete 执行最终校验。日常查进度优先 Discover；Status 用于需要核对当前输入时，避免把全树内容扫描用于频繁轮询。
+`ai-sop.ps1 Status` 与 `Task -Operation Status` 使用同一任务摘要；支持 `-Feature`、`-TaskId` 筛选。Discover 显示相同的任务/归属/会话信息而不扫描全部验证输入。摘要中的 `recordedApprovals` 是批准记录展示，`EXECUTION_EVIDENCE_CURRENT` 只说明执行证据适用；`APPLICABILITY_RECORDED` 表示含不适用声明，不是未运行的命令通过，完整 T3/T4 收尾由 Complete 执行最终校验。日常查进度优先 Discover；Status 用于需要核对当前输入时，避免把全树内容扫描用于频繁轮询。
 
 Status/Discover 默认输出简明文本，列出未完成任务及仍有待同步项的历史任务。指定 `-TaskId` 始终显示该任务；`-IncludeHistory` 查看完整历史。自动化请使用 `-Json`：输出单个 JSON 文档，固定包含 `schemaVersion: "1.0"`、`operation`、`workspace`、`tasks[]`、`warnings[]`（空结果仍为数组），契约见 `schemas/task-status.schema.json`。原逐行 JSON 调用需加 `-OutputFormat JsonLines`；不要解析默认文本。Start 遇到已存在的 TaskId 会提示使用 Resume，不会恢复旧任务或忽略新目标；Resume 保留原目标，新目标使用新 TaskId。
 
@@ -29,11 +29,11 @@ DONE/CANCELLED 默认显示 `HISTORICAL_NOT_RECHECKED`，保留已记录的终�
 
 Start、Resume（含旧 owner 收编、同会话续接及跨会话转移）、会话绑定和 ChangeTier 都会在同功能归属锁内检查其他 ACTIVE 任务。同工作区同功能仍串行；不同工作区允许同功能 T1/T2 互相并行、T3/T4 与 T1/T2 并行，T3/T4 与 T3/T4 并行暂不支持。新记录保存执行来源，外部 ACTIVE 只作同步观察；旧记录缺来源时仍保守拒绝。`TASK_ACTIVE_CONFLICT:<taskId>` 表示本地或来源不明的占用，`TASK_PARALLEL_T3_UNSUPPORTED:<taskId>` 表示已同步可见的 T3/T4 冲突。冲突不阻止 Suspend、Cancel 或 Recover，无需补旧完成门禁。无跨机器实时锁，未同步冲突不能自动探测；操作、限制及误开双 T3 的恢复见 [有限并行](docs/PARALLEL_TASKS.md)。
 
-Task Verify 和 Complete 使用相同的批准文件定位规则：优先 `00_workflow_state.json`，不存在时兼容 `workflow-state.json`。带 TaskId 的 T3 AssessRisk 在任务基线缺失、损坏或无法读取时返回 JSON，包含 `TASK_SCOPE_UNAVAILABLE` 和实际原因；此时 `changeSetDigest` 为 null，不能解释为“无变化”。该诊断不改任务档位、归属或批准记录。
+Task Verify 和 Complete 使用相同的批准文件定位规则：优先 `00_workflow_state.json`，不存在时兼容 `workflow-state.json`。带 TaskId 的 T3/T4 AssessRisk 在任务基线缺失、损坏或无法读取时返回 JSON，包含 `TASK_SCOPE_UNAVAILABLE` 和实际原因；此时 `changeSetDigest` 为 null，不能解释为“无变化”。该诊断不改任务档位、归属或批准记录。
 
 跨会话 Resume 遇到仍为 ACTIVE/IDLE 的旧会话，需要 `-ConfirmTakeover`，记录有意交接。用户已明确要求切换且旧 Agent 已停止时直接使用，不重复询问；普通 Checkpoint 不会借用旧 owner 的会话身份。Task 写操作可从唯一的 CODEX_SESSION_ID / ANTIGRAVITY_SESSION_ID 推断 Agent，否则显式传 `-Agent`。没有原生会话环境变量的 CLI 应为同一次会话设置稳定的 `AI_SESSION_ID`，跨进程调用保持一致；不能用读取 owner 的方式冒充该会话。
 
-宿主可在 `.ai-workspace/context/verification-commands.json` 配置常用命令与 T4 声明式门禁（由项目上下文仓库管理）：
+宿主可在 `.ai-workspace/context/verification-commands.json` 配置常用命令与 T4 声明式门禁（由项目上下文仓库管理；注意 `tierGates.T4.requiredBatches` 填写的是每个命令的 `batch` 字段值，若未填 `batch` 则默认为 Profile 键名）：
 
 ```json
 {
@@ -55,6 +55,12 @@ Task Verify 和 Complete 使用相同的批准文件定位规则：优先 `00_wo
       "executable": "pwsh",
       "arguments": ["-NoProfile", "-File", "./scripts/test.ps1"],
       "timeoutSeconds": 600
+    },
+    "live_check": {
+      "kind": "test",
+      "batch": "live-acceptance",
+      "executable": "pwsh",
+      "arguments": ["-NoProfile", "-File", "./scripts/live-acceptance.ps1"]
     }
   }
 }

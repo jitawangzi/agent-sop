@@ -5769,7 +5769,7 @@ switch ($Operation) {
                     }
                 }
                 if ($lightTask.tier -eq 'T1' -and $lightTask.applicability.test.status -ne 'REQUIRED') {
-                    foreach ($test in @($lightTask.verifications | Where-Object { $_.kind -eq 'test' } | Group-Object batch | ForEach-Object { @($_.Group)[-1] } | Where-Object { $_.exitCode -ne 0 })) {
+                    foreach ($test in @($lightTask.verifications | Where-Object { $_.kind -eq 'test' } | Group-Object -CaseSensitive batch | ForEach-Object { @($_.Group)[-1] } | Where-Object { $_.exitCode -ne 0 })) {
                         Write-Output "UNRESOLVED_OPTIONAL_TEST: $($test.batch) exit=$($test.exitCode); T1 completion does not claim this test passed."
                     }
                 }
@@ -5822,10 +5822,8 @@ switch ($Operation) {
         }
 
         $taskEvalCache = @{}
-        $taskProblems = @()
         if ($currentTask) {
-            $taskProblems = @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext $taskEvalCache)
-            foreach ($problem in $taskProblems) { $failures.Add($problem); $checks.Add("[X] $problem") }
+            foreach ($problem in @(Get-AiSopTaskProblems $currentTask $wsRoot $specDir $script:TaskValidationContext $taskEvalCache)) { $failures.Add($problem); $checks.Add("[X] $problem") }
             $checks.Add("[i] Task ${TaskId}: tier=$effectiveTier; completion applies to this task, not the entire feature")
         }
         if ($isFullTier) {
@@ -5978,16 +5976,9 @@ switch ($Operation) {
                     $failures.Add("T4_TASK_ID_REQUIRED: T4 verification requires -TaskId with task.verifications")
                     $checks.Add("[X] T4 宿主必过批次: 缺少 -TaskId，无法校验 task.verifications")
                 } else {
-                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; reuse its evaluation and avoid a duplicate scan if snapshot already failed.
-                    $t4GateResult = if ($taskEvalCache.Contains('T4GateEvaluation') -and $taskEvalCache['T4GateEvaluation']) {
-                        $taskEvalCache['T4GateEvaluation']
-                    } elseif (-not @($taskProblems | Where-Object { $_ -match '^T4_|INPUT_SNAPSHOT|WORKSPACE_|TASK_PARALLEL_' }).Count) {
-                        Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspacePath $wsRoot -SpecDirectory $specDir -ValidationContext $script:TaskValidationContext
-                    } else {
-                        $null
-                    }
-                    if ($t4GateResult) {
-                        foreach ($c in @($t4GateResult.Checks | Where-Object { ([string]$_).StartsWith('[v]', [StringComparison]::Ordinal) })) { $checks.Add($c) }
+                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; reuse its cached evaluation.
+                    if ($taskEvalCache.Contains('T4GateEvaluation') -and $taskEvalCache['T4GateEvaluation']) {
+                        foreach ($c in @($taskEvalCache['T4GateEvaluation'].Checks | Where-Object { ([string]$_).StartsWith('[v]', [StringComparison]::Ordinal) })) { $checks.Add($c) }
                     }
                 }
             }

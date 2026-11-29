@@ -54,6 +54,7 @@ if ($NativeSessionId) { $env:AI_SOP_INVOCATION_SESSION_ID=$NativeSessionId }
 if ($LogTailLines -and $Operation -notin @('Status','Discover','InspectRecovery')) { throw 'LOG_TAIL_REQUIRES_DIAGNOSTIC_OPERATION' }
 . (Join-Path $PSScriptRoot 'task-context.ps1')
 . (Join-Path $PSScriptRoot 'workflow-session.ps1')
+if ($PSBoundParameters.ContainsKey('Tier') -and -not (Test-AiSopIsValidTaskTier $Tier -CaseSensitive)) { throw 'TASK_TIER_INVALID' }
 $WorkspacePath = Resolve-PhysicalPathIdentity -Path $WorkspacePath
 if ($CaptureBaseline -and $Operation -ne 'Start') { throw 'CAPTURE_BASELINE_REQUIRES_START: capture before editing; Resume cannot redefine the original inputs' }
 if ($RecheckHistory -and $Operation -ne 'Status') { throw 'HISTORY_RECHECK_REQUIRES_STATUS: use Status with a TaskId or IncludeHistory to select historical tasks' }
@@ -168,7 +169,7 @@ if ($Operation -eq 'Resume' -and -not $TaskId -and $owner -and $owner.status -eq
         $Tier = $legacyTier
     }
     if (-not $PSBoundParameters.ContainsKey('Tier') -and -not (Test-Path -LiteralPath $legacyState)) { throw 'LEGACY_TIER_REQUIRED: inspect original scope and explicitly select its tier before adoption.' }
-    if (-not (Test-AiSopIsValidTaskTier $Tier)) { throw 'LEGACY_TIER_REQUIRED: original tier is not T1/T2/T3/T4; select the intended tier explicitly for adoption' }
+    if (-not (Test-AiSopIsValidTaskTier $Tier -CaseSensitive)) { throw 'LEGACY_TIER_REQUIRED: original tier is not T1/T2/T3/T4; select the intended tier explicitly for adoption' }
     if (-not $Objective) { $Objective = "Continue existing feature $Feature" }
     & $ownerScript -Operation Transfer @ownerArgs -OwnerId $owner.ownerId -TaskId $TaskId -Tier $Tier -Objective $Objective -ConfirmTakeover:$ConfirmTakeover | Where-Object { $_ -cne $ownerPath -and $_ -cne 'VALID' }
     if ($LASTEXITCODE -ne 0) { throw 'TASK_ADOPTION_FAILED' }

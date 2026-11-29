@@ -246,7 +246,7 @@ function Get-AiSopHandoffPreflight {
                         if ($targetAlgorithm -and ($baseline.algorithm -cne $targetAlgorithm -or [string]$baseline.policyDigest -cne [string]$policy.digest)) { $item.diagnostics+=@('TARGET_BASELINE_INCOMPATIBLE: finish with the original engine/input policy before upgrading; do not replace the baseline') }
                     } catch { $item.diagnostics+=@($_.Exception.Message) }
                 }
-                foreach ($record in @($task.verifications | Group-Object kind,batch | ForEach-Object { @($_.Group)[-1] })) {
+                foreach ($record in @($task.verifications | Group-Object -CaseSensitive kind,batch | ForEach-Object { @($_.Group)[-1] })) {
                     $item.diagnostics+=@(Get-AiSopRunDefinitionProblems $record $WorkspacePath $context)
                     if ($capabilities -and $record.context.profileDigestAlgorithm -and $record.context.profileDigestAlgorithm -cnotin $capabilities.verificationDefinitionBindings) { $item.diagnostics+=@('TARGET_DEFINITION_BINDING_UNSUPPORTED: selected Profile semantics are not supported by the target engine') }
                     if ($record.context.profile) {

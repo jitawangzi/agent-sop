@@ -53,7 +53,7 @@ T3/T4 完整开发任务从 Superpowers `brainstorming` 开始，按 `.ai-sop/wo
 
 以下影响、覆盖与独立审查要求仅在 **T3/T4** 下执行；T1/T2 可引用分析建议，但不因此新增完整流程门禁。
 
-  **04 强制范围**：`04_change_impact.json` 不是所有 T3 的必交件。仅当 `AssessRisk` 命中 `TYPE_EXTENSION` 或 `PUBLIC_ROUTING`（旧系统扩展），或风险无法评估（`WORKSPACE_UNRESOLVED` / `VCS_ERROR` / `VCS_UNAVAILABLE` / overlay git+SVN 但生产 SVN 扫不到 / 规格无法定位生产文件）时，`VerifyCompletion` 才强制 04。绿场 T3 有 01/06 + 覆盖矩阵即可 Complete；缺 04 不失败。若 04 已存在，仍会校验有效且未过期。混合仓里过期的 overlay git SHA（或功能目录缺 baseline）在 SVN 工作副本可用时按 SVN 评估，不因 `INVALID_BASELINE` 中断。`AssessRisk` 只扫本功能规格能定位到的生产文件，不把整棵脏工作副本算进本功能。
+  **04 强制范围**：`04_change_impact.json` 不是所有 T3/T4 的必交件。仅当 `AssessRisk` 命中 `TYPE_EXTENSION` 或 `PUBLIC_ROUTING`（旧系统扩展），或风险无法评估（`WORKSPACE_UNRESOLVED` / `VCS_ERROR` / `VCS_UNAVAILABLE` / overlay git+SVN 但生产 SVN 扫不到 / 规格无法定位生产文件）时，`VerifyCompletion` 才强制 04。绿场 T3/T4 有 01/06 + 覆盖矩阵即可 Complete；缺 04 不失败。若 04 已存在，仍会校验有效且未过期。混合仓里过期的 overlay git SHA（或功能目录缺 baseline）在 SVN 工作副本可用时按 SVN 评估，不因 `INVALID_BASELINE` 中断。`AssessRisk` 只扫本功能规格能定位到的生产文件，不把整棵脏工作副本算进本功能。
 
   **类型/策略扩展完成度（机器硬门禁，不只靠审查清单）**：命中触发器 1 或 2 时，`04_change_impact.json` 存在仍不够。`ValidateChangeImpact` / `VerifyCompletion` 会要求：
   - 非空 `behaviorVariants`（每个新旧类型/策略键标明 `IDENTICAL_TO_LEGACY` / `INTENTIONAL_DIFF` / `N_A`）
@@ -80,7 +80,7 @@ T3/T4 完整开发任务从 Superpowers `brainstorming` 开始，按 `.ai-sop/wo
 
 ## 两类工作：全新功能 vs 旧系统扩展（隐蔽缺陷投入点）
 
-有状态线上系统的 T3 不要平均加力。按工作种类把力气放在不同阶段：
+有状态线上系统的 T3/T4 不要平均加力。按工作种类把力气放在不同阶段：
 
 | 工作种类 | 典型 | AI 目前稳定性 | 隐蔽 bug 主要从哪漏 | **加力点（顺序）** |
 |---|---|---|---|---|
@@ -111,12 +111,12 @@ GREENFIELD 仍保持：设计确认后测试计划不构成第三门禁，具体
 
 需求与设计是人工把关阶段，而非单条消息的批准。需求可多轮问题/备选/分段 review，产出 `01_server_rules.md`，等明确批准；设计可多轮架构/兼容/协议/持久化/可测性 review，产出 `06_design_contract.md`，等明确批准。批准后自动连续完成计划/实现/review/测试/修复/回归。除非需求/设计变模糊或环境阻塞，否则**不要增设实现计划、代码 review 或测试结果的批准检查点**。
 
-**T3 小改动合并呈递豁免（一口令两道 SHA）**：当同时满足以下条件时：
+**T3/T4 小改动合并呈递豁免（一口令两道 SHA）**：当同时满足以下条件时：
 ① 用户显式要求“合并确认/一次确认”；
 ② 变更范围小（新增/调整设计契约 ≤ 3 条 DC 且无存储迁移）；
 AI 可在一次响应内同时呈递 `01_server_rules.md` 与 `06_design_contract.md`。用户回复单次“确认”后，AI **分别调用两次 Approve**（写入 requirement 与 design 的独立 SHA 门禁记录）。保持“两道门禁状态不漏”，消除“两次等待交互”。
 
-**技术契约调整单门禁模式（`gateMode: "DESIGN_ONLY"`）**：人工选择 T3、需求方向已定且仅调整协议/存储/技术契约时（如 `SUPERPOWERS_MANUAL.md` 模板 5 显式选择 T3），可在 `00_workflow_state.json` 中声明 `gateMode: "DESIGN_ONLY"`（或调 `InitApproval -GateMode DESIGN_ONLY`）。该模式下仅需通过 06 设计门禁（`Approve -Gate design`），01 需求门禁自动豁免放行；模板 5 默认 T2 时不适用本模式，不因技术契约调整自动升级。
+**技术契约调整单门禁模式（`gateMode: "DESIGN_ONLY"`）**：人工选择 T3/T4、需求方向已定且仅调整协议/存储/技术契约时（如 `SUPERPOWERS_MANUAL.md` 模板 5 显式选择 T3/T4），可在 `00_workflow_state.json` 中声明 `gateMode: "DESIGN_ONLY"`（或调 `InitApproval -GateMode DESIGN_ONLY`）。该模式下仅需通过 06 设计门禁（`Approve -Gate design`），01 需求门禁自动豁免放行；模板 5 默认 T2 时不适用本模式，不因技术契约调整自动升级。
 
 **人机交互提问节奏（统一口径）**：brainstorming/澄清阶段，AI **每轮最多问 3 个聚焦问题**，每个问题聚焦单一决策点，允许用户一句话给齐；对有意义的备选给出 2-4 选项并推荐其一（做选择题而非填空题）。本口径为本文件定义，adapter/VERIFICATION 等文档统一引用。
 
@@ -138,7 +138,7 @@ AI 可在一次响应内同时呈递 `01_server_rules.md` 与 `06_design_contrac
 
 ## 规范功能产物
 
-使用 `.ai-workspace/specs/features/<FeatureName>/`：`01_server_rules.md`（需求，含 BR/EX/AC）、`04_change_impact.json`（行为影响；类型/策略扩展时含 8 切面完成度）、`05_test_plan.md`（测试用例，含 TC）、`05_test_coverage.json`（机器可读追溯）、`06_design_contract.md`（设计，含 DC/DR/TW）、`07_design_review.md`（design-reviewer 结论，T3 Complete 必读，须含与当前 06 一致的 `审查对象 sha256`）、任务验证记录（由 Task Run 自动生成；功能级 compile-evidence.json/test-evidence.json 仅用于旧流程兼容）。遵循 `.ai-sop/workflows/shared-artifacts.md`。Superpowers 常规 plan/ledger 文件是执行产物，不得替代规范功能契约。
+使用 `.ai-workspace/specs/features/<FeatureName>/`：`01_server_rules.md`（需求，含 BR/EX/AC）、`04_change_impact.json`（行为影响；类型/策略扩展时含 8 切面完成度）、`05_test_plan.md`（测试用例，含 TC）、`05_test_coverage.json`（机器可读追溯）、`06_design_contract.md`（设计，含 DC/DR/TW）、`07_design_review.md`（design-reviewer 结论，T3/T4 Complete 必读，须含与当前 06 一致的 `审查对象 sha256`）、任务验证记录（由 Task Run 自动生成；功能级 compile-evidence.json/test-evidence.json 仅用于旧流程兼容）。遵循 `.ai-sop/workflows/shared-artifacts.md`。Superpowers 常规 plan/ledger 文件是执行产物，不得替代规范功能契约。
 
 **05_test_coverage.json 自动生成（SyncCoverage）**：`05_test_plan.md` 的 TC 块用 HTML 注释元数据标记：`<!-- meta: { "id": "TC-XX", "title": "...", "covers": ["BR-XX", "DC-XX"], "priority": "P1", "carrier": "test/Foo.java#testBar" } -->`。也可在 meta 后写 Given/When/Then（或前置/触发/断言）列表与 `载体:` 行，`SyncCoverage` 会填进 setup/trigger/assertions/automationCarrier。运行 `workflow-state.ps1 -Operation SyncCoverage -Path .../05_test_coverage.json` 后看 `INFERRED:` / `MISSING:` 清单；禁止把 `__TODO__` 骨架留到 VERIFY。**禁止手写 coverage JSON**——用 SyncCoverage 生成后再细化。
 

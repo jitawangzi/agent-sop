@@ -255,19 +255,23 @@ if ($contextExists) {
 
 # Deployment drift is advisory, including the unified entry point and engine lock.
 . (Join-Path $PSScriptRoot 'task-context.ps1')
-$t4Cfg = Get-AiSopVerificationCommandsConfig $WorkspaceRoot
-if ($t4Cfg.status -eq 'OK' -and $t4Cfg.requiredBatches.Count -gt 0) {
-    $batchesCsv = $t4Cfg.requiredBatches -join ','
-    $unmappedBatches = @(Get-AiSopUnmappedT4RequiredBatches $t4Cfg)
-    if ($unmappedBatches.Count -gt 0) {
-        Add-Check "T4 Host Gates" $true ("WARN: Configured requiredBatches=$batchesCsv; unmapped requiredBatches=" + ($unmappedBatches -join ',') + " (ignore if invoked via ad-hoc Task Run -Batch; avoid confusing profile key names with batch names)")
+try {
+    $t4Cfg = Get-AiSopVerificationCommandsConfig $WorkspaceRoot
+    if ($t4Cfg.status -eq 'OK' -and $t4Cfg.requiredBatches.Count -gt 0) {
+        $batchesCsv = $t4Cfg.requiredBatches -join ','
+        $unmappedBatches = @(Get-AiSopUnmappedT4RequiredBatches $t4Cfg)
+        if ($unmappedBatches.Count -gt 0) {
+            Add-Check "T4 Host Gates" $true ("WARN: Configured requiredBatches=$batchesCsv; unmapped requiredBatches=" + ($unmappedBatches -join ',') + " (ignore if invoked via ad-hoc Task Run -Batch; avoid confusing profile key names with batch names)")
+        } else {
+            Add-Check "T4 Host Gates" $true ("Configured requiredBatches=" + $batchesCsv)
+        }
+    } elseif ($t4Cfg.status -eq 'INVALID' -or $t4Cfg.status -eq 'PATH_ESCAPE') {
+        Add-Check "T4 Host Gates" $true ("WARN: verification-commands.json invalid ($($t4Cfg.detail)) — T4 Complete will fail closed")
     } else {
-        Add-Check "T4 Host Gates" $true ("Configured requiredBatches=" + $batchesCsv)
+        Add-Check "T4 Host Gates" $true "Not configured (T1/T2/T3 unaffected; T4 requires tierGates.T4.requiredBatches)"
     }
-} elseif ($t4Cfg.status -eq 'INVALID' -or $t4Cfg.status -eq 'PATH_ESCAPE') {
-    Add-Check "T4 Host Gates" $true ("WARN: verification-commands.json invalid ($($t4Cfg.detail)) — T4 Complete will fail closed")
-} else {
-    Add-Check "T4 Host Gates" $true "Not configured (T1/T2/T3 unaffected; T4 requires tierGates.T4.requiredBatches)"
+} catch {
+    Add-Check "T4 Host Gates" $true ("WARN: unable to inspect verification-commands.json ($($_.Exception.Message))")
 }
 $deploymentWarnings = @(Get-AiSopDeploymentWarnings $WorkspaceRoot)
 if ($deploymentWarnings.Count) {

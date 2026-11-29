@@ -176,19 +176,19 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 **问题**：曾声称专家 Skill「运行时继承」Superpowers 原生模板，或要求模型去读 `task-reviewer-prompt.md` / `implementer-prompt.md` / `code-reviewer.md`。那些文件是 **controller 派发模板**（只看 diff、别爬仓库、再派 general-purpose subagent），与本项目专家 overlay（按协议走查、编译证据、领域 checklist）冲突。模型也不会稳定去读；文档若写成「会先读上游」是假保证。
 
 **为什么这么设计**：
-- T3 **控制器**用 Skill 工具显式调用 Superpowers **流程** skill（`brainstorming`、`writing-plans`、`subagent-driven-development`、`requesting-code-review`）。
+- T3/T4 **控制器**用 Skill 工具显式调用 Superpowers **流程** skill（`brainstorming`、`writing-plans`、`subagent-driven-development`、`requesting-code-review`）。
 - 专家执行单元（`implementation-engine` / `implementation-auditor` / `logic-auditor` / `design-reviewer`）**只读本仓库对应 SKILL.md**。需要的通用纪律已内联在 Skill 正文。
 - **禁止**专家 subagent 再去嗅探/阅读 Superpowers 插件目录。无 loader、无拼接脚本。插件升级不会自动进入专家审查。
 
-**价值**：一套人设，不打架；T3 编排仍用 Superpowers 流程节点。
+**价值**：一套人设，不打架；T3/T4 编排仍用 Superpowers 流程节点。
 
-### 决策11：04 只对旧系统扩展强制（绿场 T3 不造假材料）
+### 决策11：04 只对旧系统扩展强制（绿场 T3/T4 不造假材料）
 
 **问题**：`VerifyCompletion` 曾对所有 T3 强制 `04_change_impact.json`。绿场（新玩法/新协议/新存储）没有 8 切面可填，AI 只能写 `N_A` 套话；证据门禁再拒套话，结果是假绿或卡死。宿主已交付功能往往没有 04，一装新 SOP 就全过不了 Complete。
 
 **为什么这么设计**：
 - 命中 `TYPE_EXTENSION` / `PUBLIC_ROUTING` 才强制完整 04（兄弟键、8 切面、表征、冷重载）——这是旧分发加类型的真防线。
-- 绿场 T3 不交 04 也可 Complete（01/06 + 覆盖矩阵照旧）。
+- 绿场 T3/T4 不交 04 也可 Complete（01/06 + 覆盖矩阵照旧）。
 - 风险看不清则 fail-closed 仍要 04：`WORKSPACE_UNRESOLVED`、`VCS_ERROR`、`VCS_UNAVAILABLE`、以及 overlay git + `.svn` 但 SVN 工作副本不可用（`HYBRID_PRODUCTION_VCS_UNSCANNED`）。
 - 混合工作区（根上 overlay git 管 SOP、SVN 管 `src/`）：语义触发只扫 SVN，不用 overlay git 证明「没有类型扩展」。全数字 baseline 不当成 git SHA，避免 SVN 修订号被 git 吃掉。已有功能若只记下 overlay git SHA 且该 SHA 已不在 overlay 仓里、或根本没有 baseline，只要 SVN 工作副本可用，就按 SVN 工作副本评估风险，不因 `INVALID_BASELINE` / `BASELINE_MISSING` 中断。Git-only 或 SVN 不可用时仍 fail-closed。
 - AssessRisk 按功能收窄：只把规格里能定位到的 Class/源文件（01/06/05/04 的路径、`Class#method`、PascalCase 类型名、带扩展名的源文件）与工作区 diff 求交。小写噪声词（`false`/`stock`）和 camelCase 方法名不进定位表。脏工作副本里别人的 enum 不记到本功能头上。规格没有任何定位且工作区有生产源码 diff 时 fail-closed（`FEATURE_SCOPE_UNRESOLVED`），仍要 04。
@@ -207,8 +207,8 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 **为什么这么设计**：
 - `LintSpecs`（`doctor.ps1 -Feature` 也会调）只扫当前功能目录：缺 00、未覆盖条款、PLAN 占位/MISSING 载体，实现中途就能修。
-- T3 Complete 必须有 `07_design_review.md`，状态 `PASS` 或 `PASS_WITH_WARNINGS`，且 `审查对象 sha256` 等于当前 `06_design_contract.md`；`NEEDS_FIX`、无文件或 SHA 漂移失败。
-- T3 编译看 `compile-evidence.json`（command + exitCode=0 + executedAt + workingTreeDigest 匹配当前工作区），不把构建目录存在当证据。
+- T3/T4 Complete 必须有 `07_design_review.md`，状态 `PASS` 或 `PASS_WITH_WARNINGS`，且 `审查对象 sha256` 等于当前 `06_design_contract.md`；`NEEDS_FIX`、无文件或 SHA 漂移失败。
+- 旧无 `taskId` 的 T3 编译看 `compile-evidence.json`（command + exitCode=0 + executedAt + workingTreeDigest 匹配当前工作区），不把构建目录存在当证据。
 - T2 `test-evidence.json` 可选；一旦提交就必须 exitCode=0。
 - `SyncCoverage` 从测试计划 Given/When/Then 与 `载体:` 推断字段，并打印 `MISSING:`，少留 `__TODO__` 假矩阵。
 

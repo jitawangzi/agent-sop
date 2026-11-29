@@ -3,7 +3,7 @@
 
 function Assert-AiSopInitialTaskTier {
     param([string]$Tier, [string]$UserRequest)
-    if (-not (Test-AiSopIsValidTaskTier $Tier)) { throw 'TASK_TIER_INVALID' }
+    if (-not (Test-AiSopIsValidTaskTier $Tier -CaseSensitive)) { throw 'TASK_TIER_INVALID' }
     if ($Tier -ne 'T2' -and [string]::IsNullOrWhiteSpace($UserRequest)) {
         throw 'TASK_TIER_USER_REQUEST_REQUIRED: new T1/T3/T4 tasks require -UserRequest with the human tier selection; omit Tier to use default T2'
     }
@@ -48,7 +48,7 @@ function Update-AiSopTaskPolicy {
             Set-AiSopTaskStartBaseline $Task $WorkspacePath $Update.inputsRef $Update.reason
         }
         'ChangeTier'  {
-            if (-not (Test-AiSopIsValidTaskTier $Update.tier)) { throw 'TASK_TIER_INVALID' }
+            if (-not (Test-AiSopIsValidTaskTier $Update.tier -CaseSensitive)) { throw 'TASK_TIER_INVALID' }
             Require-Text $Update.reason 'reason'
             Require-Text $Update.userRequest 'userRequest'
             if ($Task.tier -ceq $Update.tier) { return }
@@ -77,7 +77,7 @@ function Update-AiSopTaskPolicy {
             Require-Text $Update.reason 'reason'
             if ($Update.status -eq 'NOT_APPLICABLE') {
                 if (Test-AiSopIsFullTier $Task.tier) { throw 'T3_VERIFICATION_REQUIRED' }
-                $latest = @($Task.verifications | Where-Object { $_.kind -eq $Update.kind } | Group-Object batch | ForEach-Object { @($_.Group)[-1] })
+                $latest = @($Task.verifications | Where-Object { $_.kind -eq $Update.kind } | Group-Object -CaseSensitive batch | ForEach-Object { @($_.Group)[-1] })
                 if (@($latest | Where-Object { $_.exitCode -ne 0 -or -not $_.inputsStable }).Count) { throw 'FAILED_VERIFICATION_NOT_INAPPLICABLE' }
                 $snapshot=Assert-AiSopApplicabilityScope $Task $WorkspacePath
             } else {

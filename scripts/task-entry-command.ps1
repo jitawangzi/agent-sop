@@ -154,7 +154,7 @@ function Get-AiSopTaskEntryCommand {
     if ($parameters.ContainsKey('Agent') -and $parameters.Agent -cne $Agent) { return $null }
     if ($parameters.ContainsKey('NativeSessionId') -and (-not $NativeSessionId -or $parameters.NativeSessionId -cne $NativeSessionId)) { return $null }
     if ($operation -in $writeOperations -and -not $parameters.ContainsKey('Agent')) { return $null }
-    if ($parameters.ContainsKey('Tier') -and -not (Test-AiSopIsValidTaskTier $parameters.Tier)) { return $null }
+    if ($parameters.ContainsKey('Tier') -and -not (Test-AiSopIsValidTaskTier $parameters.Tier -CaseSensitive)) { return $null }
     if ($parameters.ContainsKey('WorkspacePath')) {
         if ($scriptPath.Equals($rootEntry,$comparison)) { return $null }
         $candidate=if ([IO.Path]::IsPathRooted($parameters.WorkspacePath)) { $parameters.WorkspacePath } else { Join-Path $workspace $parameters.WorkspacePath }

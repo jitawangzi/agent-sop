@@ -92,6 +92,7 @@ $ClaudeRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "workflow-session.ps1")
 . (Join-Path $PSScriptRoot "workflow-command-grant.ps1")
 . (Join-Path $PSScriptRoot "task-context.ps1")
+if ($PSBoundParameters.ContainsKey('Tier') -and $Tier -cnotin @('T1', 'T2', 'T3', 'T4', 'FAST_TRACK')) { throw 'WORKFLOW_TIER_INVALID' }
 $SchemaPath = Join-Path $ClaudeRoot "schemas\workflow-owner.schema.json"
 
 function Assert-OwnerSchema {

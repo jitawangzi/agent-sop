@@ -2,9 +2,9 @@
 
 ## 任务模式：按本次修改验证
 
-输入范围可由项目的 `.ai-workspace/context/verification-inputs.json` 配置：默认保守扫描不变，include 补入真实输入，exclude 用明确路径和理由排除输出。更具体路径优先，父目录 include 不解除子目录输出/日志排除；显式 include 可覆盖同路径默认排除，同路径 include/exclude 冲突则拒绝配置。配置摘要参与 inputs-v4，旧 v3 清单可读取但证据过期；无配置保持 inputs-v2，Git/SVN ignore 不是输入真源。活动 T3 的基线口径不可变，应在原引擎完成后升级输入规则，不能用升级理由重写起点。配置的语义正确性仍依赖项目维护者，不允许通过随意排除源码消除失败。新 Run 的完整输入清单按哈希保存于 `.ai-workspace/specs/.artifacts/inputs/`，task.json 引用 inputsRef；验证检查清单存在、内容哈希和输入摘要，缺失/损坏必须补同步或重跑。旧内嵌清单兼容，历史 DONE 不迁移。本地日志不参与完成判定。
+输入范围可由项目的 `.ai-workspace/context/verification-inputs.json` 配置：默认保守扫描不变，include 补入真实输入，exclude 用明确路径和理由排除输出。更具体路径优先，父目录 include 不解除子目录输出/日志排除；显式 include 可覆盖同路径默认排除，同路径 include/exclude 冲突则拒绝配置。配置摘要参与 inputs-v4，旧 v3 清单可读取但证据过期；无配置保持 inputs-v2，Git/SVN ignore 不是输入真源。活动 T3/T4 的基线口径不可变，应在原引擎完成后升级输入规则，不能用升级理由重写起点。配置的语义正确性仍依赖项目维护者，不允许通过随意排除源码消除失败。新 Run 的完整输入清单按哈希保存于 `.ai-workspace/specs/.artifacts/inputs/`，task.json 引用 inputsRef；验证检查清单存在、内容哈希和输入摘要，缺失/损坏必须补同步或重跑。旧内嵌清单兼容，历史 DONE 不迁移。本地日志不参与完成判定。
 
-一次 Status/Verify 使用同一调用内的内容快照；后续调用及 Run 的前后快照重新读取。Status 是诊断视图，`-Json` 提供固定结构；部署投影漂移只提醒，损坏规格 JSON 则在实际依赖它的 T3 校验中明确失败。Start 不得复用旧 TaskId 恢复暂停任务，Resume 不得静默丢弃新传入的不同目标。
+一次 Status/Verify 使用同一调用内的内容快照；后续调用及 Run 的前后快照重新读取。Status 是诊断视图，`-Json` 提供固定结构；部署投影漂移只提醒，损坏规格 JSON 则在实际依赖它的 T3/T4 校验中明确失败。Start 不得复用旧 TaskId 恢复暂停任务，Resume 不得静默丢弃新传入的不同目标。
 
 Status 默认仅对未完成任务检查当前输入；DONE/CANCELLED 即使有待同步项也保留历史状态，标为 HISTORICAL_NOT_RECHECKED。显式 RecheckHistory 才复核所选历史证据，不改变任务终态或创建补跑义务。Start 反馈已登记的起点状态、不可用原因与能力边界，不重新扫描或增加门禁。
 
@@ -32,21 +32,21 @@ Start/Resume/ChangeTier 从登记结果回显档位、来源和义务，Agent �
 
 正常收尾直接 Task Complete，在提交 DONE/释放归属前执行 `VerifyCompletion -TaskId`；不需要先单独 Task Verify。移除重复调用不缓存或跳过最终校验，证据缺失/失败/过期仍拒绝完成。Verify 保留为可选的提前诊断，Discover 用于不扫描全部输入的进度查询。
 
-`VerifyCompletion -TaskId` 一次输出缺失命令记录、失败批次、输入变更文件和 T3 规格问题；`CheckCompletion -TaskId` 使用同一检查但仅作诊断。原有 `testCount >= cases.Count` 数量代理已经移除，旧记录仍必须真实成功且数量自洽。
+`VerifyCompletion -TaskId` 一次输出缺失命令记录、失败批次、输入变更文件、T3/T4 规格问题与 T4 宿主必过批次状态；`CheckCompletion -TaskId` 使用同一检查但仅作诊断。原有 `testCount >= cases.Count` 数量代理已经移除，旧记录仍必须真实成功且数量自洽。
 
 验证输入使用内容指纹 `inputs-v2`，覆盖工作区中的保守输入集合（包括公共源码、测试、构建及依赖声明），不受暂存或提交状态影响。常规 build/target/bin/obj/out/classes 仅在工作区根或可识别的 Maven/Gradle 模块根排除，不按任意层级的源码包名过滤；有 web.xml 的 WEB-INF/classes 为标准 Java Web 编译输出，排除 classes 而保留 web.xml。另排除治理目录、worktree 的 .git 文件、根 .ai-sop-staging、依赖缓存、滚动日志与临时文件。依赖锁文件仍属于输入。算法版本参与摘要，旧 v1 证据需重新运行验证，历史 DONE 不迁移。未排除的符号链接会明确失败，不静默漏掉链接输入。该快照不等于密封构建：外部服务、未声明环境和工具链变化仍需控制器判断并重跑；不同工作区及合并后的代码不能仅凭各自历史 PASS 宣称集成通过。
 
 `Run` 在执行前后采集输入，输入变化则保留失败诊断、禁止完成。不能给旧成功结果换一个新哈希。不同测试批次可在相同输入下累计；失败批次必须以同批次的真实成功复跑解决。新记录不因单纯经过 7/30 天而失败，旧格式保留原校验以免静默改变证据含义。
 
-T3 Start 固定任务的修改前内容清单，长期功能批准基线独立保留。所有新任务的 startInputs 与任务创建事务绑定，T1/T2 默认尝试 500ms/8MiB 预算采集，超限或失败记 UNAVAILABLE，部分清单不保存；Start -CaptureBaseline 可显式完整采集而不改变档位。预算不保证底层 IO 或整个 Start 的硬耗时。普通 T1/T2 编译/相关测试不要求起点可用。`Changes` 返回相对任务基线的内容差异；`ReviewImpact` 将 04 的 taskId、baseline、baselineInputDigest、changedFiles、changeSetDigest 与实际差异核对，并保存可交接的 `.ai-workspace/specs/.artifacts/changes/` 清单。Verify 同时检查 04、完整输入和差异清单，不能仅通过重填 inputDigest 复用旧分析。这是显式确认分析的动作，不是自动修复分析。更改已批准需求设计语义应 ResetApproval，T3 重新批准；T2 记录变更依据并同步，不要求当次补完整批准。
+T3/T4 Start 固定任务的修改前内容清单，长期功能批准基线独立保留。所有新任务的 startInputs 与任务创建事务绑定，T1/T2 默认尝试 500ms/8MiB 预算采集，超限或失败记 UNAVAILABLE，部分清单不保存；Start -CaptureBaseline 可显式完整采集而不改变档位。预算不保证底层 IO 或整个 Start 的硬耗时。普通 T1/T2 编译/相关测试不要求起点可用。`Changes` 返回相对任务基线的内容差异；`ReviewImpact` 将 04 的 taskId、baseline、baselineInputDigest、changedFiles、changeSetDigest 与实际差异核对，并保存可交接的 `.ai-workspace/specs/.artifacts/changes/` 清单。Verify 同时检查 04、完整输入和差异清单，不能仅通过重填 inputDigest 复用旧分析。这是显式确认分析的动作，不是自动修复分析。更改已批准需求设计语义应 ResetApproval，T3/T4 重新批准；T2 记录变更依据并同步，不要求当次补完整批准。
 
-新任务在创建事务中另存 startImpact，用于区分未修改的历史 04 与本任务修改的 04；它独立于源码采集预算，不改变 T1/T2 的完成要求。T3 不允许本任务新增/修改的 04 因缺少或保留旧 taskId 被跳过，已有审核绑定也不能靠删除文件或改归属消除。旧任务缺字段时明确报告来源未知，保持历史兼容，不在接管时补造起点。
+新任务在创建事务中另存 startImpact，用于区分未修改的历史 04 与本任务修改的 04；它独立于源码采集预算，不改变 T1/T2 的完成要求。T3/T4 不允许本任务新增/修改的 04 因缺少或保留旧 taskId 被跳过，已有审核绑定也不能靠删除文件或改归属消除。旧任务缺字段时明确报告来源未知，保持历史兼容，不在接管时补造起点。
 
-T3 用 `SetCaseScope` 显式登记本任务 requiredCaseIds 和理由，包含影响分析声明的回归用例；规格变更后重新核对。必测用例的载体、断言和本任务执行证据必须有效，不强制执行整个功能的其他用例；整体规格批准及覆盖定义仍检查。覆盖辅助函数显式接收 TaskId，输出实际检查范围；T1/T2 空范围不能声称用例已检查，T3 空范围继续报 TASK_CASE_SCOPE_REQUIRED。独立新任务另取基线与范围；ChangeTier/SetBaseline 只复用当前任务 Start 已登记的引用，Run 清单或口述理由不能证明修改前来源。缺起点时拒绝升级并保留原档位。旧 T3 source=START 保持兼容，旧 ADOPTED 无来源证明则明确诊断，不能判为无差异；历史 DONE 不迁移。任务必须先 Start 再改动；该机制不防御同权限主体直接篡改引擎或任务记录。
+T3/T4 用 `SetCaseScope` 显式登记本任务 requiredCaseIds 和理由，包含影响分析声明的回归用例；规格变更后重新核对。必测用例的载体、断言和本任务执行证据必须有效，不强制执行整个功能的其他用例；整体规格批准及覆盖定义仍检查。覆盖辅助函数显式接收 TaskId，输出实际检查范围；T1/T2 空范围不能声称用例已检查，T3/T4 空范围继续报 TASK_CASE_SCOPE_REQUIRED。独立新任务另取基线与范围；ChangeTier/SetBaseline 只复用当前任务 Start 已登记的引用，Run 清单或口述理由不能证明修改前来源。缺起点时拒绝升级并保留原档位。旧 T3 source=START 保持兼容，旧 ADOPTED 无来源证明则明确诊断，不能判为无差异；历史 DONE 不迁移。任务必须先 Start 再改动；该机制不防御同权限主体直接篡改引擎或任务记录。
 
 可选 JUnit XML 映射核对本次报告的 classname/name、成功状态及文件更新，CaseIds 从报告派生；缺失、陈旧、跳过或失败的映射不能通过。提供的 tests/failures/errors/skipped 汇总须为非负整数，成功证据的汇总须与 testcase 明细一致；嵌套 suite 按后代明细核对，报告计数不重复累加父子汇总。映射外的跳过用例不阻止已映射用例通过。它不替代测试语义审查，也不对同权限恶意进程提供防伪保证。T1/T2 不新增此项必做流程。
 
-T1/T2 的执行入口不计算规格摘要，轻量 Verify 的风险扫描失败仅提示，不让历史规格损坏间接升级成完成门禁。T3 测试仍读取并绑定需求、设计和测试定义。
+T1/T2 的执行入口不计算规格摘要，轻量 Verify 的风险扫描失败仅提示，不让历史规格损坏间接升级成完成门禁。T3/T4 测试仍读取并绑定需求、设计和测试定义。
 
 可选验证定义使用独立绑定：新 Profile 摘要 `profile-command-v2` 只覆盖所选命令的规范化字段，并对 `caseMap`、`junitReports` 做工作区物理路径规范化（Windows 不区分大小写）；JUnit 配置 `junit-map-v1` 记录规范化映射与来源路径。运行结束及当前任务验收均重新读取定义，不因 context 目录未进入业务输入指纹而漏掉变更。对象键序、排版与映射项排列不改变新摘要，命令参数顺序、参数中的换行及 executable 原文仍有意义；其他 Profile 的有效改动不影响本批次。已有 `profile-command-v1` 仍核对原命令字段摘要，无版本 Profile 仍核对原整文件摘要，不重解释旧证据。旧映射无来源路径则诊断未绑定、要求相关批次重跑；历史终态默认不重验、不迁移。缺失或非法配置报告具体 kind/batch。定义与命令改变仍通过 Reason 留痕，不能刷新旧 PASS 的绑定。这只检查定义完整性，不证明命令和测试本身足够有效。
 
@@ -91,7 +91,7 @@ Cancel 提交成功后，非阻塞提示该任务已关闭的 FollowUp；取消�
 T1/T2 的 NOT_APPLICABLE 必须提供具体理由，同时绑定 startInputsRef 和当前输入。声明及 Verify 都检查起点到当前的全部输入增删改仅落在项目预先配置的 nonExecutable 字面路径中，并检查输入策略未变；未配置路径按可能执行输入处理。这些文件仍被哈希，不能用事后改配置或重声明消除源码变化。起点未知、旧豁免无起点绑定时改回 REQUIRED 并正常验证，不自动升级档位。不能豁免尚未解决的失败或环境故障；T3/T4 不接受此轻量豁免（均按 `T3_VERIFICATION_REQUIRED` 拦截，保持向后兼容）。nonExecutable 的语义正确性仍由项目维护者/Agent 负责，不以扩展名猜测语义。旧任务仍能读取，正常 T1/T2 验证不要求补起点，不强制迁移历史 DONE。
 
 > 面向：维护 SOP 的人，以及需要分清「机器查什么 / AI 自报什么」的人。  
-> 各档完成条件见宿主投影 `AGENTS.md`「执行强度：默认 T2，人工显式选择优先」与「开始、执行、完成」（[源模板](../distribution/templates/root/AGENTS.md)）；T3 详细清单见 [T3 执行参考「完成验收」](../workflows/agent-t3.md#完成验收)。
+> 各档完成条件见宿主投影 `AGENTS.md`「执行强度：默认 T2，人工显式选择优先」与「开始、执行、完成」（[源模板](../distribution/templates/root/AGENTS.md)）；T3/T4 详细清单见 [T3/T4 执行参考「完成验收」](../workflows/agent-t3.md#完成验收)。
 > 本文件回答：**为什么这样分层、假绿收到哪一层、机器上限在哪、下一步不加什么。**
 
 相关：`docs/ARCHITECTURE.md`（决策 11/12）、`workflows/shared-artifacts.md`（产物契约）、`SUPERPOWERS_MANUAL.md`（人工操作）、`skills/quality-assurance/SKILL.md`（测试方法论）。

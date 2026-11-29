@@ -97,7 +97,7 @@ function Get-AiSopTaskProblems {
                 Assert-AiSopApplicabilityScope $Task $WorkspacePath $ValidationContext | Out-Null
                 if ($applicability.startInputsRef -cne $Task.startInputs.inputsRef) { $problems.Add("APPLICABILITY_START_UNBOUND:${kind}:renew applicability against the original task Start record") }
             } catch { $problems.Add($_.Exception.Message) }
-            $latest = @($records | Group-Object batch | ForEach-Object { @($_.Group)[-1] })
+            $latest = @($records | Group-Object -CaseSensitive batch | ForEach-Object { @($_.Group)[-1] })
             foreach ($record in $latest) {
                 if ($record.exitCode -ne 0 -or -not $record.inputsStable) { $problems.Add("EXECUTION_FAILED:${kind}:$($record.batch):cannot hide failure with NOT_APPLICABLE") }
             }
@@ -106,7 +106,7 @@ function Get-AiSopTaskProblems {
         if (-not $records.Count) { $problems.Add("MISSING_EVIDENCE:$kind"); continue }
         # Each named test batch must have a successful latest execution. A later
         # green batch cannot hide an unresolved failure in another batch.
-        foreach ($group in @($records | Group-Object batch)) {
+        foreach ($group in @($records | Group-Object -CaseSensitive batch)) {
             $record = @($group.Group)[-1]
             foreach ($problem in @(Get-AiSopRunDefinitionProblems $record $WorkspacePath $ValidationContext)) { $problems.Add($problem) }
             try { Assert-AiSopJUnitResult $record } catch { $problems.Add($_.Exception.Message) }
@@ -126,7 +126,7 @@ function Get-AiSopTaskProblems {
         }
     }
     if ($isFullTier) {
-        $latestTests = @($Task.verifications | Where-Object { $_.kind -eq 'test' } | Group-Object batch | ForEach-Object { @($_.Group)[-1] })
+        $latestTests = @($Task.verifications | Where-Object { $_.kind -eq 'test' } | Group-Object -CaseSensitive batch | ForEach-Object { @($_.Group)[-1] })
         $covered = @($latestTests | Where-Object { $_.exitCode -eq 0 -and $_.inputDigest -ceq $snapshot.digest -and $_.inputsStable -and (-not $SpecDirectory -or $_.specDigest -ceq $specDigest) } | ForEach-Object { if ($_.context.junitConfiguration) { $_.reportEvidence.passedCaseIds } else { $_.caseIds } } | Sort-Object -Unique)
         $missing = @($Task.requiredCaseIds | Where-Object { $_ -notin $covered })
         if ($missing.Count) { $problems.Add("UNCOVERED_CASES:$($missing -join ',')") }
@@ -221,7 +221,7 @@ function Get-AiSopTaskSummary {
         syncReview=$Task.syncReview; applicability=$Task.applicability
         tierHistory=@($Task.tierHistory | Where-Object { $null -ne $_ })
         pendingFollowUps=@($Task.followUps | Where-Object { $_.status -eq 'PENDING' })
-        failedVerifications=@($Task.verifications | Group-Object kind,batch | ForEach-Object { @($_.Group)[-1] } | Where-Object { $_.exitCode -ne 0 -and $_.outcome -ne 'RUNNING' } | ForEach-Object { @{ kind=$_.kind; batch=$_.batch; exitCode=$_.exitCode; outcome=$_.outcome } })
+        failedVerifications=@($Task.verifications | Group-Object -CaseSensitive kind,batch | ForEach-Object { @($_.Group)[-1] } | Where-Object { $_.exitCode -ne 0 -and $_.outcome -ne 'RUNNING' } | ForEach-Object { @{ kind=$_.kind; batch=$_.batch; exitCode=$_.exitCode; outcome=$_.outcome } })
         diagnostics=$diagnostics; updatedAt=$Task.updatedAt
     }
 }

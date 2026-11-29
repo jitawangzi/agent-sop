@@ -49,7 +49,7 @@
         "hookConfig": ".github/hooks + .claude/hooks",
         "sessionMechanism": "sessionId",
         "subagentMechanism": "native",
-        "note": "pauseResume pending live confirmation (P3); subagent+evidence confirmed for T3 review"
+        "note": "pauseResume pending live confirmation (P3); subagent+evidence confirmed for T3/T4 review"
       },
       "probedAt": "2026-08-21T14:11:38.5198445+08:00"
     },
@@ -74,7 +74,7 @@
         "hookConfig": ".agents/hooks.json",
         "sessionMechanism": "native",
         "subagentMechanism": "invoke_subagent (native)",
-        "note": "pauseResume pending live confirmation (P3); subagent+evidence confirmed for T3 review"
+        "note": "pauseResume pending live confirmation (P3); subagent+evidence confirmed for T3/T4 review"
       },
       "probedAt": "2026-08-21T14:11:38.5204497+08:00"
     },
@@ -149,7 +149,7 @@
         "hookConfig": ".pi/extensions/ai-sop.js tool_call",
         "sessionMechanism": "session_start/session_before_switch",
         "subagentMechanism": "none (core)",
-        "note": "No native subagent: independent review (T3) not available; T2 only"
+        "note": "No native subagent: independent review (T3/T4) not available; T2 only"
       },
       "probedAt": "2026-08-21T14:11:38.5213552+08:00"
     }

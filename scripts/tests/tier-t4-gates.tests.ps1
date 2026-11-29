@@ -313,6 +313,7 @@ try {
     & $stateEntry -Operation SyncCoverage -Path (Join-Path $spec '05_test_coverage.json') | Out-Null
     $fsAfterSync = Get-Content -LiteralPath (Join-Path $spec 'feature-state.json') -Raw | ConvertFrom-Json
     Assert ($fsAfterSync.tier -eq 'T4') "SyncCoverage downgraded feature-state tier from T4 to $($fsAfterSync.tier)"
+    Write-Artifact '.ai-workspace/specs/features/Example/05_test_coverage.json' ($coverage | ConvertTo-Json -Depth 12)
 
     $sopInstallDir = Join-Path $workspace '.ai-sop'
     [IO.Directory]::CreateDirectory($sopInstallDir) | Out-Null
@@ -365,15 +366,6 @@ try {
     $docOkOut = (& $rootEntry Doctor *>&1) | Out-String
     Assert ($docOkOut -match 'T4 Host Gates.*Configured requiredBatches=gm-panel-check,live-acceptance' -and $docOkOut -notmatch 'WARN unmapped requiredBatches') "Doctor T4 clean check failed: $docOkOut"
 
-    # 15. Task entry command allowlist (-Tier T4) and feature-level T4_*_REQUIRED without -TaskId
-    . (Join-Path $scripts 'task-entry-command.ps1')
-    $entryAllowed = Get-AiSopTaskEntryCommand -CommandText "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier T4 -Objective 'Allow T4' -UserRequest '按 T4 执行' -Agent CODEX" -WorkspacePath $workspace -Cwd $workspace -Agent 'CODEX' -NativeSessionId 't4-main-session' -ToolArguments @{ CommandLine = "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier T4 -Objective 'Allow T4' -UserRequest '按 T4 执行' -Agent CODEX" }
-    Assert ($null -ne $entryAllowed -and $entryAllowed.reasonCode -eq 'TASK_BOOTSTRAP_COMMAND') 'task-entry-command.ps1 rejected -Tier T4'
-
-    $checkNoTaskOut = (& $stateEntry -Operation CheckCompletion -Path (Join-Path $spec '00_workflow_state.json') 2>&1) | Out-String
-    Assert ($checkNoTaskOut -match 'T4 档位需要通过 -TaskId 执行任务级完成校验') "CheckCompletion without -TaskId under T4 missing T4 guidance: $checkNoTaskOut"
-    Fails { & $stateEntry -Operation VerifyCompletion -Path (Join-Path $spec '00_workflow_state.json') } 'T4_TASK_ID_REQUIRED'
-
     # 14. Parallel exclusion: T4 + T3 across external workspaces is blocked
     $extWorkspace = Join-Path $root 'workspace-ext'
     $extSpec = Join-Path $extWorkspace '.ai-workspace/specs/features/Example'
@@ -389,7 +381,76 @@ try {
         [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY", (Join-Path $root $kind))
     }
     $env:CODEX_SESSION_ID = 't4-main-session'
-    Task Cancel 't4-upgrade' | Out-Null
+
+    # 15. Strict case-sensitive -Tier validation across entrypoints & Task entry allowlist
+    . (Join-Path $scripts 'task-entry-command.ps1')
+    $entryAllowed = Get-AiSopTaskEntryCommand -CommandText "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier T4 -Objective 'Allow T4' -UserRequest '按 T4 执行' -Agent CODEX" -WorkspacePath $workspace -Cwd $workspace -Agent 'CODEX' -NativeSessionId 't4-main-session' -ToolArguments @{ CommandLine = "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier T4 -Objective 'Allow T4' -UserRequest '按 T4 执行' -Agent CODEX" }
+    Assert ($null -ne $entryAllowed -and $entryAllowed.reasonCode -eq 'TASK_BOOTSTRAP_COMMAND') 'task-entry-command.ps1 rejected -Tier T4'
+    $entryLowerRejected = Get-AiSopTaskEntryCommand -CommandText "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier t4 -Objective 'Allow t4' -UserRequest '按 t4 执行' -Agent CODEX" -WorkspacePath $workspace -Cwd $workspace -Agent 'CODEX' -NativeSessionId 't4-main-session' -ToolArguments @{ CommandLine = "pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature Example -TaskId t4-entry -Tier t4 -Objective 'Allow t4' -UserRequest '按 t4 执行' -Agent CODEX" }
+    Assert ($null -eq $entryLowerRejected) 'task-entry-command.ps1 should reject lowercase -Tier t4'
+    Assert (-not (Test-AiSopIsValidTaskTier 't4' -CaseSensitive)) 'Test-AiSopIsValidTaskTier -CaseSensitive should reject lowercase t4'
+    Fails { & $taskEntry -Operation Start -WorkspacePath $workspace -Feature Example -TaskId 't4-lower-start' -Tier t4 -Objective 'Lowercase tier' -UserRequest '按 t4 执行' -Agent CODEX } 'TASK_TIER_INVALID'
+
+    # 16. Feature-level T4_*_REQUIRED without -TaskId
+    $checkNoTaskOut = (& $stateEntry -Operation CheckCompletion -Path (Join-Path $spec '00_workflow_state.json') 2>&1) | Out-String
+    Assert ($checkNoTaskOut -match 'T4 档位需要通过 -TaskId 执行任务级完成校验') "CheckCompletion without -TaskId under T4 missing T4 guidance: $checkNoTaskOut"
+    Fails { & $stateEntry -Operation VerifyCompletion -Path (Join-Path $spec '00_workflow_state.json') } 'T4_TASK_ID_REQUIRED'
+
+    # 17. Commands omitting `batch` default to profile key name + coldReloadPatterns reuse in verification-commands.json
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        coldReloadPatterns = @('reloadState')
+        tierGates = @{ T4 = @{ requiredBatches = @('live_profile_default') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            live_profile_default = @{ kind = 'test'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+        }
+    } | ConvertTo-Json -Depth 8)
+    $docDefaultBatchOut = (& $rootEntry Doctor *>&1) | Out-String
+    Assert ($docDefaultBatchOut -match '✅ T4 Host Gates\s+Configured requiredBatches=live_profile_default' -and $docDefaultBatchOut -notmatch 'unmapped requiredBatches') "Doctor should treat profile key as default batch: $docDefaultBatchOut"
+
+    # Downgrade T4 -> T2 succeeds without requiredBatches, while a fresh T4 task passes using profile-key default batch + coldReloadPatterns
+    Task Run 't4-upgrade' @{ Kind = 'compile'; Batch = 'main'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
+    Task Run 't4-upgrade' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task ChangeTier 't4-upgrade' @{ Tier = 'T2'; Reason = 'Downgrade back to T2'; UserRequest = '降级回 T2 完成' } | Out-Null
+    Task RecordSync 't4-upgrade' @{ Documentation = 'UNCHANGED'; Tests = 'UPDATED'; Summary = 'Unit verified under T2 after downgrade' } | Out-Null
+    $downgradedComplete = (Task Complete 't4-upgrade') | Out-String
+    Assert ($downgradedComplete -match 'TASK_COMPLETED:Example/t4-upgrade tier=T2 status=DONE') "Downgraded T4->T2 task failed to complete without requiredBatches: $downgradedComplete"
+
+    # Verify fresh T4 completes with profile-key default batch AND ValidateTestCoverage exercises Get-WorkspaceColdReloadPatterns
+    Write-Artifact 'src/App.java' 'public class App { public int value() { return 1; } public static void reloadState() {} }'
+    Task Start 't4-default-batch' @{ Tier = 'T4'; Objective = 'Verify profile-key batch & coldReloadPatterns'; UserRequest = '按 T4 执行默认 batch 测试' } | Out-Null
+    Task SetCaseScope 't4-default-batch' @{ CaseIds = @('TC-01'); Reason = 'Cover TC-01' } | Out-Null
+    Task Run 't4-default-batch' @{ Profile = 'build' } | Out-Null
+    Task Run 't4-default-batch' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task Run 't4-default-batch' @{ Profile = 'live_profile_default' } | Out-Null
+    $defaultBatchComplete = (Task Complete 't4-default-batch') | Out-String
+    Assert ($defaultBatchComplete -match 'TASK_COMPLETED:Example/t4-default-batch tier=T4 status=DONE') "T4 completion with default profile-key batch + coldReloadPatterns failed: $defaultBatchComplete"
+    & $stateEntry -Operation ValidateTestCoverage -Path (Join-Path $spec '05_test_coverage.json') -TaskId 't4-default-batch' | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'ValidateTestCoverage with coldReloadPatterns in verification-commands.json failed'
+
+    # 18. Legacy owner adoption via Resume inherits feature-state tier=T4 and emits T4_HOST_GATES
+    $legacySpec = Join-Path $workspace '.ai-workspace/specs/features/LegacyT4'
+    [IO.Directory]::CreateDirectory($legacySpec) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $spec '01_server_rules.md') -Destination $legacySpec
+    Copy-Item -LiteralPath (Join-Path $spec '06_design_contract.md') -Destination $legacySpec
+    $legacyReqPath = Join-Path $legacySpec '01_server_rules.md'
+    $legacyDesPath = Join-Path $legacySpec '06_design_contract.md'
+    $legacyApproval = @{
+        schemaVersion = '1.0'; feature = 'LegacyT4'; gateMode = 'DUAL'
+        requirement = @{ artifact = '01_server_rules.md'; status = 'APPROVED'; sha256 = (Get-NormalizedSha $legacyReqPath); approvedAt = '2026-11-29T00:00:00Z'; approvedBy = 'human' }
+        design = @{ artifact = '06_design_contract.md'; status = 'APPROVED'; sha256 = (Get-NormalizedSha $legacyDesPath); approvedAt = '2026-11-29T00:00:00Z'; approvedBy = 'human' }
+    }
+    Write-Artifact '.ai-workspace/specs/features/LegacyT4/00_workflow_state.json' ($legacyApproval | ConvertTo-Json -Depth 8)
+    Write-Artifact '.ai-workspace/specs/features/LegacyT4/feature-state.json' (@{
+        schemaVersion = '1.0'; feature = 'LegacyT4'; tier = 'T4'; phase = 'IMPLEMENTING'; updatedAt = '2026-11-29T00:00:00Z'
+    } | ConvertTo-Json -Depth 5)
+    & (Join-Path $scripts 'workflow-owner.ps1') -Operation Claim -SpecDirectory $legacySpec -Feature LegacyT4 -Workflow SUPERPOWERS -Agent CODEX -OwnerId 'legacy-t4-owner' -Tier T4 | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'Legacy T4 owner Claim failed'
+    $adoptOut = (& $taskEntry -Operation Resume -WorkspacePath $workspace -Feature LegacyT4 -Agent CODEX) | Out-String
+    Assert ($LASTEXITCODE -eq 0 -and $adoptOut -match 'tier=T4' -and $adoptOut -match 'T4_HOST_GATES: CONFIGURED requiredBatches=live_profile_default') "Legacy T4 adoption Resume failed: $adoptOut"
 
     Write-Output 'PASS: T4 host declarative gates, T3 inheritance, fail-closed checks, stale detection, and zero-regression verified.'
 } finally {

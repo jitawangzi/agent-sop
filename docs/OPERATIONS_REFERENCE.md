@@ -11,7 +11,7 @@
   ```powershell
   pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Start -Feature <Feature> -TaskId <TaskId> -Objective "本次目标" -CaptureBaseline -Agent <工具> -NativeSessionId <会话ID>
   ```
-  `Resume`/`Run` 不重拍起点，不能用修改后的快照补造原始基线。`TaskId` 表示一次独立修改，T3 计划中的 `Task`/`Step` 是内部执行单元。
+  `Resume`/`Run` 不重拍起点，不能用修改后的快照补造原始基线。`TaskId` 表示一次独立修改，T3/T4 计划中的 `Task`/`Step` 是内部执行单元。
 - **进度与历史核对**：日常进度用 `Task -Operation Discover`，可加 `-Feature` 与 `-LogTailLines 20`（不扫描全部验证输入）。仅需核对当前证据时用 `Status`。终态默认 `HISTORICAL_NOT_RECHECKED`，后续改动不要求旧任务重跑；显式 `-RecheckHistory` 只检查所选历史证据，不重开任务。
 
 ## 待办、改档与适用性
@@ -26,7 +26,7 @@
   ```powershell
   pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation ResetApproval -Gate <requirement|design>
   ```
-  T2 记录本次需求依据并同步受影响文档，不补完整 T3 批准；T3 修改后须重新确认并 `Approve`（重置 `requirement` 会同时重置 `design`）。仅错字、格式等不改语义的润色可用：
+  T2 记录本次需求依据并同步受影响文档，不补完整 T3/T4 批准；T3/T4 修改后须重新确认并 `Approve`（重置 `requirement` 会同时重置 `design`）。仅错字、格式等不改语义的润色可用：
   ```powershell
   pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation UpdateHash -Gate <requirement|design>
   ```

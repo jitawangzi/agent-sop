@@ -266,6 +266,27 @@ pwsh -NoProfile -File ./ai-sop.ps1 Doctor
 按 T3 开发批量导入功能 BatchImport，包括需求、设计、实现和验证。
 ```
 
+若宿主需要启用 `T4`，先在宿主上下文仓库的 `.ai-workspace/context/verification-commands.json` 声明必过验收批次（引擎保持 100% 领域中立，由宿主声明具体批次名）：
+
+```json
+{
+  "schemaVersion": "1.0",
+  "tierGates": {
+    "T4": {
+      "requiredBatches": ["live-acceptance"]
+    }
+  },
+  "commands": {
+    "live_acceptance": {
+      "kind": "test",
+      "batch": "live-acceptance",
+      "executable": "pwsh",
+      "arguments": ["-NoProfile", "-File", "./scripts/live-acceptance.ps1"]
+    }
+  }
+}
+```
+
 > **执行效果**：Agent-SOP 将自动接管整个研发流程，展开需求头脑风暴（产出 `01_server_rules.md` 待你确认）→ 架构设计并经 `design-reviewer` 机器审查（产出 `06_design_contract.md` 待你确认）→ 拆分任务并派发子智能体进行 TDD 编码与双重内审 → 全自动交付（选择 T4 时额外由宿主声明的必过批次硬门禁守门）！
 
 ---

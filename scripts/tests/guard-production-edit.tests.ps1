@@ -365,7 +365,7 @@ try {
     $legacyTaskDeny = Assert-DenyDecision -HookEvent $productionEvent -Message '历史 owner-only 归属必须先 Resume 收编。'
     Assert-Equal $legacyTaskDeny.ReasonCode 'TASK_REQUIRED' '历史归属应提示任务入口。'
     Write-Owner -Feature 'GuardFeature' -Record $baselineOwner
-    foreach ($tier in @('T1','T2','T3')) {
+    foreach ($tier in @('T1','T2','T3','T4')) {
         $task = Copy-Record $baselineTask
         $task.tier = $tier
         Write-TestTask $task

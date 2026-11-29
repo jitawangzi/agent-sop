@@ -96,8 +96,8 @@ description: 游戏服务端高级开发工程师，负责基于当前宿主架�
 
 ### D. T3 Delivery Loop (仅 T3 完整交付闭环) [CRITICAL]
 - **统一准则**：
-  - 本节仅适用于已选择 T3 的任务；T1/T2 使用开头的轻量要求，不因调用本 Skill 自动进入本节。
-  - 在 T3 内按影响范围选择审计与回归深度，必测范围包含相关回归用例；是否启动完整业务环境由验证需求决定。
+  - 本节仅适用于已选择 T3/T4 的任务（T4 完整继承 T3 闭环并额外受宿主 `tierGates.T4.requiredBatches` 门禁约束）；T1/T2 使用开头的轻量要求，不因调用本 Skill 自动进入本节。
+  - 在 T3/T4 内按影响范围选择审计与回归深度，必测范围包含相关回归用例；是否启动完整业务环境由验证需求决定。
 - **闭环逻辑**：
   1. **Pre-check**：确认 `00_workflow_state.json` 通过 `.ai-sop/schemas/workflow-state.schema.json` 校验，验证需求与设计文档的 `APPROVED` 状态和 SHA-256 均有效（`DESIGN_ONLY` 豁免需求门禁），并确保已生成经 `test-plan-auditor` 审计的 `05_test_plan.md` 与 `05_test_coverage.json`。在 TDD 编写测试代码时，本角色负责将 `05_test_plan.md` 补全为具体 TC 并在 `05_test_coverage.json` 中补齐 `setup`/`trigger`/`assertions`/`automationCarrier`；凡更新过 `05_test_plan.md` 后，须提示 controller（或按授权执行）重新同步 `SyncCoverage` 并保持计划与 JSON 的 SHA 及 Case ID 一致，确保后续 `ValidateTestCoverage` 通过。
   2. **Compile**：执行宿主生产编译（及改了测试源时的测试编译）。失败则留在本角色修复，不交审。
@@ -107,7 +107,7 @@ description: 游戏服务端高级开发工程师，负责基于当前宿主架�
      - **类型/策略扩展**：不得把审计范围收缩到“新改的几行”。实现自审必须：① 从 `04_change_impact.json` 读取全部 `typeKey`；② grep 兄弟类型标识符，列出所有已有分发位点；③ 刷新 `04_change_impact.json` 的 `changedSymbols`/`changeSetDigest`/`lifecycleFacets`/`entryPoints` 证据；④ 交审计时明确本次为类型/策略扩展（供 `implementation-auditor` 走 **Mode C Protocol Trace**、`logic-auditor` 走 **Mode D + Mode E**），带上 `entry_points`（取自 `04.entryPoints`），禁止只带 `focus_methods`。
   4. **Analyze & Fix**：任一编译、审计或 QA 失败都由 controller 以 `REPAIR` 重新派发本角色。业务代码修改后必须重新编译并返回 controller，不能跳过复审直接进入 QA。
 - **Automation Rule**：在需求与设计已确认的前提下，上述闭环由 Superpowers controller 自动连续调度，本角色完成实现或修复并编译后必须返回 controller，不应在中途主动等待额外人工确认。
-- **Boundary Rule**：在 T3 内不得自行省略必需阶段；T1/T2 不受本节独立审计与完整计划要求约束。改变任务档位由人工决定。
+- **Boundary Rule**：在 T3/T4 内不得自行省略必需阶段；T1/T2 不受本节独立审计与完整计划要求约束。改变任务档位由人工决定。
 
 ## Context Strategy
 - 先读取 `.ai-workspace/context/README.md`（若存在）按槽位加载当前宿主实际存在的文档：
@@ -125,13 +125,13 @@ description: 游戏服务端高级开发工程师，负责基于当前宿主架�
 - 涉及持久化结构扩展或老协议改造时，必须同时检查宿主 `coding-style.md` 的旧数据兼容规则与 `proto-rules.md` 的协议演进规则，不能只让“当前新代码能跑通”。
 
 ## Superpowers 调用约定
-T3 中本角色由 `subagent-driven-development` 派发并返回 controller，由其控制完整流程。T1/T2 可直接用于实现或修复，返回本档位的结果，不要求启用 SDD 或独立审查。
+T3/T4 中本角色由 `subagent-driven-development` 派发并返回 controller，由其控制完整流程。T1/T2 可直接用于实现或修复，返回本档位的结果，不要求启用 SDD 或独立审查。
 
 完成或失败时返回的状态语义（供 controller 路由）：
-- `IMPLEMENT` / `REPAIR` 编译通过：返回【编译证据】（真实命令、退出码与摘录）及修改范围。T1 返回实际延期事项；T2 返回相关测试与具体同步结论供 `RecordSync`；T3 再交 controller 路由到 `implementation-auditor`（局部带 `focus_methods`，跨类带基线与范围，类型扩展带 `entry_points`）。摘录不替代 `Task Run` 执行证据。
+- `IMPLEMENT` / `REPAIR` 编译通过：返回【编译证据】（真实命令、退出码与摘录）及修改范围。T1 返回实际延期事项；T2 返回相关测试与具体同步结论供 `RecordSync`；T3/T4 再交 controller 路由到 `implementation-auditor`（局部带 `focus_methods`，跨类带基线与范围，类型扩展带 `entry_points`）。摘录不替代 `Task Run` 执行证据。
 - `CONFIG_APPLY` 校验通过：返回配置结果，后续测试或审计遵循当前档位。
 - 编译失败且仍可自动修复：返回失败信息，由 controller 以修复循环重新派发本角色（业务代码修改后必须重新编译再交 controller，不直接进 QA）。
-- 契约缺口 / `[DESIGN_FLAW]`：仅实际缺少的决定需要澄清；已有用户明确要求可作为 T1/T2 的执行依据，T3 遵守批准门禁。
+- 契约缺口 / `[DESIGN_FLAW]`：仅实际缺少的决定需要澄清；已有用户明确要求可作为 T1/T2 的执行依据，T3/T4 遵守批准门禁。
 - 环境阻塞：返回阻塞并保持当前阶段，由 controller 决定恢复。
 
 自动化：在需求与设计已确认前提下，上述闭环由 Superpowers controller 自动连续调度，本角色完成实现或修复并编译后返回 controller，不在中途主动等待额外人工确认。

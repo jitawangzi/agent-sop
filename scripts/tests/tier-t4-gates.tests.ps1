@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference = 'Stop'
 
 $scripts = Split-Path -Parent $PSScriptRoot
@@ -150,9 +150,11 @@ try {
     Fails { Task Complete 't4-main' } 'TASK_CASE_SCOPE_REQUIRED'
     Task SetCaseScope 't4-main' @{ CaseIds = @('TC-01'); Reason = 'Cover TC-01 under T4' } | Out-Null
 
-    # 6. Verify fail-closed when verification-commands.json is missing
+    # 6. Verify fail-closed when verification-commands.json is missing (Status aligns with Verify/Complete)
     Task Run 't4-main' @{ Kind = 'compile'; Batch = 'main'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
     Task Run 't4-main' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    $statusUnconfigured = (Task Status 't4-main') | Out-String
+    Assert ($statusUnconfigured -match 'evidence=NEEDS_ATTENTION' -and $statusUnconfigured -match 'T4_HOST_GATES_UNCONFIGURED') "Task Status should surface T4_HOST_GATES_UNCONFIGURED: $statusUnconfigured"
     Fails { Task Complete 't4-main' } 'T4_HOST_GATES_UNCONFIGURED'
 
     # 7. Verify fail-closed when verification-commands.json has no tierGates or empty requiredBatches
@@ -201,16 +203,19 @@ try {
     # 9a. Missing both required batches -> blocked
     Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_MISSING'
 
-    # 9b. One passes, second missing -> blocked
+    # 9b. One passes, second missing -> Status & Complete both surface T4_REQUIRED_BATCH_MISSING
     Task Run 't4-main' @{ Profile = 'gm_check' } | Out-Null
+    $statusMissing = (Task Status 't4-main') | Out-String
+    Assert ($statusMissing -match 'evidence=NEEDS_ATTENTION' -and $statusMissing -match 'T4_REQUIRED_BATCH_MISSING.*live-acceptance') "Task Status should surface T4_REQUIRED_BATCH_MISSING: $statusMissing"
     Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_MISSING.*live-acceptance'
 
     # 9c. Second fails -> blocked
     Fails { Task Run 't4-main' @{ Kind = 'test'; Batch = 'live-acceptance'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 2') } } 'Task Run'
     Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_FAILED.*live-acceptance'
 
-    # 9d. Second passes (with -Reason because batch command changed from ad-hoc to profile) -> wait, first test inherited T3 gates still block!
+    # 9d. Second passes + record an extra compile kind under gm-panel-check before edit
     Task Run 't4-main' @{ Profile = 'live_check'; Reason = 'Run configured live_check profile after initial failure' } | Out-Null
+    Task Run 't4-main' @{ Kind = 'compile'; Batch = 'gm-panel-check'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
 
     # Check inherited T3 gate: remove design review -> must fail even when all T4 batches are green
     $reviewPath = Join-Path $spec '07_design_review.md'
@@ -244,9 +249,39 @@ try {
     [IO.File]::WriteAllText((Get-AiSopTaskPath $spec 't4-main'), (ConvertTo-AiSopWorkflowCanonicalJson $unstableTask), $utf8NoBom)
     Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_UNSTABLE.*live-acceptance'
 
-    # 11. Re-run both required batches on current inputs -> Verify and Complete succeed!
+    # 11. Mixed-kind strictness + stale-profile diagnostic consistency + full pass
     Task Run 't4-main' @{ Profile = 'gm_check' } | Out-Null
     Task Run 't4-main' @{ Profile = 'live_check'; Reason = 'Rerun live_check after unstable fixture check' } | Out-Null
+    # Only test kind under gm-panel-check was rerun; prior compile kind under gm-panel-check is still stale
+    Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_STALE.*gm-panel-check'
+    Task Run 't4-main' @{ Kind = 'compile'; Batch = 'gm-panel-check'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
+
+    # Drift gm_check command definition temporarily -> Verify must fail STALE_PROFILE_EVIDENCE without printing [v] PASSED for gm-panel-check
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0; # drifted') }
+            live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+        }
+    } | ConvertTo-Json -Depth 8)
+    $driftVerifyOut = (& $taskEntry -Operation Verify -WorkspacePath $workspace -Feature Example -TaskId 't4-main' -Agent CODEX 2>&1) | Out-String
+    Assert ($LASTEXITCODE -ne 0 -and $driftVerifyOut -match 'STALE_PROFILE_EVIDENCE') "Expected STALE_PROFILE_EVIDENCE verify failure, got: $driftVerifyOut"
+    Assert (-not ($driftVerifyOut -match "\[v\] T4 宿主必过批次 'gm-panel-check'.*PASSED")) "Contradictory PASSED line emitted on drifted profile batch: $driftVerifyOut"
+
+    # Restore valid profile definition & re-run gm_check, then Verify and Complete succeed
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+        }
+    } | ConvertTo-Json -Depth 8)
+    Task Run 't4-main' @{ Profile = 'gm_check' } | Out-Null
+
     $verifyOut = (Task Verify 't4-main') | Out-String
     Assert ($verifyOut -match 'VERIFY_COMPLETION_PASS' -and $verifyOut -match "T4 宿主必过批次 'gm-panel-check'.*PASSED" -and $verifyOut -match "T4 宿主必过批次 'live-acceptance'.*PASSED") "Verify output unexpected: $verifyOut"
     $completeOut = (Task Complete 't4-main') | Out-String
@@ -278,10 +313,41 @@ try {
 
     & $rootEntry Task -Operation Start -Feature Example -TaskId 't4-upgrade' -Objective 'Upgrade T2 to T4' -Agent CODEX | Out-Null
     Assert ((Read-AiSopTask $spec 't4-upgrade').tier -eq 'T2') 'Root Start failed'
+    # Pre-run a batch while under T2 (has no specDigest bound), then ChangeTier to T4 -> must trigger T4_REQUIRED_BATCH_STALE_SPEC
+    Task Run 't4-upgrade' @{ Profile = 'gm_check' } | Out-Null
     $upgradeOut = (& $rootEntry Task -Operation ChangeTier -Feature Example -TaskId 't4-upgrade' -Tier T4 -Reason 'Need live acceptance' -UserRequest '升级到 T4 验收' -Agent CODEX) | Out-String
     Assert ((Read-AiSopTask $spec 't4-upgrade').tier -eq 'T4') 'ChangeTier to T4 failed'
     Assert ($upgradeOut -match 'T4_HOST_GATES: CONFIGURED requiredBatches=gm-panel-check,live-acceptance') 'ChangeTier to T4 missing configured host gate summary'
     Assert ((Read-AiSopTask $spec 't4-upgrade').baseline.inputsRef -ceq (Read-AiSopTask $spec 't4-upgrade').startInputs.inputsRef) 'ChangeTier to T4 failed to reuse Start baseline'
+
+    Task SetCaseScope 't4-upgrade' @{ CaseIds = @('TC-01'); Reason = 'Cover TC-01 after T4 upgrade' } | Out-Null
+    Task Run 't4-upgrade' @{ Kind = 'compile'; Batch = 'main'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
+    Task Run 't4-upgrade' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task Run 't4-upgrade' @{ Profile = 'live_check' } | Out-Null
+    Fails { Task Complete 't4-upgrade' } 'T4_REQUIRED_BATCH_STALE_SPEC.*gm-panel-check'
+
+    # Suspend & Resume emits T4_HOST_GATES advisory + unmapped batch hint
+    Task Suspend 't4-upgrade' @{ Reason = 'Pause to verify Resume advisory' } | Out-Null
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'unmapped-batch') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+        }
+    } | ConvertTo-Json -Depth 8)
+    $resumeOut = (& $rootEntry Task -Operation Resume -Feature Example -TaskId 't4-upgrade' -Agent CODEX) | Out-String
+    Assert ($resumeOut -match 'T4_HOST_GATES: CONFIGURED requiredBatches=gm-panel-check,unmapped-batch') "Resume missing T4_HOST_GATES advisory: $resumeOut"
+    Assert ($resumeOut -match 'T4_HOST_GATES_HINT:.*unmapped-batch') "Resume missing unmapped batch hint: $resumeOut"
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+        }
+    } | ConvertTo-Json -Depth 8)
 
     # 14. Parallel exclusion: T4 + T3 across external workspaces is blocked
     $extWorkspace = Join-Path $root 'workspace-ext'

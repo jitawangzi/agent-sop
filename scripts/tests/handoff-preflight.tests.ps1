@@ -205,6 +205,11 @@ try {
     $caps.Remove('verificationDefinitionBindings'); [IO.File]::WriteAllText($capPath,($caps | ConvertTo-Json -Depth 6))
     $oldTarget=Get-AiSopHandoffPreflight $workspace Example one $candidate
     Assert (($oldTarget.tasks[0].diagnostics -join ' ') -match 'TARGET_DEFINITION_BINDING_UNSUPPORTED') 'Older target was reported capable of current definition checks'
+    $savedTier=$one.tier; $one.tier='T4'; SaveTask $one
+    $caps.verificationDefinitionBindings=@('profile-command-v2','junit-map-v2'); $caps.supportedTiers=@('T1','T2','T3'); [IO.File]::WriteAllText($capPath,($caps | ConvertTo-Json -Depth 6))
+    $noT4Target=Get-AiSopHandoffPreflight $workspace Example one $candidate
+    Assert (($noT4Target.tasks[0].diagnostics -join ' ') -match 'TARGET_TIER_UNSUPPORTED') 'Target lacking T4 in supportedTiers was reported capable of T4'
+    $caps.supportedTiers=@('T1','T2','T3','T4'); $one.tier=$savedTier; SaveTask $one
     $caps.verificationDefinitionBindings=@('profile-command-v1','junit-map-v1'); [IO.File]::WriteAllText($capPath,($caps | ConvertTo-Json -Depth 6))
     $v1Target=Get-AiSopHandoffPreflight $workspace Example one $candidate
     Assert (($v1Target.tasks[0].diagnostics -join ' ') -match 'TARGET_DEFINITION_BINDING_UNSUPPORTED') 'v1-only target was reported capable of v2 path semantics'

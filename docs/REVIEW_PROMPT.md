@@ -20,12 +20,12 @@
   - **跨 IDE / Harness**：Claude Code、Antigravity、Cursor、GitHub Copilot、Pi CLI 等。
 
 ### 2. 核心架构分工：Superpowers（大脑）+ Agent-SOP（操作系统）
-- **顶层认知编排器（Superpowers，仅 T3）**：负责方案探索（`brainstorming`）→ `quality-assurance(PLAN)` → `test-plan-auditor` → 任务拆解（`writing-plans`）→ 子智能体驱动（`subagent-driven-development` + TDD）→ `quality-assurance(VERIFY)` & `ValidateTestCoverage` → 收尾代码审查（`requesting-code-review`）。缺陷排查全档位统一收口到原生 `bug-debugger` → `implementation-engine(REPAIR)`。T1/T2 直接使用任务入口与按需专家技能，不强制完整编排或独立审计。
+- **顶层认知编排器（Superpowers，仅 T3/T4）**：负责方案探索（`brainstorming`）→ `quality-assurance(PLAN)` → `test-plan-auditor` → 任务拆解（`writing-plans`）→ 子智能体驱动（`subagent-driven-development` + TDD）→ `quality-assurance(VERIFY)` & `ValidateTestCoverage` → 收尾代码审查（`requesting-code-review`）。缺陷排查全档位统一收口到原生 `bug-debugger` → `implementation-engine(REPAIR)`。T1/T2 直接使用任务入口与按需专家技能，不强制完整编排或独立审计。
 - **运行时治理底座（Agent-SOP）**：
   1. **Hook 写入守卫**：对已接入 Harness、已识别工具与命令的受控写入检查路径和归属，拒绝缺少合法 ACTIVE 会话绑定的操作。它不是操作系统沙箱，不保证覆盖任意脚本或外部工具的写入。
-  2. **SHA-256 完整性与证据绑定**：T3 核对需求、设计批准与当前内容，检查覆盖定义和本任务必测范围；各档按任务条件检查真实执行记录及输入绑定。覆盖矩阵不能代替测试断言与业务语义审查。
+  2. **SHA-256 完整性与证据绑定**：T3/T4 核对需求、设计批准与当前内容，检查覆盖定义和本任务必测范围；T4 额外校验宿主 `.ai-workspace/context/verification-commands.json` 中 `tierGates.T4.requiredBatches` 的最新通过状态；各档按任务条件检查真实执行记录及输入绑定。覆盖矩阵不能代替测试断言与业务语义审查。
   3. **跨 IDE 两阶段事务文件锁（Schema 1.1）**：按 `Session -> Owner -> Grant` 严格顺序加锁，2PC 崩溃安全日志与 TTL 租约自愈。
-  4. **任务强度**：默认 T2（代码、相关规格/用例同步与验证），人工可选择 T1（极速实现与编译）或 T3（完整流程）。新修改走 Task Discover / Start / Resume；不自动按风险改档，不新增配置/文档第四档。历史 FAST_TRACK 只保留兼容读取。
+  4. **任务强度**：默认 T2（代码、相关规格/用例同步与验证），人工可选择 T1（极速实现与编译）、T3（完整流程）或 T4（完整流程 + 宿主声明式必过验收批次门禁）。新修改走 Task Discover / Start / Resume；不自动按风险改档，不新增未声明的快通道。历史 FAST_TRACK 只保留兼容读取。
   5. **通用游戏服务器专家 Skill 套件**：`design-architect`、`design-reviewer`、`implementation-engine`、`implementation-auditor`、`logic-auditor`、`quality-assurance`、`test-plan-auditor`、`bug-debugger` 等。底层引擎（`scripts/`+`schemas/`）100% 领域中立；`skills/` 聚焦通用游戏服务端研发方法论，不绑定具体项目的语言、存储、协议或框架，项目规则由宿主 `.ai-workspace/context/` 槽位注入。
 
 ---
@@ -69,10 +69,10 @@
 
 ```markdown
 ## 工作流归属与 T 档分级
-- 默认 T2，人工指定优先；接管继承原任务档位，独立任务不继承历史 T3。
+- 默认 T2，人工指定优先；接管继承原任务档位，独立任务不继承历史 T3/T4。
 - T1 完成实现和真实编译/基础检查，实际延期才记 FollowUp；T2 同步受影响规格/用例并运行相关测试，记录 RecordSync。
-- T3 由 Superpowers 执行完整批准、独立审查、覆盖与验证；复用仍有效成果，不重复已满足的步骤。
-- 不自行升降档，不新增配置/文档快通道；T3 能力不足由用户决定更换工具或改档。
+- T3 由 Superpowers 执行完整批准、独立审查、覆盖与验证；T4 完整继承 T3 并在 Complete 额外强制校验宿主 `tierGates.T4.requiredBatches`；复用仍有效成果，不重复已满足的步骤。
+- 不自行升降档，不新增配置/文档快通道；T3/T4 能力不足由用户决定更换工具或改档。
 - 修改前 Start/Resume 取得本任务 ACTIVE 会话归属；Run 留真实证据，Complete 按本档条件验收并释放归属。
 - 只读审核可报告静态发现和未验证范围，不要求补做 T3 批准，也不将审核报告当作编译、测试或完成门禁通过。
 ```

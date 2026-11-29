@@ -102,16 +102,16 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 **价值与边界**：人工处理门禁异常时可以临时维护，结束后必须恢复防护；gitignored 本身不保证恢复，也不提供安全隔离。正常 T1 仍须登记任务、按档验证和 Complete，停用提示不能冒充执行档位或完成证明。
 
-### 决策6：能力准入 STRICT/BLOCKED（为什么不让所有工具都跑 T3）
+### 决策6：能力准入 STRICT/BLOCKED（为什么不让所有工具都跑 T3/T4）
 
-**问题**：不同 AI 工具能力差异大（有无 subagent、会话恢复、独立审查证据）。若都允许跑 T3 自动流程，弱能力工具跑出来的"独立审查"实为自审，T3 的质量保证失效——但工具不会自己声明能力不足。
+**问题**：不同 AI 工具能力差异大（有无 subagent、会话恢复、独立审查证据）。若都允许跑 T3/T4 自动流程，弱能力工具跑出来的"独立审查"实为自审，完整交付的质量保证失效——但工具不会自己声明能力不足。
 
-**为什么这么设计**：`harness-capability.ps1` 探测每工具的能力并区分关键与辅助：**关键能力** = {subagent, evidence}（全满足→STRICT，任一缺失→BLOCKED）；**辅助能力** = {skillDiscovery, blockingHook, workspace, pauseResume}（记录但不 gating）。未知默认 BLOCKED（不静默降级）。T3 核心是独立审查，需要 subagent 派发独立上下文的审查者且能产出 evidence；pauseResume/blockingHook/skillDiscovery 影响体验与可用性，但不决定能否做独立审查。
+**为什么这么设计**：`harness-capability.ps1` 探测每工具的能力并区分关键与辅助：**关键能力** = {subagent, evidence}（全满足→STRICT，任一缺失→BLOCKED）；**辅助能力** = {skillDiscovery, blockingHook, workspace, pauseResume}（记录但不 gating）。未知默认 BLOCKED（不静默降级）。T3/T4 核心是独立审查，需要 subagent 派发独立上下文的审查者且能产出 evidence；pauseResume/blockingHook/skillDiscovery 影响体验与可用性，但不决定能否做独立审查。
 
-**为什么 evidence 是关键能力**：T3 核心是独立审查（design-reviewer 必须独立 subagent 派发，禁止内联自审）。无 subagent 的工具无法独立派发，evidence=false→BLOCKED，支持 T1/T2。
+**为什么 evidence 是关键能力**：T3/T4 核心是独立审查（design-reviewer 必须独立 subagent 派发，禁止内联自审）。无 subagent 的工具无法独立派发，evidence=false→BLOCKED，支持 T1/T2（另 T4 还需 `runtime-compatibility.json` 的 `supportedTiers` 包含 `T4`）。
 
 **考虑过的替代**：
-- 都允许 T3，靠人自觉选工具：人会忘/图省事，T3 审查失效——否决。
+- 都允许 T3/T4，靠人自觉选工具：人会忘/图省事，独立审查失效——否决。
 - 静默降级（弱工具自动跑 T2）：无提醒，质量隐性下降——否决（要明确输出缺口）。
 - 全局禁用某工具：太死板，工具升级后不能自动升档——否决。
 
@@ -240,12 +240,12 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 1. **单一真源**：`.ai-sop` 是唯一可编辑标准流程；`.claude/skills`、`.agents/skills` 是投影，手工改被 hash 校验拒绝。
 2. **生产编辑需归属**：编辑 `src/com|WebRoot|config` 必须有 session-bound owner；无归属则拦截。
-3. **独立审查隔离**：design-reviewer 必须独立 subagent 派发（不同 session/run ID），禁止内联自审。T3 Complete 必须能在功能目录读到 `07_design_review.md` 且状态为 PASS / PASS_WITH_WARNINGS，审查对象 sha256 与当前 06 一致。
+3. **独立审查隔离**：design-reviewer 必须独立 subagent 派发（不同 session/run ID），禁止内联自审。T3/T4 Complete 必须能在功能目录读到 `07_design_review.md` 且状态为 PASS / PASS_WITH_WARNINGS，审查对象 sha256 与当前 06 一致。
 4. **已批准产物不可篡改**：01/06 批准后 SHA 锁定，改动触发 ValidateTestCoverage 拦截。
-5. **能力准入不静默降级**：未知能力默认 BLOCKED，明确输出缺口，不偷偷降级跑 T3。
+5. **能力准入不静默降级**：未知能力默认 BLOCKED，明确输出缺口，不偷偷降级跑 T3/T4。
 6. **lock 引用已发布 commit**：禁 branch/tag/latest/未发布 SHA，保证可复现。
 7. **分发可复现**：fresh clone + Install = lock commit + 一致投影，0 无映射 gitlink。
-8. **编译看证据文件**：T3 Complete 认 `compile-evidence.json`（exitCode=0 + 当前工作区 digest），不把构建目录存在当证明。
+8. **编译看证据文件**：T3/T4 Complete 认 `compile-evidence.json`（exitCode=0 + 当前工作区 digest；T4 另须满足宿主声明的 `tierGates.T4.requiredBatches`），不把构建目录存在当证明。
 
 ---
 

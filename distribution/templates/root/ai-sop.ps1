@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # AI SOP unified entry point. Use this instead of remembering multiple script paths.
 #

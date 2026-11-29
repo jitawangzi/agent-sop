@@ -14,7 +14,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Claim `
   -OwnerId "<superpowers-run-id>" `
   -Tier "<T2|T3>"
 ```
-*注：旧接口保留 `FAST_TRACK` 兼容值；新任务只选 T1/T2/T3，默认 T2，T1/T3 由人工指定。功能规模和历史档位不改变新任务默认值。*
+*注：旧接口保留 `FAST_TRACK` 兼容值；新任务只选 T1/T2/T3/T4，默认 T2，T1/T3/T4 由人工指定。功能规模和历史档位不改变新任务默认值。*
 
 `agent` 值取自实际工具而非底层模型。若另一活动流程或 session 拥有该功能，**停止而不是编辑它**。任何修改规范功能产物或生产代码的操作都需要归属；只读审计豁免。验证与完成用同一 owner ID。恢复前、每个修改批次前用 `Validate`：
 

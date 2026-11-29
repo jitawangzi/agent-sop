@@ -9,13 +9,13 @@
 `.ai-workspace/` 保存项目级上下文，`.ai-workspace/specs/` 保存业务功能规格；两者可以是各自独立的 Git 仓库。此布局下，前者忽略 `specs/` 是正常的仓库边界：规格及任务记录应在后者提交、同步，不能仅提交前者。验证记录分别保存代码、项目上下文、功能规格实际所属的 Git 根目录及提交号。
 这里的修改任务与 SDD 计划里的 Task/Step 不同，T1 可延期同步，T2 按影响同步相关需求、设计与测试；不要求额外创建整套规格或计划。
 
-- 功能长期存在；任务有固定目标、独立 T1/T2/T3（默认 T2）、不可变 ownerId；Agent/session 可以更换。
+- 功能长期存在；任务有固定目标、独立 T1/T2/T3/T4（默认 T2）、不可变 ownerId；Agent/session 可以更换。
 - 使用 `workflow-task.ps1` 或根入口 `ai-sop.ps1 Task`。进入任务、切换功能/工作区或跨 Agent 接管时先 Discover，确定是 Start、Resume 还是原任务收尾；同一会话连续执行已确认的任务无需重复 Discover / Resume；仅讨论不认领，有歧义只询问候选任务。
 - Start 为独立修改创建新记录，不继承历史成功证据，不修改功能级进度和批准。
 - Resume 保持 taskId/ownerId/tier。ACTIVE 任务用 Transfer；PAUSED 任务重新 Claim。旧 ACTIVE owner 可显式 Resume 收编为任务，保留批准但重新采集执行证据。
 - Checkpoint 在长任务重要节点记录下一步与说明；Suspend 可直接保存 NextAction / Notes、置 PAUSED 并释放本地归属，无需紧邻重复 Checkpoint；Cancel 保存 CANCELLED。证据就绪后直接 Complete，内含本任务完成校验，通过才保存 DONE；Verify 仅作可选的提前诊断。
 - 任务、owner、session、grant 在同一两阶段事务中变化；TASK 记录受功能 Owner Lock 保护，锁顺序仍是 Session → Owner → Grant。
-- 一个功能在一个工作区只有一个执行 owner。不同工作区可并行同功能 T1/T2 与 T1/T2、T3 与 T1/T2；T3 + T3 暂不支持。每个任务用不同 TaskId，代码及规格各有独立工作副本。没有跨机器分布式锁，远端未同步活动不能自动探测。操作与恢复见 [有限并行](../docs/PARALLEL_TASKS.md)。
+- 一个功能在一个工作区只有一个执行 owner。不同工作区可并行同功能 T1/T2 与 T1/T2、T3/T4 与 T1/T2；T3/T4 与 T3/T4 暂不支持。每个任务用不同 TaskId，代码及规格各有独立工作副本。没有跨机器分布式锁，远端未同步活动不能自动探测。操作与恢复见 [有限并行](../docs/PARALLEL_TASKS.md)。
 - 新任务及重新取得归属的任务写入 Schema 1.1 的 `executionLocation`（机器、物理工作区、绑定时间），与归属在同一事务保存。Schema 1.0 仍可读，缺来源的 ACTIVE 保守视为冲突，不能猜成外部任务。此字段仅区分同步来源，不是授权凭证；本地 owner/session 仍必须完整匹配。外部记录的 Status 不用本地输入或基线判断其执行结果。
 - `task.json` 和必要规格应纳入宿主选定的持久化策略；日志按需保留。Session/Grant/Owner 权限记录留本机。Discover/Doctor 根据 specs 实际所属仓库检查忽略规则，独立 specs 仓库不受父仓库忽略规则的误报影响，不自动修改宿主忽略规则或提交历史文件。
 - 跨工作区迁移：先在原工作区 Suspend，持久保存任务和相同代码，再在新工作区 Resume；新工作区重新取得本地会话，证据必须在当地重新校验。缺本地 owner 的 ACTIVE 记录仅供诊断，禁止静默继承权限。
@@ -25,7 +25,7 @@ Recover 是显式恢复动作：任务转为 PAUSED，匹配的本地 owner 释�
 
 验证记录可带 runId 和 outcome：RUNNING 在进程启动前写入，后续检查点更新同一尝试；终态为 PASSED/FAILED/TIMED_OUT/INTERRUPTED，旧无 outcome 记录保持兼容。一次任务只允许运行一个验证命令。PID、启动时间、机器和工作区仅用于诊断进程，不是跨机器权限凭证；RUNNING 不被当成成功，恢复后保留中断结果。日志是逐步写入的辅助材料，任务状态与证据依然通过事务更新。
 
-Status 与 Discover 共用摘要；Status 额外检查执行证据的当前输入，Discover 不做全工作区哈希扫描。历史批准按 recordedApprovals 展示，完整验收仍是 Verify。项目命令配置位于 `.ai-workspace/context/verification-commands.json`，遵守引擎 schemas/verification-commands.schema.json；配置选项包含命令参数数组、批次、超时和 CaseIds。
+Status 与 Discover 共用摘要；Status 额外检查执行证据的当前输入与 T4 宿主必过批次状态，Discover 不做全工作区哈希扫描。历史批准按 recordedApprovals 展示，完整验收仍是 Verify。项目命令配置位于 `.ai-workspace/context/verification-commands.json`，遵守引擎 schemas/verification-commands.schema.json；配置选项包含命令参数数组、批次、超时、CaseIds 与可选的 `tierGates.T4.requiredBatches`。
 
 DONE/CANCELLED 默认不参与 Status 的当前输入校验，标为 HISTORICAL_NOT_RECHECKED；任务终态、历史失败及 FollowUp 保留，不把后续任务的代码变动当成旧任务的新义务。Status -RecheckHistory 可显式复核选中的历史记录，verificationScope=CURRENT_INPUTS，仅表示当前证据适用性，不改变终态。Start 在事务成功后读取已有任务记录输出 TASK_START_INPUTS，反馈不会再次扫描、扩大预算或更改起点。
 

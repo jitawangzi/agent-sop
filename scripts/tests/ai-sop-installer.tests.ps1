@@ -296,6 +296,10 @@ Invoke-Test "project-manifest projection and blob hashes match source files" {
     foreach ($p in @($manifest.projections)) {
         $src = Join-Path $ClaudeRoot $p.source
         Assert-True (Test-Path -LiteralPath $src -PathType Leaf) "projection source missing: $($p.source)"
+        if ($p.encoding -eq 'utf8-no-bom' -or $p.source -like 'distribution/templates/root/*') {
+            $rawBytes = [IO.File]::ReadAllBytes($src)
+            Assert-True (-not ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF)) "UTF-8 BOM detected on utf8-no-bom projection source: $($p.source)"
+        }
         $bytes = Get-AiSopProjectionBytes -SourcePath $src
         $hash = ([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") }) -join ""
         Assert-Equal $p.sourceBlobSha256 $hash "sourceBlobSha256 drift: $($p.source)"

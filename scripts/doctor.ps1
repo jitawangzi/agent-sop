@@ -176,7 +176,7 @@ if (Test-Path -LiteralPath $txScript -PathType Leaf) {
     }
 }
 
-# 8. Superpowers skill suite presence (enables full T3)
+# 8. Superpowers skill suite presence (enables full T3/T4)
 $superpowersFound = $false
 $userProfile = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::UserProfile)
 $spLocations = @(
@@ -191,9 +191,9 @@ foreach ($loc in $spLocations) {
     }
 }
 if ($superpowersFound) {
-    Add-Check "Superpowers Suite" $true "Found (T3 enabled)"
+    Add-Check "Superpowers Suite" $true "Found (T3/T4 enabled)"
 } else {
-    Add-Check "Superpowers Suite" $true "WARN: Not detected (T2/FastTrack works; T3 needs install per VERIFICATION.md)"
+    Add-Check "Superpowers Suite" $true "WARN: Not detected (T1/T2 works; T3/T4 needs install per VERIFICATION.md)"
 }
 
 # 9. Lock file present
@@ -255,6 +255,14 @@ if ($contextExists) {
 
 # Deployment drift is advisory, including the unified entry point and engine lock.
 . (Join-Path $PSScriptRoot 'task-context.ps1')
+$t4Cfg = Get-AiSopVerificationCommandsConfig $WorkspaceRoot
+if ($t4Cfg.status -eq 'OK' -and $t4Cfg.requiredBatches.Count -gt 0) {
+    Add-Check "T4 Host Gates" $true ("Configured requiredBatches=" + ($t4Cfg.requiredBatches -join ','))
+} elseif ($t4Cfg.status -eq 'INVALID' -or $t4Cfg.status -eq 'PATH_ESCAPE') {
+    Add-Check "T4 Host Gates" $true ("WARN: verification-commands.json invalid ($($t4Cfg.detail)) — T4 Complete will fail closed")
+} else {
+    Add-Check "T4 Host Gates" $true "Not configured (T1/T2/T3 unaffected; T4 requires tierGates.T4.requiredBatches)"
+}
 $deploymentWarnings = @(Get-AiSopDeploymentWarnings $WorkspaceRoot)
 if ($deploymentWarnings.Count) {
     foreach ($warning in $deploymentWarnings) { Add-Check 'Deployment consistency' $true "WARN $warning" }

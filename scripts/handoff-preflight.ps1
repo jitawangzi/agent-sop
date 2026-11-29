@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # Observational only: no authority locks, recovery or business input scan.
 function Invoke-AiSopPreflightGit {
     param([string[]]$Arguments, [Collections.IDictionary]$Cache)
@@ -229,6 +229,14 @@ function Get-AiSopHandoffPreflight {
                     } catch { $item.diagnostics+=@($_.Exception.Message) }
                 }
                 if (Test-AiSopIsFullTier $task.tier) {
+                    if ($task.tier -ceq 'T4') {
+                        if ($capabilities -and (-not $capabilities.supportedTiers -or 'T4' -cnotin @($capabilities.supportedTiers))) {
+                            $item.diagnostics += @('TARGET_TIER_UNSUPPORTED: target engine runtime-compatibility.json does not declare T4 support')
+                        }
+                        if ([IO.File]::Exists((Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/context/verification-commands.json'))) {
+                            Add-AiSopPreflightArtifact $artifacts $WorkspacePath '.ai-workspace/context/verification-commands.json' 'VERIFICATION_DEFINITION' $identity $repositories | Out-Null
+                        }
+                    }
                     try {
                         $baseline=Read-AiSopTaskBaselineInputs $task $WorkspacePath $context
                         if ($targetAlgorithm -and ($baseline.algorithm -cne $targetAlgorithm -or [string]$baseline.policyDigest -cne [string]$policy.digest)) { $item.diagnostics+=@('TARGET_BASELINE_INCOMPATIBLE: finish with the original engine/input policy before upgrading; do not replace the baseline') }

@@ -21,16 +21,16 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
 
 - **T1**：默认仅编译，报告未验证范围；人工要求测试时执行相关测试。确有延期才记 `AddFollowUp`，不要求先补整套计划、批准或独立审核。
 - **T2**：同步受影响的规格和用例，编译与相关测试，并用 `RecordSync` 记录同步结论。可以直接选择已有自动化测试，不要求完整测试计划、正式批准、独立审核或启动完整业务环境。
-- **T3**：下文完整 PLAN、覆盖契约与审计流程适用。通过 `SetCaseScope` 登记本任务必测 `CaseIds`，包含相关回归用例；整体覆盖定义与本次执行范围分别检查，不要求本任务执行功能内所有用例。
+- **T3/T4**：下文完整 PLAN、覆盖契约与审计流程适用（T4 完整继承 T3 闭环，并额外受宿主 `.ai-workspace/context/verification-commands.json` 中 `tierGates.T4.requiredBatches` 必过批次门禁约束）。通过 `SetCaseScope` 登记本任务必测 `CaseIds`，包含相关回归用例；整体覆盖定义与本次执行范围分别检查，不要求本任务执行功能内所有用例。
 
 明确要求的独立审计或完整业务测试按用户范围执行，不因此改变任务档位。`NOT_APPLICABLE` 只适用于起点完整、输入策略未变且改动仅在预先声明 `nonExecutable` 范围内的 T1/T2；缺环境、缺测试或失败不能当成不适用。详细命令见 `.ai-sop/SUPERPOWERS_MANUAL.md`。
 
 ## 与机器门禁的分工
-本角色负责测试范围、断言和自动化编排；`Task Verify` 检查本任务的执行证据，T3 另检查适用的规格与覆盖契约。机器不替代测试语义判断，见 `.ai-sop/docs/QUALITY_GATES.md`。
+本角色负责测试范围、断言和自动化编排；`Task Verify` 检查本任务的执行证据，T3/T4 另检查适用的规格与覆盖契约（T4 还会校验宿主声明的 `tierGates.T4.requiredBatches` 全部存在、最新通过且输入未过期）。机器不替代测试语义判断，见 `.ai-sop/docs/QUALITY_GATES.md`。
 
 - **执行证据**：通过 `Task Run` 执行真实命令，由运行器保存 `task.json` 中的运行记录与引用清单；不得手写成功记录、替换旧结果哈希，或为任务模式另补功能级 `executionEvidence`。未入账的已完成结果通过 `RetryEvidence` / `Recover` 恢复。
-- **覆盖定义**：需要更新 `05_test_coverage.json` 时，在 `05_test_plan.md` 的 `TC-*` 上维护 meta，通过 `SyncCoverage` 生成并补全载体和断言。定义覆盖全部适用条款，T3 本次执行证明对应 `SetCaseScope` 的 `CaseIds`；测试总条数不能代替用例映射。
-- **表征载体与冷重载机检**：T3 契约要求 `CHARACTERIZATION` 或 `persistenceColdReload` 时，按宿主路径 A 自动化测试方法绑定 `automationCarrier`（`文件路径#方法名`），方法体须包含目标入口、`variantKeys` 与真实持久化冷重载调用（引擎支持通用重载调用名以及宿主在 `.ai-workspace/context/verification-commands.json` 中声明的 `coldReloadPatterns`）。
+- **覆盖定义**：需要更新 `05_test_coverage.json` 时，在 `05_test_plan.md` 的 `TC-*` 上维护 meta，通过 `SyncCoverage` 生成并补全载体和断言。定义覆盖全部适用条款，T3/T4 本次执行证明对应 `SetCaseScope` 的 `CaseIds`；测试总条数不能代替用例映射。
+- **表征载体与冷重载机检**：T3/T4 契约要求 `CHARACTERIZATION` 或 `persistenceColdReload` 时，按宿主路径 A 自动化测试方法绑定 `automationCarrier`（`文件路径#方法名`），方法体须包含目标入口、`variantKeys` 与真实持久化冷重载调用（引擎支持通用重载调用名以及宿主在 `.ai-workspace/context/verification-commands.json` 中声明的 `coldReloadPatterns`）。
 - **历史兼容**：仅未使用 `taskId` 的存量流程读取功能级 `compile-evidence.json` / `05.executionEvidence`，按质量门禁文档的旧功能级兼容章节处理；新修改使用任务入口。
 
 ## 工具准备
@@ -40,10 +40,10 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
 ## Core Workflow: Targeted Feature Testing
 
 ### Invocation Mode [CRITICAL]
-- `PLAN`（T3 在 `06` 人工确认后立刻介入，或人工明确要求计划）：产出**测试范围、覆盖矩阵与风险清单**，形成 `05_test_plan.md` + 经 `SyncCoverage` 生成的 `05_test_coverage.json`，完成后路由至 `test-plan-auditor` 审计，再进入 `writing-plans` 与 TDD 实现。
+- `PLAN`（T3/T4 在 `06` 人工确认后立刻介入，或人工明确要求计划）：产出**测试范围、覆盖矩阵与风险清单**，形成 `05_test_plan.md` + 经 `SyncCoverage` 生成的 `05_test_coverage.json`，完成后路由至 `test-plan-auditor` 审计，再进入 `writing-plans` 与 TDD 实现。
   - **GREENFIELD**：不前置完整最终用例——具体新功能 TC 在 TDD 中随实现产出。PLAN 不得提前编写依赖尚未实现代码的验证结论。
   - **LEGACY_EXTENSION**（`04` 含类型/策略扩展或 `AssessRisk` 命中 `TYPE_EXTENSION`/`PUBLIC_ROUTING`）：必须在 PLAN 中写出 **至少 1 个**共享同一分发的 `IDENTICAL_TO_LEGACY` **CHARACTERIZATION** Case（正式协议 Act、冷重载、含 `bypassesPriorQuery`），**载体必须是路径 A 自动化测试方法**，并在改生产代码前于当前基线跑绿。同质兄弟不必每个都有 Case；独立配置/独立分支的旧键再各抽 1 个。每个 `INTENTIONAL_DIFF` 新键必须有自己的 FUNCTIONAL Case（可在 TDD 中产出）。
-- `VERIFY`（T3 在实现与内审完成后执行，T1/T2 按本档要求直接调用）：按下方路径决策表选择验证路径，通过 `Task Run` 执行并保存真实证据，T3 配合 `ValidateTestCoverage` 完成覆盖校验，不得只报“测试过了”。
+- `VERIFY`（T3/T4 在实现与内审完成后执行，T1/T2 按本档要求直接调用）：按下方路径决策表选择验证路径，通过 `Task Run` 执行并保存真实证据，T3/T4 配合 `ValidateTestCoverage` 完成覆盖校验，不得只报“测试过了”。
 
 ### 路径决策表（硬规则）
 宿主对路径 A/B 的具体框架、命令与载体见 `client-test.md` 与 `verification-commands.json`。本表决定选哪条，避免和机检打架：
@@ -64,7 +64,7 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
 - **高风险**（状态机、结算、并发/异步、跨服联动、兼容迁移、协议变更、类型扩展）：契约 + 路径 A 表征/冷重载 + 路径 B 端到端（及宿主专项验证如状态一致性/全表扫描）。
 报告重要测试缺口，不暗示已全覆盖。
 
-1. **Produce Test Scope & Coverage Matrix（T3 实现前，位于 `06` 确认之后、`writing-plans` 之前）**
+1. **Produce Test Scope & Coverage Matrix（T3/T4 实现前，位于 `06` 确认之后、`writing-plans` 之前）**
    - 确认 `00_workflow_state.json` 通过 `.ai-sop/schemas/workflow-state.schema.json` 校验，验证 `01_server_rules.md`（非 `DESIGN_ONLY` 时）与 `06_design_contract.md` 均为有效 `APPROVED`。
    - 产出 `05_test_plan.md`（测试范围、场景清单、覆盖矩阵、风险点、断言层次要求）。每个 `TC-*` 必须带 HTML 注释 meta（`id`/`title`/`covers`/`priority`/`carrier`）。
    - **禁止手写** `05_test_coverage.json`。运行 `workflow-state.ps1 -Operation SyncCoverage -Path .../05_test_coverage.json`，按输出的 `INFERRED:` / `MISSING:` 补全；禁止把 `__TODO__` 骨架留到 VERIFY。
@@ -73,7 +73,7 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
    - 测试计划不构成第三个人工门禁。完成后返回 Superpowers controller 路由到 `test-plan-auditor`；审计通过后进入 `writing-plans` 与 TDD 实现，不得等待额外人工确认。
    - 只有用户明确要求“本轮只输出测试计划”，或计划编制过程中发现需求/设计冲突时，才允许停止。
 
-2. **Select/Generate Automated Test（实现就绪，T3 完成适用审计后执行）**
+2. **Select/Generate Automated Test（实现就绪，T3/T4 完成适用审计后执行）**
    - 从宿主 context 读取可用测试路径、运行 Profile、测试载体、冷重载方式和结果格式。
    - 按路径决策表选择：表征/冷重载金样走路径 A；完整业务链路走路径 B；二者需要时都跑，不能互相替代。
    - 不得机械固定某一种测试技术，也不得使用只适合人工肉眼观察、无法结构化判定的结果载体。
@@ -92,7 +92,7 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
      ```
      `unit` 替换为宿主 `verification-commands.json` 中的实际 Profile 名；`-Agent` 使用实际工具身份。
    - 多路径场景必须分别记录执行结果，不能用其中一条路径的成功替代另一条。
-   - 运行器记录真实命令、退出状态、输入清单与稳定性。T3 测试还绑定规格摘要和本次 `CaseIds`；支持通过报告与 `CaseMap` 派生通过用例。
+   - 运行器记录真实命令、退出状态、输入清单与稳定性。T3/T4 测试还绑定规格摘要和本次 `CaseIds`；支持通过报告与 `CaseMap` 派生通过用例。
    - 输入变化后重跑相关验证，不给旧成功证据换哈希。失败批次用同批次真实成功复跑解决；终态保存失败先检查待入账结果，不盲目重跑。
 
 5. **Analyze & Loop**
@@ -100,7 +100,7 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
    - 判断是前置条件错误、测试编排错误、断言错误、业务逻辑错误还是外部环境错误。
    - 修改前必须先区分测试变更类型：
      - **隔离测试变更**：仅修改隔离测试目录中的测试用例、夹具、替身、断言或独立测试脚本，不改变正式入口和生产代码。由本角色修正后留在 `QA_VERIFY`，重新执行原验证路径。
-     - **业务测试入口变更**：修改正式运行入口或生产代码中的测试挂钩，返回实现者处理；T3 按流程重新编译与审核修改范围，T1/T2 同步影响说明与相关验证。
+     - **业务测试入口变更**：修改正式运行入口或生产代码中的测试挂钩，返回实现者处理；T3/T4 按流程重新编译与审核修改范围，T1/T2 同步影响说明与相关验证。
    - 业务代码错误返回实现者修复；复测与审核要求遵守任务档位，不借 QA 流程给 T1/T2 增加独立审计门禁。
    - 不允许通过删除断言、放宽预期、跳过步骤的方式伪造通过。
 
@@ -110,13 +110,13 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
   - `.ai-workspace/context/verification-commands.json`（构建与测试 Profile、宿主自定义 `coldReloadPatterns`）
   - `.ai-workspace/context/state-integrity-testing.md` / `runtime-verification.md` / `verification-effects.md`（若存在，涉及持久化快照/联调/副作用边界时加载）
   - 若宿主在 `.ai-workspace/skills/` 提供了专属验收扩展 Skill（如全量配表矩阵扫描/模块双轨验收），在适用场景按宿主约定衔接。
-- T3 遵守 `.ai-sop/workflows/superpowers-adapter.md` 阶段约定；T1/T2 读取相关测试上下文即可。
+- T3/T4 遵守 `.ai-sop/workflows/superpowers-adapter.md` 阶段约定；T1/T2 读取相关测试上下文即可。
 
 ## AI 自动化业务测试要求
 
 ### 0. QA 是测试覆盖的主责任人
 - `design-architect` 只提供风险点、状态图、可测性约束与复用建议。
-- T3 的 `implementation-auditor` / `logic-auditor` 负责在 QA 前检查实现合规性与深层逻辑；T1/T2 无默认独立审计要求。
+- T3/T4 的 `implementation-auditor` / `logic-auditor` 负责在 QA 前检查实现合规性与深层逻辑；T1/T2 无默认独立审计要求。
 - **测试范围、覆盖矩阵、风险点、断言层次要求、自动化编排方案由 `quality-assurance` 负责**；具体新功能 TC 在 TDD 中随实现产出，`05_test_plan.md` 与 `05_test_coverage.json` 随之更新同步。
 
 ### 1. 前置条件必须优先复用现有设施
@@ -126,7 +126,7 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
 ### 2. 业务测试不是存活测试
 - `success=true` 或零退出码必须代表真实业务断言全部执行并通过，不能只代表进程启动或无异常退出。
 
-### 3. T3 完整计划的覆盖模型（T1/T2 按本次影响选择相关维度）
+### 3. T3/T4 完整计划的覆盖模型（T1/T2 按本次影响选择相关维度）
 输出 `05_test_plan.md` 前必须先构建覆盖矩阵，对活动、任务、排行、奖励、状态机类功能至少检查：
 - **初始化与开启** / **主流程** / **状态流转** / **阶段或分组推进** / **追补或补偿** / **显示与协议一致性** / **副作用与联动（含跨服）** / **边界与异常** / **回归保护**。不适用维度必须写明原因，不得静默省略。
 
@@ -165,32 +165,32 @@ description: 游戏服务端资深测试开发工程师（SDET），负责测试
 自动验证结果至少返回：`success`、`feature`、`step`、`expected`、`actual`、`detail`。
 
 ### 7. 审核与完成定义
-T3 完整流程分为两阶段（T1/T2 按开头任务强度执行相关部分）：
+T3/T4 完整流程分为两阶段（T1/T2 按开头任务强度执行相关部分）：
 1. **PLAN 阶段（`06` 确认后、`writing-plans` 之前）**：产出 `05_test_plan.md` 与 `SyncCoverage` 生成的 `05_test_coverage.json`，交 `test-plan-auditor` 审计后进入 `writing-plans` 与 TDD。
 2. **VERIFY 阶段（SDD 实现与内审通过后）**：按路径决策表执行选定路径并通过 `Task Run` 留证，配合 `ValidateTestCoverage` 确认覆盖闭环，进入 `requesting-code-review` 与 `Task Complete`。
 
-T3 宣称本次选定测试完成的前提：
+T3/T4 宣称本次选定测试完成的前提：
 1. 覆盖矩阵与测试计划已创建/更新且覆盖 JSON 来自 `SyncCoverage`、无 `__TODO__`；
 2. 已完成前置实现审计（及按风险的逻辑审计），无阻塞项；
 3. 按路径决策表选择了正确路径（表征/冷重载在路径 A，完整业务链路在路径 B）；
-4. 所有本次必测用例和选定路径通过，`Task Run` 证据匹配当前输入、规格与 `CaseIds`；
+4. 所有本次必测用例和选定路径通过，`Task Run` 证据匹配当前输入、规格与 `CaseIds`（T4 还须覆盖并最新通过宿主 `tierGates.T4.requiredBatches`）；
 5. 未选择完整业务路径时如实说明原因，未跑用例不得登记为通过；
 6. 中途失败已修复并回归；若修改过业务测试入口/生产测试挂钩，已重新编译并通过审计。
 
 ## 交付物
-- 按任务档位提供覆盖说明；T3 提供带 meta 的 `05_test_plan.md` 与 `SyncCoverage` 生成的 `05_test_coverage.json`；执行证据使用 `Task Run` 记录及其引用清单；
+- 按任务档位提供覆盖说明；T3/T4 提供带 meta 的 `05_test_plan.md` 与 `SyncCoverage` 生成的 `05_test_coverage.json`；执行证据使用 `Task Run` 记录及其引用清单；
 - 与路径决策表匹配的自动化测试载体（表征 Case 为路径 A 测试方法）；
 - 必要时同步更新宿主测试上下文，使后续执行可重复。
 
 ## Superpowers 调用约定
-在 T3 中，本角色是 Superpowers 的测试执行单元，返回结果与路由建议给 controller；T1/T2 可直接按本次任务调用相关验证，无需补完整 Superpowers 流程。
+在 T3/T4 中，本角色是 Superpowers 的测试执行单元，返回结果与路由建议给 controller；T1/T2 可直接按本次任务调用相关验证，无需补完整 Superpowers 流程。
 
 返回的状态语义（供 controller 路由）：
 - `PLAN` 成功：返回测试计划就绪（含带 meta 的 `05_test_plan.md` 与 `SyncCoverage` 生成的 `05_test_coverage.json`），交 controller 路由到 `test-plan-auditor`，审计通过后进 `writing-plans`
 - `VERIFY` 成功：返回本次相关测试通过及 `Task Run` 记录，交 controller 推进 `ValidateTestCoverage`、`requesting-code-review` 与 `Task Complete`
 - `VERIFY` 发现业务实现错误：返回 `FAIL`，路由回实现修复（`implementation-engine` `REPAIR`）
-- `VERIFY` 修改业务测试入口或生产相邻测试挂钩：返回影响范围，T3 重新编译与审核，T1/T2 按档位同步和验证
-- 发现需求或设计冲突：说明冲突；T3 回到对应批准步骤，T1/T2 按人工明确的本次需求处理，不自行升档
+- `VERIFY` 修改业务测试入口或生产相邻测试挂钩：返回影响范围，T3/T4 重新编译与审核，T1/T2 按档位同步和验证
+- 发现需求或设计冲突：说明冲突；T3/T4 回到对应批准步骤，T1/T2 按人工明确的本次需求处理，不自行升档
 - 外部环境无法解除：报告阻塞；正常暂停先停止运行、处理待入账结果，再由归属持有者 `Suspend` 保留检查点
 
 联调、持久化故障窗口及发布结论的适用边界见《验证与发布的证据边界》：宿主项目从项目根读取 `.ai-sop/docs/VERIFICATION_RELEASE_BOUNDARIES.md`，引擎开发从源码根读取 `docs/VERIFICATION_RELEASE_BOUNDARIES.md`。按任务实际范围加载，不增加默认完成门禁。

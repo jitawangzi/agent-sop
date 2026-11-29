@@ -2352,125 +2352,6 @@ function Get-WorkspaceColdReloadPatterns {
     return [string[]]$patterns.ToArray()
 }
 
-function Get-AiSopT4HostGateEvaluation {
-    param(
-        [Parameter(Mandatory)]$Task,
-        [Parameter(Mandatory)][string]$WorkspaceRoot,
-        [string]$SpecDirectory = ''
-    )
-    $failures = [System.Collections.Generic.List[string]]::new()
-    $checks = [System.Collections.Generic.List[string]]::new()
-
-    if ([string]::IsNullOrWhiteSpace($WorkspaceRoot)) {
-        $failures.Add('T4_HOST_GATES_UNAVAILABLE: workspace root unresolved')
-        $checks.Add('[X] T4 宿主必过批次: 工作区未解析')
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-
-    $resolvedRoot = Resolve-PhysicalPathIdentity $WorkspaceRoot
-    if ([string]::IsNullOrWhiteSpace($resolvedRoot)) {
-        $failures.Add('T4_HOST_GATES_UNAVAILABLE: workspace root unresolved')
-        $checks.Add('[X] T4 宿主必过批次: 工作区路径无效')
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-
-    $configPath = Resolve-PhysicalPathIdentity (Join-Path $resolvedRoot '.ai-workspace/context/verification-commands.json')
-    $rootPrefix = $resolvedRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-    if ([string]::IsNullOrWhiteSpace($configPath) -or -not $configPath.StartsWith($rootPrefix, $comparison)) {
-        $failures.Add('T4_HOST_GATES_INVALID: .ai-workspace/context/verification-commands.json path escapes workspace')
-        $checks.Add('[X] T4 宿主必过批次: 配置文件路径越界')
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-    if (-not [IO.File]::Exists($configPath)) {
-        $failures.Add('T4_HOST_GATES_UNCONFIGURED: .ai-workspace/context/verification-commands.json missing; T4 requires tierGates.T4.requiredBatches')
-        $checks.Add('[X] T4 宿主必过批次: 未配置 verification-commands.json')
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-
-    $raw = [IO.File]::ReadAllText($configPath)
-    $schemaPath = if ($SchemaRoot) { Join-Path $SchemaRoot 'verification-commands.schema.json' } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/verification-commands.schema.json' }
-    $schemaValid = $false
-    try {
-        $schemaValid = [bool]($raw | Test-Json -SchemaFile $schemaPath -ErrorAction Stop)
-    } catch {
-        $schemaValid = $false
-    }
-    if (-not $schemaValid) {
-        $failures.Add('T4_HOST_GATES_INVALID: .ai-workspace/context/verification-commands.json failed schema validation')
-        $checks.Add('[X] T4 宿主必过批次: verification-commands.json Schema 校验失败')
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-
-    $config = ConvertFrom-AiSopWorkflowJson $raw -AsHashtable
-    $t4Config = if ($config.tierGates -is [Collections.IDictionary]) { $config.tierGates['T4'] } else { $null }
-    $requiredBatches = if ($t4Config -is [Collections.IDictionary] -and $t4Config.Contains('requiredBatches')) {
-        @($t4Config['requiredBatches'] | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
-    } else {
-        @()
-    }
-    if (-not $requiredBatches.Count) {
-        $failures.Add('T4_HOST_GATES_UNCONFIGURED: tierGates.T4.requiredBatches is missing or empty in .ai-workspace/context/verification-commands.json')
-        $checks.Add('[X] T4 宿主必过批次: 未配置 tierGates.T4.requiredBatches')
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-
-    $snapshot = $null
-    try {
-        $snapshot = Get-AiSopValidationSnapshot $resolvedRoot $script:TaskValidationContext
-    } catch {
-        $failures.Add("T4_INPUT_SNAPSHOT_UNAVAILABLE: $($_.Exception.Message)")
-        $checks.Add("[X] T4 宿主必过批次: 无法获取当前工作区输入摘要 ($($_.Exception.Message))")
-        return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-    }
-
-    $specDigest = $null
-    if ($SpecDirectory) {
-        try { $specDigest = Get-AiSopTaskSpecDigest $SpecDirectory $script:TaskValidationContext } catch {
-            $failures.Add($_.Exception.Message)
-            $checks.Add("[X] T4 宿主必过批次: 规格摘要校验失败 ($($_.Exception.Message))")
-            return [pscustomobject]@{ Failures = $failures.ToArray(); Checks = $checks.ToArray() }
-        }
-    }
-
-    foreach ($batchName in $requiredBatches) {
-        $batchKey = [string]$batchName
-        $matching = @($Task.verifications | Where-Object { $_.batch -ceq $batchKey })
-        if (-not $matching.Count) {
-            $failures.Add("T4_REQUIRED_BATCH_MISSING: required batch '$batchKey' has no record in task.verifications")
-            $checks.Add("[X] T4 宿主必过批次 '$batchKey': 缺失验证记录")
-            continue
-        }
-        $batchFailures = [System.Collections.Generic.List[string]]::new()
-        foreach ($group in @($matching | Group-Object kind)) {
-            $latest = @($group.Group)[-1]
-            if ([string]$latest.outcome -cne 'PASSED' -or $latest.exitCode -ne 0) {
-                $batchFailures.Add("T4_REQUIRED_BATCH_FAILED: required batch '$batchKey' ($($latest.kind)) latest run must have outcome=PASSED and exitCode=0 (got outcome='$($latest.outcome)', exitCode=$($latest.exitCode))")
-            }
-            if ($latest.inputsStable -ne $true) {
-                $batchFailures.Add("T4_REQUIRED_BATCH_UNSTABLE: required batch '$batchKey' ($($latest.kind)) latest run has inputsStable=$($latest.inputsStable)")
-            }
-            if ([string]$latest.inputDigest -cne $snapshot.digest) {
-                $batchFailures.Add("T4_REQUIRED_BATCH_STALE: required batch '$batchKey' ($($latest.kind)) inputDigest does not match current workspace snapshot (rerun required)")
-            }
-            if ($latest.kind -eq 'test' -and $SpecDirectory -and $specDigest -and [string]$latest.specDigest -cne $specDigest) {
-                $batchFailures.Add("T4_REQUIRED_BATCH_STALE_SPEC: required batch '$batchKey' (test) specDigest does not match current specification")
-            }
-        }
-        if ($batchFailures.Count -eq 0) {
-            $checks.Add("[v] T4 宿主必过批次 '$batchKey': 最新记录 PASSED (exitCode=0, inputsStable=true, inputDigest=CURRENT)")
-        } else {
-            foreach ($bf in $batchFailures) { $failures.Add($bf) }
-            $checks.Add("[X] T4 宿主必过批次 '$batchKey': $($batchFailures -join '; ')")
-        }
-    }
-
-    return [pscustomobject]@{
-        Failures = $failures.ToArray()
-        Checks = $checks.ToArray()
-    }
-}
-
 function Test-SourceHasStorageReload {
     param(
         [string]$Text,
@@ -6109,9 +5990,9 @@ switch ($Operation) {
                     $failures.Add("T4_TASK_ID_REQUIRED: T4 verification requires -TaskId with task.verifications")
                     $checks.Add("[X] T4 宿主必过批次: 缺少 -TaskId，无法校验 task.verifications")
                 } else {
-                    $t4GateResult = Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspaceRoot $wsRoot -SpecDirectory $specDir
-                    foreach ($f in $t4GateResult.Failures) { $failures.Add($f) }
-                    foreach ($c in $t4GateResult.Checks) { $checks.Add($c) }
+                    # T4 failures are already surfaced via Get-AiSopTaskProblems above; append passing [v] lines here.
+                    $t4GateResult = Get-AiSopT4HostGateEvaluation -Task $currentTask -WorkspacePath $wsRoot -SpecDirectory $specDir -ValidationContext $script:TaskValidationContext
+                    foreach ($c in @($t4GateResult.Checks | Where-Object { ([string]$_).StartsWith('[v]', [StringComparison]::Ordinal) })) { $checks.Add($c) }
                 }
             }
         } elseif ($effectiveTier -in @("T1", "T2", "FAST_TRACK")) {

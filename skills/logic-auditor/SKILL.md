@@ -21,12 +21,12 @@ description: 游戏服务端高风险逻辑审计官，专门细查方法级、�
 
 从用户请求或派发说明继承用途、范围与已有任务档位，不因调用本 Skill 自动升级或创建任务。仅请求“审核/看看代码”且未授权修复或交付验收时，按 `REPORT_ONLY` 执行。
 
-- **只读审计（`REPORT_ONLY`）**：读取现有代码、适用文档和已有验证结果；不认领、不修改、不自动启动构建或测试，也不补批准。缺少、失败或过期的编译证据以及缺失/未批准的规格，不阻止静态走查；列出可证实的问题与验证缺口，关键需求依据不足的结论保留不确定性。报告不构成任务完成或 T3 验收。
-- **T1/T2 人工追加审核、`AUTO_REPAIR` 的修复后复审**：按本次明确需求、宿主规范和适用文档审查，不补 T3 批准或整套产物。修复后复审须带回当前改动的编译证据，测试按原档位及用户授权范围执行，不自动增加完整 QA 或另一轮审计。
-- **T3 交付审查**：保留编译、适用需求/设计批准和独立审查要求；不能以只读报告替代此步骤。下列完整交付流程和 QA 路由用于 T3；轻量任务和只读审计遵守本节边界。
+- **只读审计（`REPORT_ONLY`）**：读取现有代码、适用文档和已有验证结果；不认领、不修改、不自动启动构建或测试，也不补批准。缺少、失败或过期的编译证据以及缺失/未批准的规格，不阻止静态走查；列出可证实的问题与验证缺口，关键需求依据不足的结论保留不确定性。报告不构成任务完成或 T3/T4 验收。
+- **T1/T2 人工追加审核、`AUTO_REPAIR` 的修复后复审**：按本次明确需求、宿主规范和适用文档审查，不补 T3/T4 批准或整套产物。修复后复审须带回当前改动的编译证据，测试按原档位及用户授权范围执行，不自动增加完整 QA 或另一轮审计。
+- **T3/T4 交付审查**：保留编译、适用需求/设计批准和独立审查要求；不能以只读报告替代此步骤。下列完整交付流程和 QA 路由用于 T3/T4；轻量任务和只读审计遵守本节边界。
 
 ## Position in the Delivery Flow
-T3 完整交付中的标准流程为：
+T3/T4 完整交付中的标准流程为：
 
 `需求分析(可选) -> 人工确认需求 -> 功能设计 -> 设计审查 -> 人工确认设计 -> 测试计划编制(QA) -> 独立测试计划审计 -> 实现计划 -> 功能实现(SDD+TDD) -> 单任务合规审计 -> 高风险逻辑审计(本角色) -> 自动化验证(QA)与覆盖校验 -> 整体收尾审查 -> Task Complete`
 
@@ -35,10 +35,10 @@ T3 完整交付中的标准流程为：
 - 本角色负责**高风险逻辑专项审计**
 - 两者不互相替代，高风险功能作为**两轮连续门禁**
 - 若本轮发现 `BLOCKER` 或 `FAIL` 级逻辑错误，不得进入 `quality-assurance`
-- T3 Complete **不读取**本角色报告文件（与 `implementation-auditor` 相同，见 `docs/QUALITY_GATES.md`）
+- T3/T4 Complete **不读取**本角色报告文件（与 `implementation-auditor` 相同，见 `docs/QUALITY_GATES.md`）
 
 ### Compile Gate（交付审查与修复后复审）[CRITICAL]
-本角色**不是编译器**。T3 交付审查及已授权修复后的复审要求有效编译证据；`REPORT_ONLY` 继续静态走查，按报告规则注明验证缺口，不要求用户先补编译。
+本角色**不是编译器**。T3/T4 交付审查及已授权修复后的复审要求有效编译证据；`REPORT_ONLY` 继续静态走查，按报告规则注明验证缺口，不要求用户先补编译。
 
 上述交付审查/修复后复审的派发包必须含本 Task 的【编译证据】（`command`、`exitCode=0`、成功摘录），且对应当前改动。缺失、过期或 `exitCode≠0`：
 
@@ -197,7 +197,7 @@ T3 完整交付中的标准流程为：
 6. 如涉及静态配置，加载 `.ai-workspace/context/config-rules.md`
 7. `.ai-workspace/context/logic-audit-game-server.md`（若存在，加载宿主专项缺陷模式库）
 
-T3 交付审查必须按现行门禁校验 `00_workflow_state.json`（Schema `.ai-sop/schemas/workflow-state.schema.json`），确认适用批准有效且 SHA-256 匹配。T1/T2 依据本次明确需求与适用文档审查，不要求补 T3 批准。`REPORT_ONLY` 记录文档来源与验证缺口，继续有依据的静态检查。
+T3/T4 交付审查必须按现行门禁校验 `00_workflow_state.json`（Schema `.ai-sop/schemas/workflow-state.schema.json`），确认适用批准有效且 SHA-256 匹配。T1/T2 依据本次明确需求与适用文档审查，不要求补 T3/T4 批准。`REPORT_ONLY` 记录文档来源与验证缺口，继续有依据的静态检查。
 
 确认本次审计模式（含 Mode E 时列出 `entry_points` 与 `type_keys`）、主审对象、预期输入/输出/状态/持久化/回包语义，以及宿主专项缺陷库适用项。
 
@@ -240,13 +240,13 @@ T3 交付审查必须按现行门禁校验 `00_workflow_state.json`（Schema `.a
 禁止输出“已检查逻辑正确性”等空泛结论。
 
 ### Phase 5: Gate Before QA
-本节用于 T3 交付审查。`REPORT_ONLY` 返回报告后停止；T1/T2 已授权修复按原档位完成相关验证。
+本节用于 T3/T4 交付审查。`REPORT_ONLY` 返回报告后停止；T1/T2 已授权修复按原档位完成相关验证。
 - `INDETERMINATE` / `COMPILE_REQUIRED`：不得进入 QA，不算通过。
 - `FAIL` / `BLOCKER` / 标记“QA 前必须修复”：路由回实现修复；业务代码修改后须重编译并重走 `implementation-auditor` 及按风险重走本审计。
 - 审计通过：推荐路由 `QA_VERIFY`，由 controller 推进。
 
 ## Automation Rule [CRITICAL]
-`REPORT_ONLY` 返回报告后停止；T1/T2 复审按“审计用途与档位”执行。T3 交付审查自动闭环：
+`REPORT_ONLY` 返回报告后停止；T1/T2 复审按“审计用途与档位”执行。T3/T4 交付审查自动闭环：
 1. 接收 controller 提供的范围与【编译证据】；无编译证据立即 `INDETERMINATE` + `COMPILE_REQUIRED`。
 2. 审计失败建议回实现修复；修复后经重编译与全局审计再按风险重审。
 3. 审计通过返回路由建议 `QA_VERIFY`，不直接激活实现或 QA。
@@ -256,7 +256,7 @@ T3 交付审查必须按现行门禁校验 `00_workflow_state.json`（Schema `.a
 - 不替代 `implementation-auditor`；`implementation-auditor` 查全局规范/分层/协议/性能/兼容，本角色查方法/分支/状态/链路/并发的深层语义正确性。
 
 ## Scope Guidance
-以下建议用于 T3 风险路由，不自动改变 T1/T2 档位：
+以下建议用于 T3/T4 风险路由，不自动改变 T1/T2 档位：
 - **Must Run**：活动/任务/排行/奖励/结算、复杂状态流转、多分支响应组装、旧系统类型/分支扩展、跨服/异步并发、补偿/重试/旧数据兼容。
 - **Optional**：纯文案、纯注释、无业务逻辑的静态文档调整。
 
@@ -281,7 +281,7 @@ T3 交付审查必须按现行门禁校验 `00_workflow_state.json`（Schema `.a
 ```
 
 ## Superpowers 调用约定
-T3 交付审查由 Superpowers controller 派发并接收路由建议；手动审计和轻量任务向当前调用方返回报告。
+T3/T4 交付审查由 Superpowers controller 派发并接收路由建议；手动审计和轻量任务向当前调用方返回报告。
 - 审计失败：返回 `FAIL`，路由回实现修复
 - 无【编译证据】或未编译：返回 `INDETERMINATE` + 路由建议 `COMPILE_REQUIRED`
 - 审计通过：返回 `PASS`/`PASS_WITH_RISKS`，路由建议 `QA_VERIFY`

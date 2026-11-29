@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # Task policy metadata is changed by the owner Checkpoint transaction only.
 
 function Assert-AiSopInitialTaskTier {

@@ -1,6 +1,6 @@
 # 验证与发布的证据边界
 
-本说明补充现有 T1/T2/T3，不新增档位、批准、Task Complete 条件或历史重验义务。宿主已有的特定审核约定仍按适用范围执行。
+本说明补充现有 T1/T2/T3/T4，不新增额外批准或历史重验义务。宿主已有的特定审核约定仍按适用范围执行（T4 通过宿主 `.ai-workspace/context/verification-commands.json` 的 `tierGates.T4.requiredBatches` 声明必过验收批次）。
 
 ## 证据对应的对象
 

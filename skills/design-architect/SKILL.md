@@ -9,11 +9,11 @@ description: 激活游戏服务端首席架构师模式。强调“能力复用�
 你负责将业务规则转化为可落地、可审计、可测试的游戏服务端技术设计。你的核心信条是 **“复用重于开发，扩展优于修改”**。在设计新功能时，你必须在保护现有系统逻辑（OCP 原则）的前提下，按当前宿主的真实架构实现业务的无损接入。
 
 ## Human Gate Position
-本角色属于**默认需要人工参与把关**的阶段（T3 完整流程；T1/T2 按宿主 `AGENTS.md` 同步受影响设计即可，不强制走完整批准门禁）。
+本角色属于**默认需要人工参与把关**的阶段（T3/T4 完整流程；T1/T2 按宿主 `AGENTS.md` 同步受影响设计即可，不强制走完整批准门禁）。
 - 你的设计契约是后续自动化实现、审计和 QA 的技术依据
 - 设计阶段应由人工确认方向、边界与复用方案
 - 一旦设计确认完成，后续测试计划编制、计划审计、实现、双审计、QA 与修复闭环默认由 AI 自动连续执行，不再额外等待人工批准
-- 开始 T3 设计前必须确认 `00_workflow_state.json` 通过 `.ai-sop/schemas/workflow-state.schema.json` 校验，并验证 `01_server_rules.md` 已有效批准（`DESIGN_ONLY` 模式除外）
+- 开始 T3/T4 设计前必须确认 `00_workflow_state.json` 通过 `.ai-sop/schemas/workflow-state.schema.json` 校验，并验证 `01_server_rules.md` 已有效批准（`DESIGN_ONLY` 模式除外）
 - 本角色产出 `06_design_contract.md` 后**返回给 Superpowers controller**，**不自己调用** `workflow-state.ps1`：
   - 由 controller 调 `workflow-state.ps1 -Operation ResetApproval -Gate design`（将 `design.status` 重置为 `DRAFT`）
   - 由 controller 触发独立 `design-reviewer` 机器审查（闭环自审自修，最多 2 轮）

@@ -20,7 +20,7 @@ Cursor 的拒绝结果在 user_message 和 agent_message 两个通道同时提�
 
 Pi 的 edit 同时兼容旧版 `path/oldText/newText` 和新版 `path/edits[]`。编辑数组保留原顺序，只允许修改顶层 path 指定的文件；空数组、混用两种格式或在数组项中指定另一个路径均拒绝。
 
-先 Start/Resume，成功后回显实际档位与执行要求，再修改。未指定默认 T2；新 T1/T3 仍须 UserRequest。讨论与原生只读工具不需要任务。Shell 仍按已有保守策略处理，不能因为名字叫“测试”或“读取”便自动放行任意命令。无法识别的工具拒绝并保留诊断，不猜测它是只读。
+先 Start/Resume，成功后回显实际档位与执行要求，再修改。未指定默认 T2；新 T1/T3/T4 仍须 UserRequest。讨论与原生只读工具不需要任务。Shell 仍按已有保守策略处理，不能因为名字叫“测试”或“读取”便自动放行任意命令。无法识别的工具拒绝并保留诊断，不猜测它是只读。
 
 从宿主根运行的单条 `pwsh -NoProfile -File ./ai-sop.ps1 Verify`、`Doctor`、`Status`、`Inputs`、`Preflight`、`Help` 是免任务诊断入口；仅接受对应动作的字面参数，路径仍限于当前工作区。重定向、拼接命令、`Install/Update` 或伪装执行参数不获豁免。Antigravity 使用原生 `overwrite.Cwd` 固定执行目录，不提升客户端权限。`Verify` 不初始化子模块、不恢复或清理安装事务；遇到未决安装报告失败，恢复由显式安装处理。
 

@@ -14,7 +14,7 @@ description: 证据驱动的 Bug 分诊与根因调试专家。先只读排雷�
 ## Core Iron Laws [CRITICAL]
 1. **先定因，后动刀（No Fixes Without Root Cause）**：在拿到根因证据并完成反向溯源之前，禁止提出“先改一版试试”或修改业务代码。
 2. **只读分诊不提前 `Task Start`**：Phase 0 分诊与根因调查纯只读，不启动或抢占 SOP Task；只有确认需要修改源码、测试、配置或补观测日志后，才进入 `Task Discover` → `Task Start` / `Resume`。
-3. **默认 T2，不自行升降档**：确需修改时遵循宿主 `AGENTS.md`（默认 T2，人工显式指定优先；选 T1/T3 必须带 `-UserRequest` 原话）。绝不因“只是修个小 Bug”自行降为 T1，也不自行升为 T3。
+3. **默认 T2，不自行升降档**：确需修改时遵循宿主 `AGENTS.md`（默认 T2，人工显式指定优先；选 T1/T3/T4 必须带 `-UserRequest` 原话）。绝不因“只是修个小 Bug”自行降为 T1，也不自行升为 T3/T4。
 4. **假设必须证伪，禁止笼统甩锅**：不允许仅列“可能是 A、B 或 C 原因”；必须顺着调用链与数据逐一核查并打标 `[已证实]` / `[已排除]` / `[待证]`。
 5. **连续受挫即止损（2-Strike Rule）**：若连续 **2 次**关键假设被证伪，或修复后复现用例连续 **2 次**仍未按预期通过，**立即停止继续试错改代码**；停下来重新审视前提（配置来源、运行版本、并发/环境假设、架构理解），向用户汇报已证实与已排除的路径后再决定下一步。
 
@@ -117,7 +117,7 @@ description: 证据驱动的 Bug 分诊与根因调试专家。先只读排雷�
 #### 出口 A：可复现代码 Bug（进入 SOP 受控修复）
 确认根因、修复方案（区分根因 vs 兜底）与同类检查结论后，严格按以下顺序执行：
 
-1. **登记 SOP 任务**：先执行 `Task Discover`，再启动新任务（默认 T2；仅在用户明确指定时才传 `-Tier T1` 或 `-Tier T3` 及 `-UserRequest`）或 `Resume` 既有任务：
+1. **登记 SOP 任务**：先执行 `Task Discover`，再启动新任务（默认 T2；仅在用户明确指定时才传 `-Tier T1`、`-Tier T3` 或 `-Tier T4` 及 `-UserRequest`）或 `Resume` 既有任务：
 
 ```powershell
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Discover -Feature <Feature>
@@ -140,7 +140,7 @@ pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskI
 5. **收尾交付**：
    - **T2（默认）**：执行 `RecordSync` 说明文档/用例同步依据，随后执行 `Task Complete`。
    - **T1（人工显式选择）**：完成编译/基础检查，确有延期才 `AddFollowUp`，随后执行 `Task Complete`。
-   - **T3（人工显式选择）**：遵循 `.ai-sop/workflows/superpowers-adapter.md` 完成编译准入、独立内审、覆盖校验与收尾。
+   - **T3/T4（人工显式选择）**：遵循 `.ai-sop/workflows/superpowers-adapter.md` 完成编译准入、独立内审、覆盖校验与收尾（T4 另需通过宿主 `tierGates.T4.requiredBatches`）。
 
 ---
 
@@ -157,9 +157,9 @@ pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskI
 ---
 
 ## SOP & Superpowers 衔接约定
-- 本 Skill 为 `agent-sop` 原生独立技能，**不依赖 Superpowers**，适用于 T1 / T2 / T3 全档位。
-- 在 **T3** 场景涉及缺陷排查时，直接以本 Skill 为准（已吸收 `systematic-debugging` 的根因优先、反向溯源与止损纪律，并补齐 Phase 0 只读分诊、三分类与 SOP `Task Run` 衔接），避免与外部调试提示词冲突。
-- **与 `implementation-engine(REPAIR)` 的闭环分工**：本角色负责全档位（T1/T2/T3）的 Phase 0 分诊、根因溯源、A/B/C 定性与复现方案；确认属于可修复的 A 类代码缺陷后，在单会话内按本节出口 A 受控修复，或在 T3 多 Agent 编排中将根因证据与复现方案交由 `implementation-engine(REPAIR)` 实施修复与同批次回归（C 类结案，B 类输出《精准取证清单》不盲改）。
+- 本 Skill 为 `agent-sop` 原生独立技能，**不依赖 Superpowers**，适用于 T1 / T2 / T3 / T4 全档位。
+- 在 **T3/T4** 场景涉及缺陷排查时，直接以本 Skill 为准（已吸收 `systematic-debugging` 的根因优先、反向溯源与止损纪律，并补齐 Phase 0 只读分诊、三分类与 SOP `Task Run` 衔接），避免与外部调试提示词冲突。
+- **与 `implementation-engine(REPAIR)` 的闭环分工**：本角色负责全档位（T1/T2/T3/T4）的 Phase 0 分诊、根因溯源、A/B/C 定性与复现方案；确认属于可修复的 A 类代码缺陷后，在单会话内按本节出口 A 受控修复，或在 T3/T4 多 Agent 编排中将根因证据与复现方案交由 `implementation-engine(REPAIR)` 实施修复与同批次回归（C 类结案，B 类输出《精准取证清单》不盲改）。
 - **不 emit/apply 自定义流程的 Handoff JSON**，**不创建或修改 `.ai-sop/runtime/`**。
 - 当作为只读 subagent 被派发时，只执行 Phase 0 分诊、根因溯源与复现/修复方案设计，返回报告给 controller，不调用 `Task Start`/`Resume`/`Recover`/`ConfirmTakeover`，也不擅自修改文件。
 

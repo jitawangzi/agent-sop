@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 function Get-AiSopValidTaskTiers {
     return @('T1', 'T2', 'T3', 'T4')

@@ -1,6 +1,6 @@
 # Superpowers 自动化开发指南
 
-> **任务模式更新**：新修改优先使用 `ai-sop.ps1 Task`。默认 T2，人工指定优先。T1/T2/T3 属于本次修改，不由风险关键词或历史功能产物自动决定。未带 taskId 的旧命令仍保留兼容语义，下面的旧功能级证据说明不覆盖任务模式。
+> **任务模式更新**：新修改优先使用 `ai-sop.ps1 Task`。默认 T2，人工指定优先。T1/T2/T3/T4 属于本次修改，不由风险关键词或历史功能产物自动决定。未带 taskId 的旧命令仍保留兼容语义，下面的旧功能级证据说明不覆盖任务模式。
 
 ## 日常最短路径
 
@@ -13,6 +13,7 @@
 | T1 | Start / Resume → 修改 → Run 编译/基础检查 → Complete；确有延期时，在 Complete 前记 FollowUp |
 | T2 | Start / Resume → 修改并同步受影响规格/用例 → Run 编译和相关测试 → RecordSync → Complete |
 | T3 | Start / Resume → 需求设计、审查、实现及覆盖等完整流程 → Run 和适用的证据绑定 → Complete |
+| T4 | 完整继承 T3 流程与门禁，并在 Complete 额外强制校验宿主 `tierGates.T4.requiredBatches` 全部最新通过（未配置则 fail-closed 拦截） |
 
 Complete 内含本档完成校验，成功才保存 DONE、释放归属。Verify 用于想提前列出缺项时；日常无需固定执行 Verify → Status → Complete。Complete 失败按实际缺项修复，条件未变时不重复尝试。长任务重要节点按需 Checkpoint；准备暂停直接 Suspend 并带 NextAction / Notes，保存进度并释放占用。
 
@@ -26,17 +27,22 @@ DONE/CANCELLED 默认显示 `HISTORICAL_NOT_RECHECKED`，保留已记录的终�
 
 正常切换 Agent 用 Resume。异常中断、本地 owner 丢失、或接收到没有本地 owner 的 ACTIVE 任务时，先 InspectRecovery，再按诊断 `Task -Operation Recover`，恢复为 PAUSED 后 Resume。Recover 不把任务标成完成，不导入其他工作区的权限。若原会话仍标记 ACTIVE/IDLE，先确认旧 Agent 已停止，再显式使用 `-ForceRecovery -Notes "恢复原因"`；本机验证进程还在运行时，即使带该参数也会拒绝恢复。旧 ForceRelease 也会同步暂停任务、清除原会话绑定，使用同一事务。
 
-Start、Resume（含旧 owner 收编、同会话续接及跨会话转移）、会话绑定和 ChangeTier 都会在同功能归属锁内检查其他 ACTIVE 任务。同工作区同功能仍串行；不同工作区允许同功能 T1/T2 互相并行、T3 与 T1/T2 并行，T3 + T3 暂不支持。新记录保存执行来源，外部 ACTIVE 只作同步观察；旧记录缺来源时仍保守拒绝。`TASK_ACTIVE_CONFLICT:<taskId>` 表示本地或来源不明的占用，`TASK_PARALLEL_T3_UNSUPPORTED:<taskId>` 表示已同步可见的 T3 冲突。冲突不阻止 Suspend、Cancel 或 Recover，无需补旧完成门禁。无跨机器实时锁，未同步冲突不能自动探测；操作、限制及误开双 T3 的恢复见 [有限并行](docs/PARALLEL_TASKS.md)。
+Start、Resume（含旧 owner 收编、同会话续接及跨会话转移）、会话绑定和 ChangeTier 都会在同功能归属锁内检查其他 ACTIVE 任务。同工作区同功能仍串行；不同工作区允许同功能 T1/T2 互相并行、T3/T4 与 T1/T2 并行，T3/T4 与 T3/T4 并行暂不支持。新记录保存执行来源，外部 ACTIVE 只作同步观察；旧记录缺来源时仍保守拒绝。`TASK_ACTIVE_CONFLICT:<taskId>` 表示本地或来源不明的占用，`TASK_PARALLEL_T3_UNSUPPORTED:<taskId>` 表示已同步可见的 T3/T4 冲突。冲突不阻止 Suspend、Cancel 或 Recover，无需补旧完成门禁。无跨机器实时锁，未同步冲突不能自动探测；操作、限制及误开双 T3 的恢复见 [有限并行](docs/PARALLEL_TASKS.md)。
 
 Task Verify 和 Complete 使用相同的批准文件定位规则：优先 `00_workflow_state.json`，不存在时兼容 `workflow-state.json`。带 TaskId 的 T3 AssessRisk 在任务基线缺失、损坏或无法读取时返回 JSON，包含 `TASK_SCOPE_UNAVAILABLE` 和实际原因；此时 `changeSetDigest` 为 null，不能解释为“无变化”。该诊断不改任务档位、归属或批准记录。
 
 跨会话 Resume 遇到仍为 ACTIVE/IDLE 的旧会话，需要 `-ConfirmTakeover`，记录有意交接。用户已明确要求切换且旧 Agent 已停止时直接使用，不重复询问；普通 Checkpoint 不会借用旧 owner 的会话身份。Task 写操作可从唯一的 CODEX_SESSION_ID / ANTIGRAVITY_SESSION_ID 推断 Agent，否则显式传 `-Agent`。没有原生会话环境变量的 CLI 应为同一次会话设置稳定的 `AI_SESSION_ID`，跨进程调用保持一致；不能用读取 owner 的方式冒充该会话。
 
-宿主可在 `.ai-workspace/context/verification-commands.json` 配置常用命令（由项目上下文仓库管理）：
+宿主可在 `.ai-workspace/context/verification-commands.json` 配置常用命令与 T4 声明式门禁（由项目上下文仓库管理）：
 
 ```json
 {
   "schemaVersion": "1.0",
+  "tierGates": {
+    "T4": {
+      "requiredBatches": ["live-acceptance"]
+    }
+  },
   "commands": {
     "build": {
       "kind": "compile",
@@ -54,7 +60,7 @@ Task Verify 和 Complete 使用相同的批准文件定位规则：优先 `00_wo
 }
 ```
 
-脚本由宿主提供。执行 `Task -Operation Run -Feature Example -TaskId fix-1 -Agent CODEX -Profile build` 即可调用；配置采用参数数组，工作目录固定为宿主根目录。T3 测试配置可加 `caseIds`。Profile 不与显式 Kind/Executable/Arguments/Batch/CaseIds/JUnitReports/CaseMap 混用，避免实际命令与配置不一致；超时可用 `-TimeoutSeconds` 覆盖，0 表示不限制。
+脚本由宿主提供。执行 `Task -Operation Run -Feature Example -TaskId fix-1 -Agent CODEX -Profile build` 即可调用；配置采用参数数组，工作目录固定为宿主根目录。T3/T4 测试配置可加 `caseIds`。若启用 T4，宿主须在 `tierGates.T4.requiredBatches` 声明必过批次名（每个批次建议对应单一 `kind`），未配置或为空时 T4 `Complete` 按 `T4_HOST_GATES_UNCONFIGURED` 拦截。Profile 不与显式 Kind/Executable/Arguments/Batch/CaseIds/JUnitReports/CaseMap 混用，避免实际命令与配置不一致；超时可用 `-TimeoutSeconds` 覆盖，0 表示不限制。
 
 Start、Resume、ChangeTier 成功后从已登记任务回显 `TASK_TIER`、档位来源和交付要求；它供 Agent 在首次修改前向用户说明，不要求用户确认。旧任务缺少选择记录时显示来源未记录，不能补造人工原话。Resume、Suspend、Cancel、Complete 另输出 Feature、taskId、档位、任务状态与归属结果，无需再跑 Status 确认。反馈表示本次操作已完成，不代替未来时刻的状态查询；失败不输出成功摘要，底层 owner 兼容接口不变。
 

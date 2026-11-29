@@ -50,7 +50,7 @@ function Guard([string]$ws) {
 try {
     $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:AI_SOP_SKIP_OWNER_GUARD='0'; $env:SERVER_NEW_SKIP_OWNER_GUARD='0'
     # 两个方向都要检查，不能只允许轻档在 T3 之后启动。
-    foreach ($pair in @('T1,T1','T1,T2','T2,T1','T2,T2','T3,T1','T3,T2','T1,T3','T2,T3')) {
+    foreach ($pair in @('T1,T1','T1,T2','T2,T1','T2,T2','T3,T1','T3,T2','T1,T3','T2,T3','T4,T1','T4,T2','T1,T4','T2,T4')) {
         $tiers=$pair.Split(','); $a=New-Workspace ($pair.Replace(',','-')+'-a'); $b=New-Workspace ($pair.Replace(',','-')+'-b')
         Start-Task $a one $tiers[0]; Sync-Task $a $b one
         $foreign=[IO.File]::ReadAllText((Get-AiSopTaskPath (Spec $b) one))
@@ -73,6 +73,9 @@ try {
     $a=New-Workspace 'visible-a'; $b=New-Workspace 'visible-b'
     Start-Task $a one T3; Sync-Task $a $b one
     Fails { Start-Task $b denied T3 } 'TASK_PARALLEL_T3_UNSUPPORTED:one'
+    $c=New-Workspace 'visible-c'; $d=New-Workspace 'visible-d'
+    Start-Task $c t4one T4; Sync-Task $c $d t4one
+    Fails { Start-Task $d t4two T4 } 'TASK_PARALLEL_T3_UNSUPPORTED:t4one'
     Assert (-not (Test-Path -LiteralPath (Get-AiSopTaskPath (Spec $b) denied))) 'Rejected Start created a task'
     Start-Task $b two T2
     $before=[IO.File]::ReadAllText((Get-AiSopTaskPath (Spec $b) two))

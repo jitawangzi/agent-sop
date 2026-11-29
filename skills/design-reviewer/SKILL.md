@@ -122,7 +122,7 @@ brainstorming（需求 → 人工确认 01 → design-architect 产出 06）
 - `behaviorVariants` 必须登记兄弟键（或 `excludedWithReason`）。这是声明表。同质共享一条分发的旧键可都标 `IDENTICAL_TO_LEGACY`；测试计划只抽 1–2 个代表即可，缺声明表或变更 enum 漏列兄弟键 = `BLOCKER`。新类型 `INTENTIONAL_DIFF` 不得用"旧类型抽样"代替自己的主路径 Case。
 - `N_A` / `INHERITED` / `TOUCHED` 必须带可定位证据（`Class#method`、源文件或 `typeKey`）。套话（`n/a`、`不适用`、`主路径已覆盖`）或变更 enum 漏列兄弟键 = `BLOCKER`。
 - 缺表、缺产物或切面未穷尽 = `BLOCKER`。实现期 `VerifyCompletion` 会再次机器校验；设计审查不得把该债留到编码之后才发现。
-- 绿场 T3（未命中类型/策略扩展或公共分发）缺 `04_change_impact.json` 不构成 `BLOCKER`。
+- 绿场 T3/T4（未命中类型/策略扩展或公共分发）缺 `04_change_impact.json` 不构成 `BLOCKER`。
 
 ## 审查范围 C：已知游戏服务端设计期缺陷模式（逐条对照）
 
@@ -163,7 +163,7 @@ brainstorming（需求 → 人工确认 01 → design-architect 产出 06）
 
 ## 输出格式
 
-审查者只把以下结构化结论返回给 Superpowers controller，不自行落盘。controller 确认本次审查的 06 版本未改变后，将原结论写入功能目录 `07_design_review.md`，核实并填写规范化 SHA-256 与独立派发证据，不得把 `NEEDS_FIX` 改成通过；审查期间 06 已改变则重新派发。`VerifyCompletion` 仍读取此文件；无文件、状态不是 `PASS` / `PASS_WITH_WARNINGS`、或 `审查对象 sha256` 与当前 `06_design_contract.md` 不一致则 T3 不能 Complete。机器 vs 自报分层见 `docs/QUALITY_GATES.md`。
+审查者只把以下结构化结论返回给 Superpowers controller，不自行落盘。controller 确认本次审查的 06 版本未改变后，将原结论写入功能目录 `07_design_review.md`，核实并填写规范化 SHA-256 与独立派发证据，不得把 `NEEDS_FIX` 改成通过；审查期间 06 已改变则重新派发。`VerifyCompletion` 仍读取此文件；无文件、状态不是 `PASS` / `PASS_WITH_WARNINGS`、或 `审查对象 sha256` 与当前 `06_design_contract.md` 不一致则 T3/T4 不能 Complete。机器 vs 自报分层见 `docs/QUALITY_GATES.md`。
 
 ```text
 ## 设计方案审查结论
@@ -191,11 +191,11 @@ INFO:
 - PASS_WITH_WARNINGS：仅剩 MINOR/INFO，可交人工确认。
 - NEEDS_FIX：<需回 design-architect 修正的具体问题清单>，修正后重审。
 
-### 独立派发证据（STRICT 工具跑 T3 时必填，防自审冒充独立审查）
+### 独立派发证据（STRICT 工具跑 T3/T4 时必填，防自审冒充独立审查）
 - subagent_type：本次派发使用的独立 subagent 类型（如 design-reviewer，须 ≠ controller 上下文）
 - subagent session/run id：独立 subagent 会话标识
 - transcript 路径或证据引用：证明本次审查在独立上下文执行（非同会话自审）
-- 无此证据 = 视为同上下文自审，T3 独立审查失效，降级处理。
+- 无此证据 = 视为同上下文自审，T3/T4 独立审查失效，降级处理。
 ```
 
 ## 与其他角色的边界

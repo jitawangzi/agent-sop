@@ -177,6 +177,7 @@ if ($Operation -eq 'Resume' -and -not $TaskId -and $owner -and $owner.status -eq
         Write-AiSopTaskOperationResult Resume $Feature $TaskId $registeredTask.tier
         if ($NativeSessionId) { Write-Output "TASK_SESSION: -Agent $Agent -NativeSessionId '$NativeSessionId'" }
         Write-AiSopTaskTierSummary $registeredTask
+        Write-AiSopT4HostGateAdvisory $registeredTask $WorkspacePath
     } catch { Write-Warning "TASK_RESUME_FEEDBACK_UNAVAILABLE: Resume succeeded; use Status to inspect the registered tier. $($_.Exception.Message)" -WarningAction Continue }
     Write-AiSopFollowUpReminder $WorkspacePath $Feature
     exit 0
@@ -225,6 +226,7 @@ if ($Operation -eq 'Resume') {
         Write-AiSopTaskOperationResult Resume $Feature $TaskId $registeredTask.tier
         if ($NativeSessionId) { Write-Output "TASK_SESSION: -Agent $Agent -NativeSessionId '$NativeSessionId'" }
         Write-AiSopTaskTierSummary $registeredTask
+        Write-AiSopT4HostGateAdvisory $registeredTask $WorkspacePath
     } catch { Write-Warning "TASK_RESUME_FEEDBACK_UNAVAILABLE: Resume succeeded; use Status to inspect the registered tier. $($_.Exception.Message)" -WarningAction Continue }
     Write-AiSopFollowUpReminder $WorkspacePath $Feature
     exit 0

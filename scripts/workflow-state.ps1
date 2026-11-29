@@ -2855,6 +2855,7 @@ function Get-SemanticRiskAssessment {
     if ($TaskId -and $SpecDir) {
         $scopeTask=Read-AiSopTask $SpecDir $TaskId
         try { $taskDelta=Get-AiSopTaskChanges $scopeTask $WorkspaceRoot $script:TaskValidationContext -FromStart:(-not (Test-AiSopIsFullTier $scopeTask.tier)); $Baseline=$scopeTask.baseline.revision }
+        # MinRequiredTier reports the minimum required tier ('T3') rather than the task's declared tier ('T3'/'T4').
         catch { return [pscustomobject]@{TriggersHit=@('TASK_SCOPE_UNAVAILABLE');Details=@($_.Exception.Message);MinRequiredTier=$(if (Test-AiSopIsFullTier $scopeTask.tier) { 'T3' } else { $null });HasHighRisk=$(if (Test-AiSopIsFullTier $scopeTask.tier) { $true } else { $null });Baseline=$scopeTask.baseline.revision} }
     }
     # 1. Resolve baseline from authoritative state or VCS

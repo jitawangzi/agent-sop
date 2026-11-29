@@ -12,8 +12,10 @@ function Test-AiSopIsValidTaskTier {
 }
 
 function Test-AiSopIsFullTier {
-    param([string]$Tier)
-    return ($Tier -in @('T3', 'T4'))
+    param([string]$Tier, [switch]$CaseSensitive)
+    $full = @('T3', 'T4')
+    if ($CaseSensitive) { return ($Tier -cin $full) }
+    return ($Tier -in $full)
 }
 
 function Get-AiSopTaskPath {

@@ -30,8 +30,8 @@
 先 Discover，再为独立工作 Start 或为原任务 Resume。默认 T2，人工指定优先：T1 实现与编译，T2 实现、相关规格/用例同步及编译/相关测试；两者无默认独立审查。下图仅展开人工选择的 **T3**（T4 完全同构并额外在 `Task Complete` 强制校验宿主 `tierGates.T4.requiredBatches`）：专家 Skill 作为执行单元与门禁组件调用。
 
 ```text
-Task Discover -> Task Start -Tier T3 -UserRequest "人工选择原话"（或 Resume 原 T3 任务）
-              -> 向用户说明已登记 T3、来源和本档义务
+Task Discover -> Task Start -Tier T3 -UserRequest "人工选择原话"（T4 用 -Tier T4；或 Resume 原 T3/T4 任务）
+              -> 向用户说明已登记 T3/T4、来源和本档义务
 -> superpowers:brainstorming
      （一轮调用，两次独立呈递：需求探索 -> 人工确认 01_server_rules.md
        -> 续做设计 -> design-architect 产出 06_design_contract.md

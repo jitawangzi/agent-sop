@@ -141,6 +141,7 @@ try {
     Assert ($t4Task.tier -eq 'T4' -and $t4Task.tierSelection.tier -eq 'T4' -and $t4Task.tierSelection.source -eq 'USER_REQUEST') 'T4 tierSelection not persisted'
     Assert ($t4Task.startInputs.mode -eq 'FULL' -and $t4Task.startInputs.status -eq 'CAPTURED' -and $t4Task.baseline.inputsRef) 'T4 failed to capture FULL Start baseline'
     Assert ($t4StartOut -match 'TASK_TIER: T4 source=USER_REQUEST') 'T4 startup summary missing'
+    Assert ($t4StartOut -match 'T4_HOST_GATES_ADVISORY: T4_HOST_GATES_UNCONFIGURED') 'T4 startup advisory missing when host gates unconfigured'
 
     # 4. T4 forbids SetApplicability NOT_APPLICABLE (inherits T3 rule)
     Fails { Task SetApplicability 't4-main' @{ Kind = 'test'; Applicability = 'NOT_APPLICABLE'; Reason = 'Skip tests' } } 'T3_VERIFICATION_REQUIRED'
@@ -277,8 +278,9 @@ try {
 
     & $rootEntry Task -Operation Start -Feature Example -TaskId 't4-upgrade' -Objective 'Upgrade T2 to T4' -Agent CODEX | Out-Null
     Assert ((Read-AiSopTask $spec 't4-upgrade').tier -eq 'T2') 'Root Start failed'
-    & $rootEntry Task -Operation ChangeTier -Feature Example -TaskId 't4-upgrade' -Tier T4 -Reason 'Need live acceptance' -UserRequest '升级到 T4 验收' -Agent CODEX | Out-Null
+    $upgradeOut = (& $rootEntry Task -Operation ChangeTier -Feature Example -TaskId 't4-upgrade' -Tier T4 -Reason 'Need live acceptance' -UserRequest '升级到 T4 验收' -Agent CODEX) | Out-String
     Assert ((Read-AiSopTask $spec 't4-upgrade').tier -eq 'T4') 'ChangeTier to T4 failed'
+    Assert ($upgradeOut -match 'T4_HOST_GATES: CONFIGURED requiredBatches=gm-panel-check,live-acceptance') 'ChangeTier to T4 missing configured host gate summary'
     Assert ((Read-AiSopTask $spec 't4-upgrade').baseline.inputsRef -ceq (Read-AiSopTask $spec 't4-upgrade').startInputs.inputsRef) 'ChangeTier to T4 failed to reuse Start baseline'
 
     # 14. Parallel exclusion: T4 + T3 across external workspaces is blocked

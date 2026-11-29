@@ -157,6 +157,43 @@ function Write-AiSopTaskTierSummary {
     Write-Output "TASK_TIER: $($Task.tier) source=$source; $requirements"
 }
 
+function Write-AiSopT4HostGateAdvisory {
+    param($Task, [string]$WorkspacePath)
+    if ($Task.tier -cne 'T4' -or [string]::IsNullOrWhiteSpace($WorkspacePath)) { return }
+    try {
+        $resolvedRoot = Resolve-PhysicalPathIdentity $WorkspacePath
+        $configPath = Resolve-PhysicalPathIdentity (Join-Path $resolvedRoot '.ai-workspace/context/verification-commands.json')
+        $rootPrefix = $resolvedRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+        $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        if ([string]::IsNullOrWhiteSpace($configPath) -or -not $configPath.StartsWith($rootPrefix, $comparison)) {
+            Write-Output 'T4_HOST_GATES_ADVISORY: verification-commands.json path escapes workspace; Complete will fail closed.'
+            return
+        }
+        if (-not [IO.File]::Exists($configPath)) {
+            Write-Output 'T4_HOST_GATES_ADVISORY: T4_HOST_GATES_UNCONFIGURED (.ai-workspace/context/verification-commands.json missing; configure tierGates.T4.requiredBatches before Task Complete).'
+            return
+        }
+        $raw = [IO.File]::ReadAllText($configPath)
+        $schemaPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/verification-commands.schema.json'
+        if (-not ($raw | Test-Json -SchemaFile $schemaPath -ErrorAction SilentlyContinue)) {
+            Write-Output 'T4_HOST_GATES_ADVISORY: T4_HOST_GATES_INVALID (.ai-workspace/context/verification-commands.json failed schema validation).'
+            return
+        }
+        $config = ConvertFrom-AiSopWorkflowJson $raw -AsHashtable
+        $t4Config = if ($config.tierGates -is [Collections.IDictionary]) { $config.tierGates['T4'] } else { $null }
+        $requiredBatches = if ($t4Config -is [Collections.IDictionary] -and $t4Config.Contains('requiredBatches')) {
+            @($t4Config['requiredBatches'] | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        } else { @() }
+        if (-not $requiredBatches.Count) {
+            Write-Output 'T4_HOST_GATES_ADVISORY: T4_HOST_GATES_UNCONFIGURED (tierGates.T4.requiredBatches missing or empty in verification-commands.json; Task Complete will fail closed).'
+        } else {
+            Write-Output ("T4_HOST_GATES: CONFIGURED requiredBatches=" + ($requiredBatches -join ','))
+        }
+    } catch {
+        Write-Output "T4_HOST_GATES_ADVISORY: unable to inspect verification-commands.json ($($_.Exception.Message))."
+    }
+}
+
 function Write-AiSopTaskStatus {
     param($Items, [string]$WorkspacePath, [string]$Operation, [string]$Format, [string[]]$Warnings)
     if ($Format -eq 'Json') {

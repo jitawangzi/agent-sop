@@ -22,7 +22,7 @@ Start/Resume/ChangeTier 从登记结果回显档位、来源和义务，Agent �
 |---|---|---|---|---|
 | 真实编译/基础验证 | 适用时必须成功 | 适用时必须成功 | 必须成功 | 必须成功 |
 | 相关测试 | 默认不要求，报告未验证范围 | 适用时必须成功 | 必须成功并映射要求的 CaseIds | 必须成功并映射要求的 CaseIds |
-| 宿主必过验收批次（`tierGates.T4.requiredBatches`） | 不要求 | 不要求 | 不要求 | 强制检查 `.ai-workspace/context/verification-commands.json` 中的 `tierGates.T4.requiredBatches`（未配置/空按 `T4_HOST_GATES_UNCONFIGURED` 拦截）；每个必过批次的最新记录必须 `outcome=PASSED`、`exitCode=0`、`inputsStable=true`、且 `inputDigest` 匹配当前工作区输入（`test` 批次还校验 `specDigest`） |
+| 宿主必过验收批次（`tierGates.T4.requiredBatches`） | 不要求 | 不要求 | 不要求 | 强制检查 `.ai-workspace/context/verification-commands.json` 中的 `tierGates.T4.requiredBatches`（未配置/空按 `T4_HOST_GATES_UNCONFIGURED` 拦截）；每个必过批次的最新记录必须 `outcome=PASSED`、`exitCode=0`、`inputsStable=true`、且 `inputDigest` 匹配当前工作区输入（`test` 批次还校验 `specDigest`）。每个 `requiredBatch` 建议对应单一 `kind`；若同一批次名下混用多 `kind`（如同时跑过 `compile` 与 `test`），按 fail-closed 原则，所有曾出现过的 `kind` 最新记录均须在当前输入下通过 |
 | 历史功能规格是否强制升档 | 否 | 否 | 按本次 T3 检查 | 按本次 T4 检查 |
 | 风险扫描 | 提醒，不静默升档 | 提醒，不静默升档 | 完整风险与影响分析 | 完整风险与影响分析 |
 | 需求设计/07/覆盖定义 | 可延期同步；实际欠项才记 FollowUp | 按影响同步相关规格/用例，RecordSync 记录；无需完整批准或独立审核 | 沿用适用的批准，仍检查当前哈希与内容 | 同 T3 |

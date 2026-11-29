@@ -150,6 +150,7 @@ if ($Operation -eq 'Start') {
         Write-Output "TASK_STARTED:$Feature/$TaskId tier=$($registeredTask.tier)"
         if ($NativeSessionId) { Write-Output "TASK_SESSION: -Agent $Agent -NativeSessionId '$NativeSessionId'" }
         Write-AiSopTaskTierSummary $registeredTask
+        Write-AiSopT4HostGateAdvisory $registeredTask $WorkspacePath
         Write-AiSopTaskStartSummary $registeredTask
     }
     catch { Write-Warning "TASK_START_FEEDBACK_UNAVAILABLE: task was started; use Status to inspect its origin. $($_.Exception.Message)" -WarningAction Continue }
@@ -246,7 +247,11 @@ if ($Operation -in @('ChangeTier','RecordSync','SetApplicability','AddFollowUp',
     if ($LASTEXITCODE -ne 0) { throw 'TASK_POLICY_UPDATE_FAILED' }
     Write-Output "TASK_POLICY_UPDATED:$Operation"
     if ($Operation -eq 'ChangeTier') {
-        try { Write-AiSopTaskTierSummary (Read-AiSopTask $SpecDirectory $TaskId) }
+        try {
+            $updatedTask = Read-AiSopTask $SpecDirectory $TaskId
+            Write-AiSopTaskTierSummary $updatedTask
+            Write-AiSopT4HostGateAdvisory $updatedTask $WorkspacePath
+        }
         catch { Write-Warning "TASK_TIER_FEEDBACK_UNAVAILABLE: ChangeTier succeeded; use Status to inspect the registered tier. $($_.Exception.Message)" -WarningAction Continue }
     }
     exit 0

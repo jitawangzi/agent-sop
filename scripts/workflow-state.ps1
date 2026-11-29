@@ -2311,32 +2311,17 @@ function Get-SourceMethodBody {
 function Get-WorkspaceColdReloadPatterns {
     param([string]$WorkspaceRoot)
     if ([string]::IsNullOrWhiteSpace($WorkspaceRoot)) { return [string[]]@() }
-    $resolvedRoot = Resolve-PhysicalPathIdentity $WorkspaceRoot
-    if ([string]::IsNullOrWhiteSpace($resolvedRoot)) { return [string[]]@() }
-    $configPath = Resolve-PhysicalPathIdentity (Join-Path $resolvedRoot '.ai-workspace/context/verification-commands.json')
-    $rootPrefix = $resolvedRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-    if ([string]::IsNullOrWhiteSpace($configPath) -or -not $configPath.StartsWith($rootPrefix, $comparison)) {
-        return [string[]]@()
-    }
-    if (-not [IO.File]::Exists($configPath)) { return [string[]]@() }
-    $raw = [IO.File]::ReadAllText($configPath)
-    $schemaPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/verification-commands.schema.json'
-    $schemaValid = $false
-    try {
-        $schemaValid = [bool]($raw | Test-Json -SchemaFile $schemaPath -ErrorAction Stop)
-    } catch {
-        $schemaValid = $false
-    }
-    if (-not $schemaValid) {
+    $cfg = Get-AiSopVerificationCommandsConfig $WorkspaceRoot $script:TaskValidationContext
+    if ($cfg.status -eq 'MISSING' -or $cfg.status -eq 'PATH_ESCAPE') { return [string[]]@() }
+    if ($cfg.status -eq 'INVALID') {
         throw "COLD_RELOAD_CONFIG_INVALID: .ai-workspace/context/verification-commands.json failed schema validation"
     }
-    $config = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
-    if ($null -eq $config -or -not ($config.PSObject.Properties.Name -contains 'coldReloadPatterns')) {
+    $config = $cfg.config
+    if ($null -eq $config -or -not ($config -is [System.Collections.IDictionary] -and $config.Contains('coldReloadPatterns'))) {
         return [string[]]@()
     }
     $patterns = New-Object System.Collections.Generic.List[string]
-    foreach ($entry in @($config.coldReloadPatterns)) {
+    foreach ($entry in @($config['coldReloadPatterns'])) {
         $p = [string]$entry
         if ([string]::IsNullOrWhiteSpace($p)) { continue }
         try {

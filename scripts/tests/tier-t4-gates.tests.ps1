@@ -352,7 +352,7 @@ try {
     # Refresh installed .ai-sop/scripts copy so Doctor exercises current doctor.ps1 & task-diagnostics.ps1
     Copy-Item -LiteralPath $scripts -Destination $sopInstallDir -Recurse -Force
     $docUnmappedOut = (& $rootEntry Doctor *>&1) | Out-String
-    Assert ($docUnmappedOut -match 'T4 Host Gates.*Configured requiredBatches=gm-panel-check,unmapped-batch' -and $docUnmappedOut -match 'WARN unmapped requiredBatches=unmapped-batch') "Doctor missing T4 unmapped batch warning: $docUnmappedOut"
+    Assert ($docUnmappedOut -match 'T4 Host Gates\s+WARN: Configured requiredBatches=gm-panel-check,unmapped-batch; unmapped requiredBatches=unmapped-batch') "Doctor missing T4 unmapped batch warning: $docUnmappedOut"
     Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
         schemaVersion = '1.0'
         tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }

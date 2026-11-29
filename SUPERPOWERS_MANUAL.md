@@ -173,14 +173,14 @@ Status、Discover、InspectRecovery 和 Preflight 共用恢复建议，JSON 提�
   -Kind test -Batch regression -Executable pwsh -Arguments @('-NoProfile', '-File', './scripts/test.ps1')
 ```
 
-命令和脚本路径由宿主工程提供，以上仅展示参数形式。原生可执行程序直接调用；Windows 批处理可经显式 `pwsh -Command` 调用，参数作为数组传递，不拼接不可信 shell 文本。T3 测试带 `-CaseIds @('TC-ONE','TC-TWO')`，根据真实运行结果映射；也可选用下方 JUnit XML 映射；其他框架仍由控制器依据真实输出声明 CaseIds。
+命令和脚本路径由宿主工程提供，以上仅展示参数形式。原生可执行程序直接调用；Windows 批处理可经显式 `pwsh -Command` 调用，参数作为数组传递，不拼接不可信 shell 文本。T3/T4 测试带 `-CaseIds @('TC-ONE','TC-TWO')`，根据真实运行结果映射；也可选用下方 JUnit XML 映射；其他框架仍由控制器依据真实输出声明 CaseIds。
 
 可执行文件的相对路径按宿主工作区解析，与调用端当前目录无关。`.ps1` 使用 `pwsh -File`；`.bat/.cmd` 使用显式宿主调用，直接传给 Executable 会得到明确诊断。SVN CLI 缺失仅跳过 Run 的版本号注记并提示；真正依赖 SVN 的基线/版本操作仍需要相应工具。
 
 5. 长任务在重要阶段或准备交接时，用 `Task -Operation Checkpoint ... -NextAction "下一步" -Notes "已完成与未解决项"` 保存恢复线索；短 T1/T2 不为每次编辑写检查点。环境阻塞或离开时，直接 `Suspend -NextAction ... -Notes ...` 保存暂停并释放占用，无需紧邻再写 Checkpoint。取消用 Cancel，均不宣称完成。
-6. 证据与本档产物就绪后直接 `Task -Operation Complete ...`，内含完成校验；需要提前列出缺失/失败批次、变化文件和 T3 规格问题时，可选 `Verify`。T3 要求的影响分析必须经检查，再用 ReviewImpact 显式记录当前分析与代码绑定，禁止盲目刷新哈希。
+6. 证据与本档产物就绪后直接 `Task -Operation Complete ...`，内含完成校验；需要提前列出缺失/失败批次、变化文件、T3/T4 规格问题与 T4 必过批次状态时，可选 `Verify`。T3/T4 要求的影响分析必须经检查，再用 ReviewImpact 显式记录当前分析与代码绑定，禁止盲目刷新哈希。
 
-T1 只需真实编译/基础检查；T2 还需相关测试和 RecordSync 记录受影响规格/用例的同步结果，均不背负原功能历史 T3 收尾。涉及原契约语义变化要明确告知用户，不能把原批准当成新语义已批准。暂停任务与独立新任务可以顺序存在；同一工作区同功能不同时推进两个独立主任务，跨工作区遵循有限并行范围。
+T1 只需真实编译/基础检查；T2 还需相关测试和 RecordSync 记录受影响规格/用例的同步结果，均不背负原功能历史 T3/T4 收尾。涉及原契约语义变化要明确告知用户，不能把原批准当成新语义已批准。暂停任务与独立新任务可以顺序存在；同一工作区同功能不同时推进两个独立主任务，跨工作区遵循有限并行范围。
 
 不同功能并行采用独立工作区；同功能有限并行也各自保有代码、规格副本和不同 TaskId，最终组合重新验收。共享外部环境遵循宿主约定，不新增测试数据隔离服务。跨工作区接管同一任务先 Suspend、同步任务/规格与代码，接收端 Resume 取得本地会话。Discover/Doctor 若提示 SPECS_IGNORED，应检查提示中实际管理规格的 Git 仓库。若 `.ai-workspace` 和 `.ai-workspace/specs` 是两个独立仓库，应分别同步项目上下文和功能规格/任务记录，父仓库忽略 `specs/` 属正常隔离；工具不会擅自提交存量文档。
 
@@ -922,7 +922,7 @@ T3/T4 最后由 Superpowers `verification-before-completion` 复查测试覆盖�
 
 > **注意**：`svn commit` 绝不由 AI 自动执行，始终由人工审核后手动提交。
 
-## T3 完整功能开发（端到端实操演练）
+## T3/T4 完整功能开发（以 T3 端到端实操演练为例）
 
 以实现一个“商城限购”功能 `ShopBuyLimit` 为例，展示全流程交互：
 

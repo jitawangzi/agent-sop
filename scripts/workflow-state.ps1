@@ -2284,12 +2284,12 @@ function Get-SourceMethodBody {
     $source = [System.IO.File]::ReadAllText($FilePath)
     $sig = [regex]::Match(
         $source,
-        '(?s)\b(?:void|fun|func|function|def)\s+' + [regex]::Escape($MethodName) + '\s*\([^)]*\)\s*\{'
+        '(?s)\b(?:void|fun|func|function|def)\s+' + [regex]::Escape($MethodName) + '\s*\([^)]*\)(?:\s+throws\s+[^{;]+)?\s*\{'
     )
     if (-not $sig.Success) {
         $sig = [regex]::Match(
             $source,
-            '(?s)\b(?:public|protected|private|static|\s)+\s+\w+\s+' + [regex]::Escape($MethodName) + '\s*\([^)]*\)\s*\{'
+            '(?s)\b(?:public|protected|private|static|\s)+\s+\w+\s+' + [regex]::Escape($MethodName) + '\s*\([^)]*\)(?:\s+throws\s+[^{;]+)?\s*\{'
         )
     }
     if (-not $sig.Success) { return $null }

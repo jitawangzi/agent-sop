@@ -2893,7 +2893,7 @@ try {
     [System.IO.File]::WriteAllText($extSrc, "package com.game; public enum ShopEnum { TYPE_OLD, TYPE_MID, TYPE_NEW_GIFT }", $Utf8NoBom)
     $extTestJava = Join-Path $extDir "test/TypeExtTest.java"
     [System.IO.Directory]::CreateDirectory((Split-Path -Parent $extTestJava)) | Out-Null
-    [System.IO.File]::WriteAllText($extTestJava, "package test; import org.junit.Test; public class TypeExtTest { @Test public void testLegacyReset() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); selectById(playerId); } @Test public void testEmptyChar() {} @Test public void testNoReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); } @Test public void testCustomReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } }", $Utf8NoBom)
+    [System.IO.File]::WriteAllText($extTestJava, "package test; import org.junit.Test; public class TypeExtTest { @Test public void testLegacyReset() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); selectById(playerId); } @Test public void testEmptyChar() {} @Test public void testNoReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); } @Test public void testCustomReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } @Test public void testCustomReloadThrows() throws Exception, java.io.IOException { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } @Test void testMultilineThrows()`n    throws Exception { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } }", $Utf8NoBom)
     & git -C $extDir add src test
 
     $extSpecDir = Join-Path $extDir ".ai-workspace/specs/features/TypeExtFeature"
@@ -3247,6 +3247,27 @@ try {
     if ($LASTEXITCODE -ne 0 -or $extVerifyCustomConfiguredStr -notmatch "VERIFY_COMPLETION_PASS") {
         throw "VerifyCompletion must accept host coldReloadPatterns match. Output: $extVerifyCustomConfiguredStr"
     }
+
+    # Java test methods declaring throws clauses must still be parsed by Get-SourceMethodBody
+    foreach ($throwsCarrier in @("test/TypeExtTest.java#testCustomReloadThrows", "test/TypeExtTest.java#testMultilineThrows")) {
+        $extThrowsCase = [ordered]@{}
+        foreach ($k in (@($extCovCustomConfigured.cases)[0].Keys)) { $extThrowsCase[$k] = (@($extCovCustomConfigured.cases)[0])[$k] }
+        $extThrowsCase["automationCarrier"] = $throwsCarrier
+        $extCovThrows = [ordered]@{}
+        foreach ($k in $extCovCustomConfigured.Keys) { $extCovThrows[$k] = $extCovCustomConfigured[$k] }
+        $extCovThrows["cases"] = @($extThrowsCase)
+        Write-TestJson -Path $extCovPath -Value $extCovThrows
+        $extValThrows = try { & $ScriptPath -Operation ValidateTestCoverage -Path $extCovPath -Phase VERIFY 2>&1 | Out-String } catch { $_.Exception.ToString() }
+        if ($extValThrows -notmatch "VALID" -or $extValThrows -match "COLD_RELOAD_INCOMPLETE") {
+            throw "ValidateTestCoverage VERIFY must parse Java throws clause in $throwsCarrier. Output: $extValThrows"
+        }
+        $extVerifyThrows = & $ScriptPath -Operation VerifyCompletion -Path $extApproval 2>&1
+        $extVerifyThrowsStr = $extVerifyThrows | Out-String
+        if ($LASTEXITCODE -ne 0 -or $extVerifyThrowsStr -notmatch "VERIFY_COMPLETION_PASS") {
+            throw "VerifyCompletion must accept Java throws clause in $throwsCarrier. Output: $extVerifyThrowsStr"
+        }
+    }
+    Write-TestJson -Path $extCovPath -Value $extCovCustomConfigured
 
     Write-TestJson -Path $extVerCmdPath -Value ([ordered]@{
         schemaVersion = "1.0"

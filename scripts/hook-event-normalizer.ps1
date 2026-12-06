@@ -882,6 +882,23 @@ function Assert-AiSopEventHint {
             Throw-AiSopHookError "EVENT_HINT_MISMATCH"
         }
     }
+    if (Test-MapHasKey $Payload "hookEventName") {
+        if ($null -ne $Payload.hookEventName -and $Payload.hookEventName -isnot [string]) {
+            Throw-AiSopHookError "EVENT_HINT_MISMATCH"
+        }
+        $nativeEvent = switch -CaseSensitive ([string]$Payload.hookEventName) {
+            "SessionStart" { "SESSION_START" }
+            "PreInvocation" { "PRE_INVOCATION" }
+            "PreToolUse" { "PRE_TOOL_USE" }
+            "Stop" { "STOP" }
+            "PostToolUse" { "POST_TOOL_USE" }
+            "PostInvocation" { "POST_INVOCATION" }
+            default { "" }
+        }
+        if ($nativeEvent -and $nativeEvent -ne $EventHint) {
+            Throw-AiSopHookError "EVENT_HINT_MISMATCH"
+        }
+    }
     if (Test-MapHasKey $Payload "sessionId") {
         if (
             (
@@ -1430,7 +1447,7 @@ function Get-AiSopWorkspaceContext {
             ForEach-Object { $_.Physical }
     )
 
-    $cwdCandidate = if ((Test-MapHasKey $Payload "cwd") -and -not ($NativeShape -like 'CURSOR_*' -and [string]::IsNullOrWhiteSpace([string]$Payload.cwd))) {
+    $cwdCandidate = if ((Test-MapHasKey $Payload "cwd") -and -not (($NativeShape -like 'CURSOR_*' -or $NativeShape -eq 'ANTIGRAVITY') -and [string]::IsNullOrWhiteSpace([string]$Payload.cwd))) {
         [string]$Payload.cwd
     } else {
         $workspace
@@ -2316,11 +2333,17 @@ function Get-AiSopToolPayload {
                 if ($key -cnotin @('conversationId','workspacePaths','transcriptPath',
                     'artifactDirectoryPath','executionId','modelName','isBattleMode',
                     'lastUserInput','agentName','parentConversationId','callerContext',
-                    'rootConversationId','toolCall','stepIdx')) {
+                    'rootConversationId','hookEventName','cwd','trajectorySource',
+                    'toolCall','stepIdx','invokedBy')) {
                     Throw-AiSopHookError 'TOOL_ARGS_INVALID'
                 }
                 if ($key -cnotin @('conversationId','workspacePaths','toolCall','stepIdx','isBattleMode') -and
-                    $Payload[$key] -isnot [string]) { Throw-AiSopHookError 'TOOL_ARGS_INVALID' }
+                    $null -ne $Payload[$key] -and $Payload[$key] -isnot [string]) { Throw-AiSopHookError 'TOOL_ARGS_INVALID' }
+            }
+            if ((Test-MapHasKey $Payload 'hookEventName') -and
+                -not [string]::IsNullOrEmpty([string]$Payload.hookEventName) -and
+                $Payload.hookEventName -cne 'PreToolUse') {
+                Throw-AiSopHookError 'TOOL_ARGS_INVALID'
             }
             if ((Test-MapHasKey $Payload 'stepIdx') -and
                 (-not (Test-IntegerValue $Payload.stepIdx) -or $Payload.stepIdx -lt 0)) {
@@ -2329,10 +2352,14 @@ function Get-AiSopToolPayload {
             if ((Test-MapHasKey $Payload 'isBattleMode') -and $Payload.isBattleMode -isnot [bool]) {
                 Throw-AiSopHookError 'TOOL_ARGS_INVALID'
             }
-            # The native PreToolUse contract has exactly name/args in toolCall;
+            # The native PreToolUse contract has id/name/args in HookToolCall;
             # do not discard a second operation hidden beside the result object.
             foreach ($key in $Payload.toolCall.Keys) {
-                if ($key -cnotin @('name','args')) { Throw-AiSopHookError 'TOOL_ARGS_INVALID' }
+                if ($key -cnotin @('id','name','args')) { Throw-AiSopHookError 'TOOL_ARGS_INVALID' }
+            }
+            if ((Test-MapHasKey $Payload.toolCall 'id') -and
+                $null -ne $Payload.toolCall.id -and $Payload.toolCall.id -isnot [string]) {
+                Throw-AiSopHookError 'TOOL_ARGS_INVALID'
             }
         }
         $antigravityAliasMaps = @{

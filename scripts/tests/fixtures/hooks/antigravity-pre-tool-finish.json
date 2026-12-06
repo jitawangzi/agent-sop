@@ -11,8 +11,13 @@
   "parentConversationId": "fixture-parent",
   "callerContext": "fixture",
   "rootConversationId": "fixture-root",
+  "hookEventName": "PreToolUse",
+  "cwd": "__WORKSPACE__",
+  "trajectorySource": "CORTEX_TRAJECTORY_SOURCE_CLI",
   "stepIdx": 4,
+  "invokedBy": "user",
   "toolCall": {
+    "id": "toolu_fixture_01",
     "name": "finish",
     "args": {
       "acceptanceComplete": true,

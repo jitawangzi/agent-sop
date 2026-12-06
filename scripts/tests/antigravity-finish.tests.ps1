@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -46,6 +46,7 @@ try {
     $env:AI_SOP_GUARD_ROOT = Join-Path $workspace '.ai-sop'
     $fixture = ConvertFrom-AiSopJson ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures/hooks/antigravity-pre-tool-finish.json')))
     $fixture.workspacePaths = @($workspace)
+    $fixture.cwd = $workspace
     $event = Normalize $fixture
     $guard = Get-AiSopGuardTargetDecision $event
     Write-Host "Native fixture: class=$($event.toolClass), guard=$($guard.Decision)/$($guard.ReasonCode)"
@@ -70,10 +71,12 @@ try {
     Assert-Equal (Snapshot) $before 'Completion must not recover unresolved journals.'
     [IO.File]::Delete((Join-Path $txRoot 'unresolved.json'))
 
-    $start = Copy-Payload $fixture; $start.Remove('toolCall'); $start.Remove('stepIdx')
+    $start = Copy-Payload $fixture; $start.Remove('toolCall'); $start.Remove('stepIdx'); $start.Remove('invokedBy'); $start.hookEventName = 'PreInvocation'
     Assert-Equal (Dispatch $start 'PRE_INVOCATION').Decision 'ALLOW' 'Existing native lifecycle still starts.'
-    $stop = Copy-Payload $start; $stop.fullyIdle = $true
+    $stop = Copy-Payload $start; $stop.fullyIdle = $true; $stop.hookEventName = 'Stop'
     Assert-Equal (Dispatch $stop 'STOP').Decision 'ALLOW' 'Existing native lifecycle still ends.'
+    $wrongEventName = Copy-Payload $start; $wrongEventName.hookEventName = 'PreToolUse'
+    Assert-Equal (Dispatch $wrongEventName 'PRE_INVOCATION').Decision 'DENY' 'Mismatched hookEventName on lifecycle stays denied.'
     $before = Snapshot
     Assert-Equal (Dispatch $fixture).Decision 'ALLOW' 'An ended review session may return its result.'
     Assert-Equal (Snapshot) $before 'Completion must not revive or renew an ended session.'
@@ -102,10 +105,25 @@ try {
         $negative = Copy-Payload $fixture; $negative.toolCall.args = $badValue
         Assert-Equal (Dispatch $negative).Decision 'DENY' 'Non-object arguments stay denied.'
     }
-    foreach ($pair in @(@('stepIdx',-1), @('stepIdx','4'), @('modelName',@{operation='write'}), @('isBattleMode','false'))) {
+    foreach ($pair in @(@('stepIdx',-1), @('stepIdx','4'), @('modelName',@{operation='write'}), @('isBattleMode','false'),
+        @('hookEventName','Stop'), @('hookEventName','PostToolUse'), @('hookEventName',@{operation='write'}),
+        @('cwd',@{operation='write'}), @('trajectorySource',@{operation='write'}), @('invokedBy',@{operation='write'}))) {
         $negative = Copy-Payload $fixture; $negative[$pair[0]] = $pair[1]
-        Assert-Equal (Dispatch $negative).Decision 'DENY' 'Malformed native metadata stays denied.'
+        Assert-Equal (Dispatch $negative).Decision 'DENY' "Malformed native metadata stays denied: $($pair[0])"
     }
+    foreach ($badId in @(@{command='rm'}, 123, @('id'))) {
+        $negative = Copy-Payload $fixture; $negative.toolCall.id = $badId
+        Assert-Equal (Dispatch $negative).Decision 'DENY' 'Non-string toolCall.id stays denied.'
+    }
+    $nullableOptional = Copy-Payload $fixture
+    $nullableOptional.invokedBy = $null
+    $nullableOptional.trajectorySource = $null
+    $nullableOptional.toolCall.id = $null
+    Assert-Equal (Dispatch $nullableOptional).Decision 'ALLOW' 'Null optional native metadata fields stay allowed.'
+    $legacy = Copy-Payload $fixture
+    foreach ($k in @('hookEventName','cwd','trajectorySource','invokedBy')) { $legacy.Remove($k) }
+    $legacy.toolCall.Remove('id')
+    Assert-Equal (Dispatch $legacy).Decision 'ALLOW' 'Legacy native envelope without newer metadata fields stays allowed.'
     $minimal = @{conversationId='minimal-finish';workspacePaths=@($workspace);toolCall=@{name='finish';args=@{}}}
     Assert-Equal (Dispatch $minimal).Decision 'ALLOW' 'Optional native metadata and a fixed output schema are not required.'
     foreach ($field in @('operation','command','tool_input')) {

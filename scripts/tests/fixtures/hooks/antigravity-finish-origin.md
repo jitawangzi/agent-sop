@@ -2,8 +2,9 @@
 
 This is a sanitized reconstruction, not a captured stdin payload or a successful
 live-model receipt. The native envelope follows the CLI-distributed
-`agy-customizations/docs/hooks.md` PreToolUse contract: camelCase common metadata,
-`toolCall.name`, `toolCall.args`, and `stepIdx`. The installed CLI binary exposes
+`agy-customizations/docs/hooks.md` PreToolUse contract: camelCase common metadata
+(including `hookEventName`, `cwd`, and `trajectorySource`), `toolCall.id`,
+`toolCall.name`, `toolCall.args`, `stepIdx`, and optional `invokedBy`. The installed CLI binary exposes
 `CORTEX_STEP_TYPE_FINISH`, `FinishToolConverter.ToolCallToCortexStep`,
 `FinishToolConfig.result_json_schema_string` and `CortexStepFinish.output/output_string`.
 Its `hooks_pb` descriptors also enumerate `HookArgsCommon` (including optional

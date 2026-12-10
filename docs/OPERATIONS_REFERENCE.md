@@ -14,9 +14,10 @@
   `Resume`/`Run` 不重拍起点，不能用修改后的快照补造原始基线。`TaskId` 表示一次独立修改，T3/T4 计划中的 `Task`/`Step` 是内部执行单元。
 - **进度与历史核对**：日常进度用 `Task -Operation Discover`，可加 `-Feature` 与 `-LogTailLines 20`（不扫描全部验证输入）。仅需核对当前证据时用 `Status`。终态默认 `HISTORICAL_NOT_RECHECKED`，后续改动不要求旧任务重跑；显式 `-RecheckHistory` 只检查所选历史证据，不重开任务。
 
-## 待办、改档与适用性
+## 待办、同步记录、改档与适用性
 
-- **待同步提醒（FollowUp）**：`AddFollowUp` 在来源任务中记录 `documentation` / `test-cases` / `verification`，含具体 `Summary` 和 `Scope`。`Start`/`Resume` 自动提醒一次并继续当前任务；不要求确认、不扩大范围、**不因待办升档或阻止完成**。解决后用 `CloseFollowUp` 记录 `Resolution`；人工明确无需处理才记 `NOT_NEEDED` 与 `-UserRequest`。`DONE` 不隐藏待办，新任务完成也不自动清除旧事项。
+- **待同步提醒与 T1 事后补账（FollowUp）**：`AddFollowUp` 在来源任务中记录 `-FollowUpKind`，合法枚举固定为 `documentation`（规格/文档）、`test-cases`（普通测试用例）、`verification`（验证执行或**宿主已有验收资产**，如业务测试台/模块验收套件，并在 `-Scope` 标明具体资产路径），附具体 `Summary` 和 `Scope`。`Start`/`Resume` 自动提醒一次并继续当前任务；不要求确认、不扩大范围、**不因待办升档或阻止完成**。T1 事后单独还账时，因 `CloseFollowUp` 须在 ACTIVE 任务内执行，可开启常规 T2 任务（或在下次同功能迭代中顺带处理），补齐同步后执行 `Task -Operation CloseFollowUp -Feature <Feature> -TaskId <当前任务ID> -SourceTaskId <原T1任务ID> -FollowUpId <ID> -Disposition RESOLVED -Resolution "<依据>"` 销账；人工明确无需处理才记 `NOT_NEEDED` 与 `-UserRequest`。`DONE` 不隐藏待办，新任务完成也不自动清除旧事项。
+- **T2 同步记录与改前探查（`RecordSync`）**：T2 动刀前先做轻量改前探查（盘点既有 `01`/`06`/`05`、普通单测及宿主 `context/` 声明的已有验收资产，并对照五大高危触发器：①新增类型/枚举/配置结构 ②公共分发路由 ③共享状态/持久化/周期重置或资源变更 ④反序列化兼容/多版本混跑/并发重试/跨服拓扑 ⑤公共入口插入新分支；明显超纲时主动建议升 T3/T4，不自行升降档）。`RecordSync` 参数固定为 `-Documentation`（`UPDATED`/`UNCHANGED`）、`-Tests`（`UPDATED`/`UNCHANGED`/`NOT_APPLICABLE`）与 `-Summary`；**宿主已有验收资产的同步统一归入 `-Tests`**（仅更新验收资产如测试页/验收套件而未改普通单测时，`-Tests` 同样填 `UPDATED`），并在 `-Summary` 写明文档、单测与验收资产的核对/同步或“暂无”结论。
 - **改档（`ChangeTier`）**：人工改档使用 `Task -Operation ChangeTier`，带 `-Tier`、`-Reason`、`-UserRequest`，保留历史失败与待办。
 - **适用性（`SetApplicability`）**：纯文档仍用 T1/T2；执行豁免须通过 `SetApplicability` 校验本任务起点与 `Start` 前声明的 `nonExecutable` 路径，不能把源码/构建输入伪装成非执行输入。起点未知则正常验证；测试失败或环境故障不是“不适用”。`RecordSync` 的 `Tests=NOT_APPLICABLE` 不豁免测试执行。T3/T4 不使用轻量豁免。
 

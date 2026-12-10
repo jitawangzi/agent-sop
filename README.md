@@ -173,7 +173,7 @@ Agent-SOP 实现了一套**无中心依赖的文件级两阶段事务（2PC）�
 2. **Agent-SOP 是“骨骼与操作系统”**：负责底层的物理防护网与确定性基础设施。它将 Superpowers 的“纯提示词软约束”升级为“已接入工具调用的执行门禁”，并为每个执行步骤提供本项目专属的领域专家（替换掉了通用的 code-reviewer）。
 3. **分层解耦与独立性**：
    - **T3 / T4 重型功能**：深度结合 Superpowers 的思考编排能力 + Agent-SOP 的物理治理底座（T4 额外强制校验宿主声明的 `tierGates.T4.requiredBatches`）。
-   - **T1 / T2 修改**：完全不依赖 Superpowers；T2 同步相关规格与用例，T1 可记录非阻断待同步事项。
+   - **T1 / T2 修改**：完全不依赖 Superpowers；T2 须当次同步受影响规格、用例与宿主已有验收资产（已有才同步、无则不强建），T1 仅因急修/联调允许后置同步，但凡影响三类资产须用 `AddFollowUp` 记清欠项并在事后回补 `CloseFollowUp`。
 
 ---
 
@@ -325,7 +325,7 @@ pwsh -NoProfile -File ./scripts/run-all-tests.ps1
 - **Deterministic Guardrails**: Checks supported tool calls through enabled `PreToolUse` hooks. This is not an OS sandbox and cannot prevent arbitrary same-privilege writes.
 - **Cryptographic Gates**: Binds requirements (`01`), designs (`06`) and execution evidence with SHA-256 content digests. Hashes are not signatures and do not prove semantic correctness or authorship.
 - **Transactional Multi-Agent Locks**: Implements 2-Phase Commit (2PC) crash-safe journals and ordered file locks across multiple IDE sessions (Claude Code, Cursor, Antigravity, Copilot).
-- **Task Tiers**: Defaults to T2 (implementation, relevant documentation/tests and verification). Users can explicitly choose T1 (urgent implementation and compilation), T3 (the full workflow), or T4 (T3 plus declarative host `tierGates.T4.requiredBatches` fail-closed completion gates); agents advise on risk without changing the selected tier. Deferred T1 work remains visible without blocking independent tasks.
+- **Task Tiers**: Built on a unified 3-layer quality foundation across all tiers (spec-driven docs → unit/regression tests → T4 host acceptance assets; no tier is exempt from preventing asset rot). Defaults to T2 (lightweight pre-change recon, implementation, syncing affected docs/tests/existing host acceptance assets, verification, and `RecordSync`). Users can explicitly choose T1 (urgent deliver-now, repay-later: compile first, record `AddFollowUp` for deferred docs/tests/acceptance assets and close later), T3 (full Superpowers workflow for infrastructure/base work), or T4 (primary 0→1 business feature tier: T3 plus declarative host `tierGates.T4.requiredBatches` fail-closed completion gates); agents advise on tier/risk without changing the selected tier. Deferred T1 work remains visible without blocking independent tasks.
 - **Hybrid VCS & Runtime Isolation**: First-class support for both enterprise SVN working copies and Git monorepos with isolated port/directory sandboxes.
 
 ---

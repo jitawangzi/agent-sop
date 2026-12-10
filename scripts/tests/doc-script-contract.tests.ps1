@@ -408,6 +408,31 @@ exit 0
          $manualText -match 'quality-assurance\(PLAN\)[\s\S]*test-plan-auditor[\s\S]*writing-plans[\s\S]*quality-assurance\(VERIFY\)' -and
          $manualText -match 'coldReloadPatterns')
 
+    # --- Tier alignment & feature-maintainer retirement guards ---
+    Assert-Contract "Retired feature-maintainer skill and agent must not exist" `
+        ((-not (Test-Path -LiteralPath (Join-Path $SopRoot 'skills/feature-maintainer'))) -and
+         (-not (Test-Path -LiteralPath (Join-Path $SopRoot 'agents/feature-maintainer.md'))))
+    $qualityGatesText = Get-Content -LiteralPath (Join-Path $SopRoot 'docs/QUALITY_GATES.md') -Raw
+    $opsRefText = Get-Content -LiteralPath (Join-Path $SopRoot 'docs/OPERATIONS_REFERENCE.md') -Raw
+    Assert-Contract "AGENTS.md must codify 3-layer foundation, T1 defer-and-repay, T2 recon + 5 high-risk triggers, and acceptance-asset sync mapping" `
+        ($agentsText -match '全档位三层质量基石' -and
+         $agentsText -match '先急交付、后补账' -and
+         $agentsText -match '轻量改前探查' -and
+         $agentsText -match '已有验收资产' -and
+         $agentsText -match '五大触发器' -and
+         $agentsText -match '-FollowUpKind verification')
+    Assert-Contract "SUPERPOWERS_MANUAL, QUALITY_GATES, adapter, and OPERATIONS_REFERENCE must stay aligned on tier foundation and mapping" `
+        ($manualText -match '先急交付、后补账' -and
+         $manualText -match '轻量改前探查' -and
+         $manualText -match '-FollowUpKind verification' -and
+         $qualityGatesText -match '先交付·后补账' -and
+         $qualityGatesText -match '流程义务/AI 自报' -and
+         $adapterText -match '先急交付、后补账' -and
+         $adapterText -match '已有验收资产' -and
+         $opsRefText -match 'CloseFollowUp' -and
+         $opsRefText -match '-SourceTaskId' -and
+         $opsRefText -match '五大高危触发器')
+
     # --- Skill & Agent portability guards: lock out leaked project-specific symbols ---
     $skillLeakScanDirs = @(
         (Join-Path $SopRoot "skills"),

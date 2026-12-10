@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 function Get-AiSopRunProgress {
     param($Record, [string]$WorkspacePath, [string]$SpecDirectory, [string]$TaskId, [ValidateRange(0,200)][int]$LogTailLines=0)
@@ -148,10 +148,10 @@ function Write-AiSopTaskTierSummary {
     $history=@($Task.tierHistory | Where-Object { $null -ne $_ })
     if ($history.Count -and $history[-1].to -ceq $Task.tier) { $source='USER_REQUEST_CHANGE' }
     $requirements=switch ($Task.tier) {
-        'T1' { '完成修改及适用的编译检查；仅对实际延期的文档或测试事项留痕。T1 仍受任务归属保护。' }
-        'T2' { '完成修改，同步受影响的文档和用例，执行适用的编译及相关测试；无需更新时说明依据。' }
-        'T3' { '执行完整流程，保留需求与设计批准、独立审核及完整交付门禁。' }
-        'T4' { '执行完整流程并强校验宿主声明的 T4 必过验收批次（tierGates.T4.requiredBatches），保留需求与设计批准、独立审核及完整交付门禁。' }
+        'T1' { '先急交付完成修改及适用的编译检查；非免同步，凡影响文档/用例/已有验收资产且当次未同步须记 AddFollowUp 事后补齐。T1 仍受任务归属保护。' }
+        'T2' { '先做轻量改前探查，完成修改，同步受影响的文档和用例及宿主已有验收资产（已有才同步），执行适用的编译及相关测试；无需更新时说明依据。' }
+        'T3' { '执行纯底座/复杂重构完整流程，保留需求与设计批准、独立审核及完整交付门禁（触及已有业务模块时同步其已有验收资产）。' }
+        'T4' { '执行业务 0→1 完整流程并强校验宿主声明的 T4 必过验收批次（tierGates.T4.requiredBatches），保留需求与设计批准、独立审核及完整交付门禁。' }
         default { throw 'TASK_TIER_INVALID' }
     }
     Write-Output "TASK_TIER: $($Task.tier) source=$source; $requirements"

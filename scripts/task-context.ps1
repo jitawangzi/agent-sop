@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # Shared task identity and validation inputs. No project-domain assumptions.
 . (Join-Path $PSScriptRoot 'workflow-transaction.ps1')
 . (Join-Path $PSScriptRoot 'task-policy.ps1')
@@ -85,7 +85,7 @@ function Get-AiSopTaskProblems {
         catch { $problems.Add($_.Exception.Message) }
     }
     foreach ($problem in @(Get-AiSopTaskScopeProblems $Task $WorkspacePath $SpecDirectory $ValidationContext)) { $problems.Add($problem) }
-    if ($Task.tier -eq 'T2' -and -not $Task.syncReview) { $problems.Add('MISSING_SYNC_REVIEW: record affected documentation and test updates, or explain why unchanged') }
+    if ($Task.tier -eq 'T2' -and -not $Task.syncReview) { $problems.Add('MISSING_SYNC_REVIEW: record affected documentation, test cases, and existing host acceptance asset updates, or explain why unchanged') }
     foreach ($pending in @($Task.verifications | Where-Object { $_.outcome -eq 'RUNNING' })) { $problems.Add("RUN_UNFINISHED:$($pending.runId):$(Get-AiSopRunActivity $pending $WorkspacePath)") }
     foreach ($kind in @('compile', 'test')) {
         $applicability = if ($Task.applicability) { $Task.applicability[$kind] } else { $null }

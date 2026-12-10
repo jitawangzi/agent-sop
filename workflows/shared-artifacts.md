@@ -7,7 +7,7 @@
 `.ai-workspace/specs/features/<Feature>/tasks/<taskId>/task.json`，符合引擎的 `schemas/workflow-task.schema.json`。
 
 `.ai-workspace/` 保存项目级上下文，`.ai-workspace/specs/` 保存业务功能规格；两者可以是各自独立的 Git 仓库。此布局下，前者忽略 `specs/` 是正常的仓库边界：规格及任务记录应在后者提交、同步，不能仅提交前者。验证记录分别保存代码、项目上下文、功能规格实际所属的 Git 根目录及提交号。
-这里的修改任务与 SDD 计划里的 Task/Step 不同，T1 可延期同步，T2 按影响同步相关需求、设计与测试；不要求额外创建整套规格或计划。
+这里的修改任务与 SDD 计划里的 Task/Step 不同，全档位最终都须保持文档、用例与宿主已有验收资产同步不腐烂：T1 允许先急交付后记 `AddFollowUp` 补账，T2 须当次做轻量改前探查并按影响同步相关需求、设计、测试及宿主已有验收资产（已有才同步、无则不强建），不要求额外创建整套规格或计划。
 
 - 功能长期存在；任务有固定目标、独立 T1/T2/T3/T4（默认 T2）、不可变 ownerId；Agent/session 可以更换。
 - 使用 `workflow-task.ps1` 或根入口 `ai-sop.ps1 Task`。进入任务、切换功能/工作区或跨 Agent 接管时先 Discover，确定是 Start、Resume 还是原任务收尾；同一会话连续执行已确认的任务无需重复 Discover / Resume；仅讨论不认领，有歧义只询问候选任务。
@@ -39,7 +39,7 @@ Status/Discover 默认文本显示未完成任务和有待同步项的历史任�
 
 新执行记录绑定任务、原会话 epoch、命令及用例范围。RUNNING 必须先入账，终态通过同一 runId 更新；同批次更换验证定义需 Reason，保留历史。`<runId>.pending.json` 为原子保存的待入账结果，失败时不得删除；RetryEvidence 只重试同一终态，Recover 在原进程已停止且本机绑定一致时可保存该结果。运行器续期不复活已结束/已转移会话。跨仍活跃会话的 Resume/Transfer 需 ConfirmTakeover；当前调用身份不能从原 owner 推断。
 
-`Run` 执行真实命令并记录退出码、输入前后指纹和批次；失败同样保留。T1 至少成功编译；T2/T3/T4 还需成功测试；T2 还需 RecordSync 说明相关规格/用例已同步或无需更新。T1/T2 对确无适用验证的纯文档任务可用 SetApplicability 记录具体原因，不能用于环境故障、缺少测试或测试失败。不同批次可累计，但每个批次最后一次必须成功且适用于当前输入；T3/T4 用 `CaseIds` 映射覆盖矩阵的用例，不用测试条数替代覆盖（T4 另须满足宿主声明的 `tierGates.T4.requiredBatches`）。CaseIds 默认由控制器根据实际输出提供；可选 JUnitReports + CaseMap 时由新鲜 JUnit XML 的精确 classname/name 和通过结果生成，映射及报告路径不可在同次执行中更换。未支持的报告格式仍使用显式映射，不宣称防止同权限进程伪造输出。
+`Run` 执行真实命令并记录退出码、输入前后指纹和批次；失败同样保留。T1 至少成功编译（凡影响文档/用例/已有验收资产且当次未同步须记 `AddFollowUp` 事后补齐）；T2/T3/T4 还需成功测试；T2 还需 RecordSync 说明相关规格、用例及宿主已有验收资产已同步或无需更新（验收资产同步归入 `-Tests` 并在 `-Summary` 留痕）。T1/T2 对确无适用验证的纯文档任务可用 SetApplicability 记录具体原因，不能用于环境故障、缺少测试或测试失败。不同批次可累计，但每个批次最后一次必须成功且适用于当前输入；T3/T4 用 `CaseIds` 映射覆盖矩阵的用例，不用测试条数替代覆盖（T4 另须满足宿主声明的 `tierGates.T4.requiredBatches`）。CaseIds 默认由控制器根据实际输出提供；可选 JUnitReports + CaseMap 时由新鲜 JUnit XML 的精确 classname/name 和通过结果生成，映射及报告路径不可在同次执行中更换。未支持的报告格式仍使用显式映射，不宣称防止同权限进程伪造输出。
 
 T3/T4 通过 SetCaseScope 登记必测用例和理由，保留 caseScopeHistory；范围须含当前 04 的 requiredRegressionCases，规格变化后重新核对。Verify 只对这些用例要求完成载体、断言和本次执行，功能整体覆盖定义和批准仍校验。
 
@@ -48,7 +48,7 @@ T3/T4 的 04 须满足 schema、任务 baseline 和语义完整性，taskId、ba
 T1/T2 默认仅尝试有 500ms/8MiB 预算的起点采集，失败不阻塞普通编译/相关测试；需要完整起点可在修改前 Start -CaptureBaseline。NOT_APPLICABLE 还须绑定此起点，增删改仅限项目在 Start 前配置的 nonExecutable 路径且策略未变。未记录起点的旧任务不能新开豁免，但正常验证仍可完成。
 
 
-任务记录可包含 `tierHistory`、`syncReview`、`applicability`、`followUps`，旧格式仍可读取。ChangeTier 记录人工请求和原因，不删除历史验证；Resume 不顺便改档。T2 的 RecordSync 记录 Agent 对受影响文档/测试的核对结论，机器不证明语义一致性，也不新增文档哈希门禁。
+任务记录可包含 `tierHistory`、`syncReview`、`applicability`、`followUps`，旧格式仍可读取。ChangeTier 记录人工请求和原因，不删除历史验证；Resume 不顺便改档。T2 的 RecordSync 记录 Agent 对受影响文档、测试及宿主已有验收资产（归入 `-Tests` 并在 `-Summary` 留痕）的核对结论，机器不证明语义一致性，也不新增文档哈希门禁。
 
 FollowUp 存在来源任务内，PENDING 不参与 Verify/Complete。Start/Resume 提示同功能详情和其他功能数量；FollowUps 汇总当前工作区可见事项。CloseFollowUp 由同功能活动任务通过 Checkpoint 两阶段事务更新来源与当前任务，保留来源任务状态和归属身份。关闭需具体依据；NOT_NEEDED 还需人工请求，暂不处理不清除标记。跨仓库先同步规格 Git，不把这些资料当成本地执行权限。操作示例见 `SUPERPOWERS_MANUAL.md`。
 

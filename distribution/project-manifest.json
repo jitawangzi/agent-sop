@@ -23,8 +23,8 @@
     {
       "source": "distribution/templates/root/AGENTS.md",
       "target": "AGENTS.md",
-      "sourceBlobSha256": "d0ac898801f8818b43bc1465e98a467fc16d5de4f1ca6f7a0a822890a0f81e37",
-      "targetSha256": "d0ac898801f8818b43bc1465e98a467fc16d5de4f1ca6f7a0a822890a0f81e37",
+      "sourceBlobSha256": "d19ee05d91b6c468146f4bef87340b3cffc868a2029b742eec3f76461dae4008",
+      "targetSha256": "d19ee05d91b6c468146f4bef87340b3cffc868a2029b742eec3f76461dae4008",
       "legacySha256": "4e7a5051f3a3ac8f796bcc7130b7585cbd24db8e3aabf4d28cae806f7c471e08",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"

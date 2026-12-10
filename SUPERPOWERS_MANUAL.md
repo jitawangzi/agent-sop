@@ -10,10 +10,10 @@
 
 | 档位 | 核心定位与正常执行路径 |
 |---|---|
-| T1 | **速度第一**：Start / Resume → 修改 → Run 编译/基础检查 → Complete；确有延期时，在 Complete 前记 FollowUp |
-| T2 | **质量第一·轻量存量迭代（默认）**：轻量改前探查（耦合/高危信号/存量资产盘点与档位建议）→ Start / Resume → 修改并同步受影响规格/用例及宿主已有验收资产（已有才同步、无则不强建）→ Run 编译和相关测试 → RecordSync → Complete |
-| T3 | **质量第一·纯底座/复杂重构**：Start / Resume → 需求设计、审查、实现及覆盖等完整流程（触及已有业务模块时同步已有验收资产）→ Run 和适用的证据绑定 → Complete |
-| T4 | **质量第一·业务功能 0→1 主力**：完整继承 T3 流程与门禁，并在 Complete 额外强制校验宿主 `tierGates.T4.requiredBatches` 全部最新通过（未配置则 fail-closed 拦截） |
+| T1 | **先急交付、后补账（非免同步）**：Start / Resume → 修改 → Run 编译/基础检查 → **凡影响文档/用例/已有验收资产且当次未同步，Complete 前必须记 `AddFollowUp` 以便事后回补 `CloseFollowUp`** → Complete |
+| T2 | **当次同步·轻量存量迭代（默认）**：轻量改前探查（耦合/高危信号/存量资产盘点与档位建议）→ Start / Resume → 修改并同步受影响规格/用例及宿主已有验收资产（已有才同步、无则不强建）→ Run 编译和相关测试 → RecordSync → Complete |
+| T3 | **当次同步·纯底座/复杂重构**：Start / Resume → 需求设计、审查、实现及覆盖等完整流程（触及已有业务模块时同步已有验收资产）→ Run 和适用的证据绑定 → Complete |
+| T4 | **当次同步·业务功能 0→1 主力**：完整继承 T3 流程与门禁，并在 Complete 额外强制校验宿主 `tierGates.T4.requiredBatches` 全部最新通过（未配置则 fail-closed 拦截） |
 
 Complete 内含本档完成校验，成功才保存 DONE、释放归属。Verify 用于想提前列出缺项时；日常无需固定执行 Verify → Status → Complete。Complete 失败按实际缺项修复，条件未变时不重复尝试。长任务重要节点按需 Checkpoint；准备暂停直接 Suspend 并带 NextAction / Notes，保存进度并释放占用。
 

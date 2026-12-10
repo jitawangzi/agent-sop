@@ -176,7 +176,7 @@ Superpowers 控制器派发 subagent 时，应按角色复杂度选档，平衡�
 |---|---|---|
 | **最强可用** | `design-architect`（架构设计）、`design-reviewer`（设计审查）、`requesting-code-review`（整体收尾）、`logic-auditor`（高风险逻辑）、`bug-debugger`（复杂根因溯源） | 需判断力/全局观/跨任务推理，错判代价高 |
 | **标准** | `implementation-engine`（一般实现）、`implementation-auditor`（实现合规）、`quality-assurance`、`requirement-analyst` | 多文件协调与规范判断，需要稳定性 |
-| **便宜** | `implementation-engine`（机械任务：纯转录、单文件小修、配置值改动）、`test-plan-auditor`、`feature-maintainer`（分类） | 规则明确、判断少，cheap 档足够 |
+| **便宜** | `implementation-engine`（机械任务：纯转录、单文件小修、配置值改动）、`test-plan-auditor` | 规则明确、判断少，cheap 档足够 |
 
 **派发铁律**：
 - 派发时**显式指定 model**，不要省略（省略会继承会话默认模型，往往是最强最贵档，悄悄抵消分级收益）。
@@ -211,9 +211,9 @@ Superpowers 控制器派发 subagent 时，应按角色复杂度选档，平衡�
 
 默认 T2，人工指定优先；档位属于本次任务，接管保留，独立新任务不继承。Agent 负责影响分析与建议，不自动升降档。新 Start 选择 T1/T3/T4 必须带 UserRequest 保存已有人工原话；无依据时按默认 T2，不把“简单”“尽快”推断为 T1。选择留痕不是人工身份认证，已有明确选择不重复询问。
 
-- **T1**：先 Start 再实现，通过 Task Run 编译。确需延期的文档、测试用例或验证用 AddFollowUp 记录；无影响就不创建待办。已选择 T1 不重复确认。
-- **T2**：需求与验收点明确即可实施，同步受影响的需求、设计与用例，编译和相关测试通过；RecordSync 记录已更新或无需更新的具体依据。无需头脑风暴、正式计划、独立代码审核，也不默认启动完整业务环境。
-- **T3/T4**：本适配器的完整 Superpowers 流程（T4 额外强制校验宿主 `.ai-workspace/context/verification-commands.json` 声明的 `tierGates.T4.requiredBatches`）；已有成果仍适用于当前输入与范围时复用。T3/T4 所需工具或 T4 `supportedTiers` 不可用时说明缺口，不自行降档。
+- **T1（速度第一）**：先 Start 再实现，通过 Task Run 编译。确需延期的文档、测试用例、验收资产或验证用 AddFollowUp 记录；无影响就不创建待办。已选择 T1 不重复确认。
+- **T2（质量第一·轻量存量迭代，默认）**：先做轻量改前探查（核对耦合、高危信号与存量资产；若更适合 T3/T4 则主动建议但不自行升降档），需求与验收点明确即可实施，同步受影响的需求、设计、用例及宿主已有验收资产（已有才同步、无则不强建），编译和相关测试通过；RecordSync 记录已更新或无需更新的具体依据。无需头脑风暴、正式计划、独立代码审核，也不默认启动完整业务环境。
+- **T3/T4（质量第一·完整设计/验收主力）**：本适配器的完整 Superpowers 流程（T3 聚焦纯底座/无业务验收台复杂改造，触及已有业务模块时同步已有验收资产；T4 为业务功能 0→1 完整交付主力，额外强制校验宿主 `.ai-workspace/context/verification-commands.json` 声明的 `tierGates.T4.requiredBatches`）；已有成果仍适用于当前输入与范围时复用。T3/T4 所需工具或 T4 `supportedTiers` 不可用时说明缺口，不自行降档。
 - **适用性**：T1/T2 的 SetApplicability 需要完整 startInputs，起点至当前改动仅限 Start 前声明的 nonExecutable 路径，且策略未变；理由本身不能豁免源码变化。Start 输出起点采集结果，需要完整起点时在修改前 Start -CaptureBaseline；UNAVAILABLE 不阻塞普通本档验证。失败、缺测试、环境故障不是不适用。历史 `FAST_TRACK` 快通道已移除；纯文档/配置适用性通过 T1/T2 与 `SetApplicability` 处理。
 - **变更与提醒**：ChangeTier 必须附人工原话和原因；保留失败证据。Start/Resume 自动提示当前工作区未解决 FollowUp，不等待确认、不自动扩展任务。具体命令见 SUPERPOWERS_MANUAL.md。
 

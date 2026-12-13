@@ -182,6 +182,18 @@ exit 7
     try { $hostProcess.WaitForExit(); if ($hostProcess.ExitCode -ne 7) { throw 'Blocked background cleanup kept the CLI alive or hid failure' } }
     finally { $hostProcess.Dispose() }
 
+    # WorkingDirectory must set real process CWD on ProcessStartInfo.
+    $wdDir = Join-Path $TestRoot 'child-cwd'
+    [System.IO.Directory]::CreateDirectory($wdDir) | Out-Null
+    $wdOut = Join-Path $TestRoot 'child-cwd.out'
+    $wdErr = Join-Path $TestRoot 'child-cwd.err'
+    $wdExit = Start-AiSopHiddenProcess -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile','-Command','[System.IO.Directory]::GetCurrentDirectory()') -WorkingDirectory $wdDir -RedirectStandardOutput $wdOut -RedirectStandardError $wdErr -TimeoutSeconds 15 -CloseStandardInput
+    if ($wdExit -ne 0) { throw "WorkingDirectory child failed with exit=$wdExit" }
+    $actualWd = ([System.IO.File]::ReadAllText($wdOut)).Trim()
+    if ([System.IO.Path]::GetFullPath($actualWd) -ne [System.IO.Path]::GetFullPath($wdDir)) {
+        throw "WorkingDirectory mismatch: expected='$wdDir', actual='$actualWd'"
+    }
+
     # Regression lock: suite runners and tests must not call Start-Process.
     # That cmdlet opens a console when combined with stdout redirect.
     $scanRoots = @(

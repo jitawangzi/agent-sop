@@ -155,6 +155,7 @@ function Start-AiSopHiddenProcess {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [string[]]$ArgumentList=@(),
+        [string]$WorkingDirectory='',
         [string]$RedirectStandardOutput,
         [string]$RedirectStandardError,
         [ValidateRange(1,86400)][int]$TimeoutSeconds=1800,
@@ -169,6 +170,7 @@ function Start-AiSopHiddenProcess {
     )
     $psi=[Diagnostics.ProcessStartInfo]::new()
     $psi.FileName=$FilePath; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true
+    if (-not [string]::IsNullOrWhiteSpace($WorkingDirectory)) { $psi.WorkingDirectory=$WorkingDirectory }
     $psi.RedirectStandardInput=[bool]$CloseStandardInput
     foreach ($key in $Environment.Keys) { $psi.Environment[$key]=[string]$Environment[$key] }
     foreach ($arg in @($ArgumentList)) { if ($null -ne $arg) { $psi.ArgumentList.Add([string]$arg) } }

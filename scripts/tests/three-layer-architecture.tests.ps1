@@ -539,6 +539,23 @@ exit 0
     $plainStackOut = (& (Join-Path $wsPlainStack 'ai-sop.ps1') InitHost -Stack 'https://example.invalid/stack.git' -StackRef 'v1.0.0' *>&1) | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $plainStackOut -match 'STACK_NOT_GIT_REPO') "InitHost -Stack -StackRef must fail safely with STACK_NOT_GIT_REPO when existing .ai-stack lacks .git: $plainStackOut"
 
+    # check-workspace-base.ps1: non-markdown #L70 links pass; missing #anchor on heading-less markdown fails cleanly (no null crash)
+    $wsBaseAnchor = Join-Path $TestRoot 'ws-base-anchor'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBaseAnchor '.ai-workspace/context')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBaseAnchor 'src')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsBaseAnchor 'src/Demo.java') "class Demo {}`n"
+    Write-Utf8Lf (Join-Path $wsBaseAnchor '.ai-workspace/context/plain.md') "No headings here.`n"
+    Write-Utf8Lf (Join-Path $wsBaseAnchor '.ai-workspace/context/project-summary.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`n# Summary`n"
+    Write-Utf8Lf (Join-Path $wsBaseAnchor '.ai-workspace/context/coding-style.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`n# Style`n"
+    Write-Utf8Lf (Join-Path $wsBaseAnchor '.ai-workspace/context/project-tooling.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`n# Tooling`n"
+    Write-Utf8Lf (Join-Path $wsBaseAnchor '.ai-workspace/context/README.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`nSee [Demo.java](../../src/Demo.java#L1).`n"
+    $codeAnchorOut = (& (Join-Path $RepoRoot 'scripts/check-workspace-base.ps1') -WorkspaceRoot $wsBaseAnchor -Mode Contract -SkipVerify *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "check-workspace-base must accept non-md line anchor links like Demo.java#L1: $codeAnchorOut"
+
+    Write-Utf8Lf (Join-Path $wsBaseAnchor '.ai-workspace/context/README.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`nSee [plain.md](plain.md#missing).`n"
+    $badMdAnchorOut = (& (Join-Path $RepoRoot 'scripts/check-workspace-base.ps1') -WorkspaceRoot $wsBaseAnchor -Mode Contract -SkipVerify *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $badMdAnchorOut -match 'missing anchor #missing') "check-workspace-base must report missing anchor cleanly on heading-less markdown (no null method crash): $badMdAnchorOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

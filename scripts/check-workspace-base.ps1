@@ -141,7 +141,7 @@ function Get-AiSopMarkdownHeadingAnchors {
             }
         }
     }
-    return $anchors
+    return ,$anchors
 }
 
 $mdFiles = [System.Collections.Generic.List[string]]::new()
@@ -197,12 +197,14 @@ foreach ($mdFile in $mdFiles) {
                 $linkFailures.Add("$relSource -> '$target' (anchor target is not a file)")
                 continue
             }
-            if (-not $anchorCache.ContainsKey($resolvedTarget)) {
-                $targetText = [System.IO.File]::ReadAllText($resolvedTarget)
-                $anchorCache[$resolvedTarget] = Get-AiSopMarkdownHeadingAnchors -MarkdownText $targetText
-            }
-            if (-not $anchorCache[$resolvedTarget].Contains($anchorPart)) {
-                $linkFailures.Add("$relSource -> '$target' (missing anchor #$anchorPart)")
+            if ($resolvedTarget.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)) {
+                if (-not $anchorCache.ContainsKey($resolvedTarget)) {
+                    $targetText = [System.IO.File]::ReadAllText($resolvedTarget)
+                    $anchorCache[$resolvedTarget] = Get-AiSopMarkdownHeadingAnchors -MarkdownText $targetText
+                }
+                if (-not $anchorCache[$resolvedTarget].Contains($anchorPart)) {
+                    $linkFailures.Add("$relSource -> '$target' (missing anchor #$anchorPart)")
+                }
             }
         }
     }

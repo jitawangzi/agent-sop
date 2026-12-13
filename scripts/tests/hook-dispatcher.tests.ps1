@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param()
@@ -20,13 +20,12 @@ $Workspace = Join-Path $TestRoot "workspace"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $SavedEnvironment = @{}
 $RegistryVariables = @(
-    "SERVER_NEW_WORKFLOW_REGISTRY",
-    "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-    "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-    "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY",
-    "SERVER_NEW_HOOK_DEDUP_REGISTRY",
-    "SERVER_NEW_HOOK_CORRELATION_REGISTRY",
-    "SERVER_NEW_SKIP_OWNER_GUARD",
+    "AI_SOP_WORKFLOW_REGISTRY",
+    "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+    "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+    "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+    "AI_SOP_HOOK_DEDUP_REGISTRY",
+    "AI_SOP_HOOK_CORRELATION_REGISTRY",
     'AI_SOP_SKIP_OWNER_GUARD',
     'AI_SOP_GUARD_ROOT',
     'AI_SESSION_ID'
@@ -303,16 +302,15 @@ try {
     foreach ($name in $RegistryVariables) {
         $SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
     }
-    $env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
-    $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-    $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY =
+    $env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
+    $env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+    $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY =
         Join-Path $TestRoot "grants"
-    $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY =
+    $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY =
         Join-Path $TestRoot "transactions"
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup"
-    $env:SERVER_NEW_HOOK_CORRELATION_REGISTRY =
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup"
+    $env:AI_SOP_HOOK_CORRELATION_REGISTRY =
         Join-Path $TestRoot "correlation"
-    Remove-Item Env:SERVER_NEW_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
     Remove-Item Env:AI_SOP_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
     $env:AI_SOP_GUARD_ROOT = Join-Path $Workspace '.ai-sop'
 
@@ -511,10 +509,10 @@ try {
         "empty arguments must yield no command text."
     )
 
-    $env:SERVER_NEW_SKIP_OWNER_GUARD = "1"
+    $env:AI_SOP_SKIP_OWNER_GUARD = "1"
     $escapeSessionCountBefore = @(
         Get-ChildItem `
-            -LiteralPath $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY `
+            -LiteralPath $env:AI_SOP_WORKFLOW_SESSION_REGISTRY `
             -Filter *.json -File -ErrorAction SilentlyContinue
     ).Count
     $escape = Invoke-Dispatch `
@@ -524,7 +522,7 @@ try {
     Assert-Equal $escape.Decision "ALLOW" '显式人工维护停用应允许修复。'
     Assert-Equal @(
         Get-ChildItem `
-            -LiteralPath $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY `
+            -LiteralPath $env:AI_SOP_WORKFLOW_SESSION_REGISTRY `
             -Filter *.json -File -ErrorAction SilentlyContinue
     ).Count $escapeSessionCountBefore '人工维护停用不应写入会话。'
 
@@ -558,7 +556,7 @@ try {
         '人工维护入口在解析失败后仍须可用于修复。'
     )
     # Explicit 0 beats .ai-sop/.guard-disabled so later assertions exercise Guard.
-    $env:SERVER_NEW_SKIP_OWNER_GUARD = "0"
+    $env:AI_SOP_SKIP_OWNER_GUARD = "0"
 
     foreach ($reject in @(
         @{
@@ -939,7 +937,7 @@ try {
         -TaskId 'guard-task' `
         -Objective '验证写前任务约束' | Out-Null
     $ownerJson = [System.IO.File]::ReadAllText(
-        (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+        (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
             $claimFeature.ToLowerInvariant() + ".json"
         ))
     ) | ConvertFrom-Json
@@ -1095,7 +1093,7 @@ try {
 
     $dualDedupPath = Join-Path (
         Join-Path (
-            $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
+            $env:AI_SOP_HOOK_DEDUP_REGISTRY
         ) $compatGrant.SessionKey
     ) "$($compatGrant.DedupKey).json"
     $preparedDedup = [System.IO.File]::ReadAllText($dualDedupPath) |
@@ -1162,7 +1160,7 @@ try {
         Assert-True (
             $rawConfig -match "(?i)PRE_TOOL_USE"
         ) "Hook projection is missing all-tool PreToolUse: $configPath"
-        # Hook deadline defaults to 10s (SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS override);
+        # Hook deadline defaults to 10s (AI_SOP_WORKFLOW_HOOK_DEADLINE_MS override);
         # projection timeout must be >= that to avoid spuriously killing healthy hooks.
         $timeoutMatch = [regex]::Match($rawConfig, '(?i)"timeout"\s*:\s*(\d+)|"timeoutSec"\s*:\s*(\d+)')
         Assert-True (
@@ -1181,11 +1179,11 @@ try {
         $verifySource -match [regex]::Escape("hook-dispatcher.ps1")
     ) "Live verification still bypasses the shared dispatcher."
     foreach ($registryVariable in @(
-        "SERVER_NEW_WORKFLOW_REGISTRY",
-        "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY",
-        "SERVER_NEW_HOOK_DEDUP_REGISTRY"
+        "AI_SOP_WORKFLOW_REGISTRY",
+        "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+        "AI_SOP_HOOK_DEDUP_REGISTRY"
     )) {
         Assert-True (
             $verifySource -match [regex]::Escape($registryVariable)

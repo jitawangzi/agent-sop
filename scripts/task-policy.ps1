@@ -166,7 +166,7 @@ function Write-AiSopCancelledFollowUpReminder {
 
 function Get-AiSopPendingFollowUps {
     param([string]$WorkspacePath)
-    $root = Resolve-PhysicalPathIdentity (Join-Path $WorkspacePath '.ai-workspace/specs/features')
+    $root = Resolve-PhysicalPathIdentity (Join-Path (Resolve-AiSopSpecsRoot -WorkspaceRoot $WorkspacePath) 'features')
     foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
         foreach ($entry in @(Get-ChildItem -LiteralPath (Join-Path $dir.FullName 'tasks') -Directory -ErrorAction SilentlyContinue)) {
             try {

@@ -96,38 +96,7 @@ function Resolve-AiSopWorkflowOwnerTuple {
         [System.IO.Path]::DirectorySeparatorChar,
         [System.IO.Path]::AltDirectorySeparatorChar
     )
-    $featuresDirectory = Split-Path -Parent $trimmedSpec
-    $specsDirectory = Split-Path -Parent $featuresDirectory
-    $claudeDirectory = Split-Path -Parent $specsDirectory
-    $derivedWorkspace = Split-Path -Parent $claudeDirectory
-    if (
-        -not (Split-Path -Leaf $trimmedSpec).Equals(
-            $Feature,
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $featuresDirectory).Equals(
-            "features",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $specsDirectory).Equals(
-            "specs",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-sop",
-                [System.StringComparison]::OrdinalIgnoreCase
-            ) -or
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-workspace",
-                [System.StringComparison]::OrdinalIgnoreCase
-            )
-        ) -or
-        -not $derivedWorkspace.Equals(
-            $workspace,
-            [System.StringComparison]::OrdinalIgnoreCase
-        )
-    ) {
+    if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $trimmedSpec -Feature $Feature -WorkspaceRoot $workspace)) {
         throw "COMMAND_AST_INVALID"
     }
     return [pscustomobject][ordered]@{

@@ -81,7 +81,9 @@ function Get-AiSopImpactArtifactHash {
 function Get-AiSopTaskImpactSnapshot {
     param($Task, [string]$WorkspacePath, [string]$HashAlgorithm='sha256-text-lf-v1')
     try {
-        $path=Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$($Task.feature)/04_change_impact.json"
+        $specDir = Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $WorkspacePath -Feature $Task.feature
+        $relImpact = [IO.Path]::GetRelativePath((Resolve-PhysicalPathIdentity $WorkspacePath), (Join-Path $specDir '04_change_impact.json')).Replace('\','/')
+        $path=Resolve-AiSopWorkspaceChild $WorkspacePath $relImpact
         if (-not (Test-Path -LiteralPath $path)) { return @{status='ABSENT'} }
         $snapshot=@{status='CAPTURED';artifactHash=(Get-AiSopImpactArtifactHash $path $HashAlgorithm)}
         if ($HashAlgorithm) { $snapshot.hashAlgorithm=$HashAlgorithm }
@@ -99,7 +101,9 @@ function Get-AiSopTaskImpactDisposition {
         }
         return 'ABSENT'
     }
-    $path=Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$($Task.feature)/04_change_impact.json"
+    $specDir = Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $WorkspacePath -Feature $Task.feature
+    $relImpact = [IO.Path]::GetRelativePath((Resolve-PhysicalPathIdentity $WorkspacePath), (Join-Path $specDir '04_change_impact.json')).Replace('\','/')
+    $path=Resolve-AiSopWorkspaceChild $WorkspacePath $relImpact
     $impact=ConvertFrom-AiSopWorkflowJson ((Read-AiSopWorkflowText $path)) -AsHashtable
     if ($impact -isnot [Collections.IDictionary]) { throw 'TASK_IMPACT_INVALID: expected an object' }
     if ($impact.taskId -ceq $Task.taskId) { return 'CURRENT' }
@@ -190,7 +194,8 @@ function Get-AiSopTaskChanges {
 
 function Save-AiSopTaskChangeManifest {
     param($Changes, [string]$WorkspacePath)
-    $path=Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/.artifacts/changes/$($Changes.changeSetDigest).json"
+    $specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+    $path=Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/.artifacts/changes/$($Changes.changeSetDigest).json"
     $raw=ConvertTo-AiSopWorkflowCanonicalJson $Changes.manifest
     if ([IO.File]::Exists($path)) {
         if ((Get-AiSopWorkflowSha256 ((Read-AiSopWorkflowText $path))) -cne $Changes.changeSetDigest) { throw 'TASK_CHANGE_MANIFEST_CORRUPT' }
@@ -210,7 +215,12 @@ function Assert-AiSopTaskImpactBinding {
     if ($CheckReview) {
         if ($Task.impactReview.artifactHash -cne $ArtifactHash -or $Task.impactReview.inputDigest -cne $changes.inputDigest -or
             $Task.impactReview.changeSetDigest -cne $changes.changeSetDigest) { throw 'IMPACT_REVIEW_REQUIRED: inspect current analysis and task delta, then ReviewImpact' }
-        $path=Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/.artifacts/changes/$($changes.changeSetDigest).json"
+        $specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+        $path=Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/.artifacts/changes/$($changes.changeSetDigest).json"
+        if ($specsRel -ceq '.ai-specs' -and -not [IO.File]::Exists($path)) {
+            $legacyPath = Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/.artifacts/changes/$($changes.changeSetDigest).json"
+            if ([IO.File]::Exists($legacyPath)) { $path = $legacyPath }
+        }
         if (-not [IO.File]::Exists($path)) { throw "TASK_CHANGE_MANIFEST_MISSING: sync $path from the source workspace" }
         if ((Get-AiSopWorkflowSha256 ((Read-AiSopWorkflowText $path))) -cne $changes.changeSetDigest) { throw 'TASK_CHANGE_MANIFEST_CORRUPT' }
     }

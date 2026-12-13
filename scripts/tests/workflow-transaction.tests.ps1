@@ -19,10 +19,10 @@ $GrantSchema = Join-Path $ClaudeRoot "schemas\workflow-command-grant.schema.json
 $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
     "workflow-transaction-tests-" + [guid]::NewGuid().ToString("N")
 )
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
-$env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
+$env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $t0 = [DateTimeOffset]::Parse("2026-08-17T12:00:00.0000000Z")
 
@@ -88,13 +88,13 @@ function New-BeforeStateSet {
 
     $workspace = Join-Path $CaseRoot "workspace"
     $spec = Join-Path $workspace ".ai-workspace\specs\features\TxFeature"
-    $ownerPath = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY "txfeature.json"
+    $ownerPath = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY "txfeature.json"
     $sessionPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY
+        $env:AI_SOP_WORKFLOW_SESSION_REGISTRY
     ) "$SessionKey.json"
     $grantId = Get-AiSopWorkflowSha256 "grant-$TransactionId"
     $grantPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY
+        $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY
     ) "$grantId.json"
     [System.IO.Directory]::CreateDirectory($spec) | Out-Null
 
@@ -313,7 +313,7 @@ function New-RealOperationState {
         -WorkspacePath $workspace `
         -LifecycleProof CONFIRMED `
         -AcceptedAt $now
-    $ownerPath = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+    $ownerPath = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
         $feature.ToLowerInvariant() + ".json"
     )
     $sessionKeys = @([string]$newSession.Record.sessionKey)
@@ -518,10 +518,10 @@ try {
 
     [System.IO.Directory]::CreateDirectory($TestRoot) | Out-Null
     [System.IO.Directory]::CreateDirectory(
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) | Out-Null
     $kindMismatchPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) "fixture-kind-mismatch.json"
     $kindMismatch = ConvertFrom-AiSopWorkflowJson `
         -Json ([System.IO.File]::ReadAllText(
@@ -545,7 +545,7 @@ try {
     # Inject the Exists/read race without deleting a live journal. Only a typed
     # missing-journal error is benign; other IO failures must still fail closed.
     & {
-        $registryBefore=$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $registryBefore=$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
         $probeRoot=Join-Path $TestRoot 'read-race-fixture'
         [IO.Directory]::CreateDirectory($probeRoot) | Out-Null
         $probe=Join-Path $probeRoot 'race.json'
@@ -565,7 +565,7 @@ try {
             }
         }
         try {
-            $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY=$probeRoot
+            $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY=$probeRoot
             function Read-AiSopWorkflowTransactionJournal {
                 param([string]$JournalPath)
                 throw [IO.FileNotFoundException]::new('WORKFLOW_REGISTRY_IO_ERROR',$JournalPath)
@@ -582,7 +582,7 @@ try {
             }
             Assert-ThrowsCode -Code 'WORKFLOW_REGISTRY_IO_ERROR' -Message 'Missing target was mistaken for missing journal' -Action { Invoke-AiSopWorkflowTransactionRecovery }
             Assert-Equal ([IO.File]::ReadAllText($probe)) 'fixture; reader is injected below' 'Fault injection changed its fixture file'
-        } finally { $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY=$registryBefore }
+        } finally { $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY=$registryBefore }
     }
 
     # Deterministic interleavings at lock acquisition: a writer can finish
@@ -683,12 +683,12 @@ $ErrorActionPreference = "Stop"
 . $TransactionScript
 $payload = Get-Content -LiteralPath $PayloadPath -Raw |
     ConvertFrom-Json -Depth 50
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = $payload.transactionRegistry
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = $payload.sessionRegistry
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = $payload.grantRegistry
-$env:SERVER_NEW_WORKFLOW_REGISTRY = $payload.ownerRegistry
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_POINT = $PausePoint
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_MARKER = $MarkerPath
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = $payload.transactionRegistry
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = $payload.sessionRegistry
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = $payload.grantRegistry
+$env:AI_SOP_WORKFLOW_REGISTRY = $payload.ownerRegistry
+$env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_POINT = $PausePoint
+$env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_MARKER = $MarkerPath
 Invoke-AiSopWorkflowTransaction `
     -Operation $payload.operation `
     -Feature $payload.feature `
@@ -742,10 +742,10 @@ Invoke-AiSopWorkflowTransaction `
     )
     foreach ($case in $pauseCases) {
         foreach ($registryPath in @(
-            $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY,
-            $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY,
-            $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY,
-            $env:SERVER_NEW_WORKFLOW_REGISTRY
+            $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY,
+            $env:AI_SOP_WORKFLOW_SESSION_REGISTRY,
+            $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY,
+            $env:AI_SOP_WORKFLOW_REGISTRY
         )) {
             if (Test-Path -LiteralPath $registryPath) {
                 [System.IO.Directory]::Delete($registryPath, $true)
@@ -763,10 +763,10 @@ Invoke-AiSopWorkflowTransaction `
         $payloadPath = Join-Path $TestRoot "$transactionId-payload.json"
         $markerPath = Join-Path $TestRoot "$transactionId.marker"
         $payload = [ordered]@{
-            transactionRegistry = $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
-            sessionRegistry = $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY
-            grantRegistry = $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY
-            ownerRegistry = $env:SERVER_NEW_WORKFLOW_REGISTRY
+            transactionRegistry = $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
+            sessionRegistry = $env:AI_SOP_WORKFLOW_SESSION_REGISTRY
+            grantRegistry = $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY
+            ownerRegistry = $env:AI_SOP_WORKFLOW_REGISTRY
             operation = $case.Operation
             feature = "TxFeature"
             ownerPath = $stateSet.OwnerPath
@@ -783,7 +783,7 @@ Invoke-AiSopWorkflowTransaction `
         $stderrPath = Join-Path $TestRoot "$transactionId.err"
         # Cold-started transaction worker under load needs a wider deadline to
         # reach its pause point; only recovery semantics are under test.
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS = '10000'
+        $env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS = '10000'
         $process = Start-AiSopHiddenProcess `
             -FilePath (Get-Process -Id $PID).Path `
             -ArgumentList @(
@@ -832,7 +832,7 @@ Invoke-AiSopWorkflowTransaction `
         $process.WaitForExit()
 
         $journalPath = Join-Path (
-            $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+            $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
         ) "$transactionId.json"
         Assert-True (Test-Path -LiteralPath $journalPath -PathType Leaf) (
             "Strong kill at $($case.Point) did not leave a journal."
@@ -876,10 +876,10 @@ Invoke-AiSopWorkflowTransaction `
         $realPoints += @("BEFORE_COMMITTED", "AFTER_COMMITTED")
         foreach ($point in $realPoints) {
             foreach ($registryPath in @(
-                $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY,
-                $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY,
-                $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY,
-                $env:SERVER_NEW_WORKFLOW_REGISTRY
+                $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY,
+                $env:AI_SOP_WORKFLOW_SESSION_REGISTRY,
+                $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY,
+                $env:AI_SOP_WORKFLOW_REGISTRY
             )) {
                 if (Test-Path -LiteralPath $registryPath) {
                     [System.IO.Directory]::Delete($registryPath, $true)
@@ -894,12 +894,12 @@ Invoke-AiSopWorkflowTransaction `
             $marker = Join-Path $TestRoot "$caseName.marker"
             $stdout = Join-Path $TestRoot "$caseName.out"
             $stderr = Join-Path $TestRoot "$caseName.err"
-            $env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_POINT = $point
-            $env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_MARKER = $marker
+            $env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_POINT = $point
+            $env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_MARKER = $marker
             # This subprocess is cold-started under CPU contention and must only
             # reach the pause point; the 750ms production deadline is unrelated to
             # recovery semantics under test, so widen it for this launch only.
-            $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS = '10000'
+            $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS = '10000'
             try {
                 $process = Start-AiSopHiddenProcess -FilePath (Get-Process -Id $PID).Path `
                     -ArgumentList @(
@@ -923,13 +923,13 @@ Invoke-AiSopWorkflowTransaction `
                     -RedirectStandardError $stderr `
                     -PassThru
             } finally {
-                Remove-Item Env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_POINT `
+                Remove-Item Env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_POINT `
                     -ErrorAction SilentlyContinue
-                Remove-Item Env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_MARKER `
+                Remove-Item Env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_MARKER `
                     -ErrorAction SilentlyContinue
-                Remove-Item Env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS `
+                Remove-Item Env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS `
                     -ErrorAction SilentlyContinue
-                Remove-Item Env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS `
+                Remove-Item Env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS `
                     -ErrorAction SilentlyContinue
             }
             $limit = [DateTimeOffset]::UtcNow.AddSeconds(10)
@@ -957,7 +957,7 @@ Invoke-AiSopWorkflowTransaction `
             $process.Dispose()
             $journalPaths = @(
                 Get-ChildItem -LiteralPath (
-                    $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+                    $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
                 ) -Filter *.json -File
             )
             Assert-Equal $journalPaths.Count 1 (
@@ -1015,10 +1015,10 @@ Invoke-AiSopWorkflowTransaction `
 
     # Unknown content is neither before nor after: retain evidence and fail closed.
     foreach ($registryPath in @(
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY,
-        $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY,
-        $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY,
-        $env:SERVER_NEW_WORKFLOW_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY,
+        $env:AI_SOP_WORKFLOW_SESSION_REGISTRY,
+        $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY,
+        $env:AI_SOP_WORKFLOW_REGISTRY
     )) {
         if (Test-Path -LiteralPath $registryPath) {
             [System.IO.Directory]::Delete($registryPath, $true)
@@ -1035,10 +1035,10 @@ Invoke-AiSopWorkflowTransaction `
     [System.IO.File]::WriteAllText(
         $unknownPayloadPath,
         ([ordered]@{
-            transactionRegistry = $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
-            sessionRegistry = $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY
-            grantRegistry = $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY
-            ownerRegistry = $env:SERVER_NEW_WORKFLOW_REGISTRY
+            transactionRegistry = $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
+            sessionRegistry = $env:AI_SOP_WORKFLOW_SESSION_REGISTRY
+            grantRegistry = $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY
+            ownerRegistry = $env:AI_SOP_WORKFLOW_REGISTRY
             operation = "CLAIM"
             feature = "TxFeature"
             ownerPath = $unknownSet.OwnerPath
@@ -1048,7 +1048,7 @@ Invoke-AiSopWorkflowTransaction `
         } | ConvertTo-Json -Depth 50),
         $Utf8NoBom
     )
-    $env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS = '10000'
+    $env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS = '10000'
     $unknownProcess = Start-AiSopHiddenProcess `
         -FilePath (Get-Process -Id $PID).Path `
         -ArgumentList @(
@@ -1079,7 +1079,7 @@ Invoke-AiSopWorkflowTransaction `
     )
     Stop-Process -Id $unknownProcess.Id -Force -ErrorAction SilentlyContinue
     $unknownProcess.WaitForExit()
-    Remove-Item Env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS `
+    Remove-Item Env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS `
         -ErrorAction SilentlyContinue
     $unknownOwner = Read-State $unknownSet.OwnerPath $OwnerSchema
     $unknownOwner.ownerId = "externally-corrupted"
@@ -1089,21 +1089,21 @@ Invoke-AiSopWorkflowTransaction `
         -Action { Invoke-AiSopWorkflowTransactionRecovery }
     Assert-True (
         Test-Path -LiteralPath (
-            Join-Path $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY "$unknownTx.json"
+            Join-Path $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY "$unknownTx.json"
         )
     ) "Unknown half-state journal evidence was deleted."
 
     # A fresh transaction exposes deterministic sorted session lock order.
     [System.IO.Directory]::Delete(
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY,
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY,
         $true
     )
-    [System.IO.Directory]::Delete($env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY, $true)
+    [System.IO.Directory]::Delete($env:AI_SOP_WORKFLOW_SESSION_REGISTRY, $true)
     [System.IO.Directory]::Delete(
-        $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY,
+        $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY,
         $true
     )
-    [System.IO.Directory]::Delete($env:SERVER_NEW_WORKFLOW_REGISTRY, $true)
+    [System.IO.Directory]::Delete($env:AI_SOP_WORKFLOW_REGISTRY, $true)
     $sortedTx = "sorted-lock-order"
     $keyA = Get-AiSopWorkflowSha256 "A-session"
     $keyB = Get-AiSopWorkflowSha256 "B-session"
@@ -1129,9 +1129,9 @@ Invoke-AiSopWorkflowTransaction `
         Get-AiSopWorkflowTransactionProof -TransactionId $sortedTx
     ) "APPLIED" "Committed transaction proof was not discoverable."
 
-    $stuckPrev = $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+    $stuckPrev = $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     $stuckDir = Join-Path $TestRoot "stuck-scan"
-    $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = $stuckDir
+    $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = $stuckDir
     try {
         Assert-Equal @(Get-AiSopStuckTransactionJournals).Count 0 (
             "empty transaction registry must report no stuck journals."
@@ -1142,18 +1142,18 @@ Invoke-AiSopWorkflowTransaction `
             "json leftover in transaction registry must be reported as stuck."
         )
     } finally {
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = $stuckPrev
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = $stuckPrev
     }
 
     Write-Output "All workflow transaction tests passed."
 } finally {
     foreach ($name in @(
-        "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-        "SERVER_NEW_WORKFLOW_REGISTRY",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_POINT",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_MARKER"
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+        "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_PAUSE_POINT",
+        "AI_SOP_WORKFLOW_TRANSACTION_PAUSE_MARKER"
     )) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }

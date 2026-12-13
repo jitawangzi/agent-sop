@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -114,40 +114,7 @@ function Assert-CanonicalSpecDirectory {
     if ([string]::IsNullOrWhiteSpace($ResolvedSpecDirectory)) {
         throw "WORKFLOW_SPEC_DIRECTORY_INVALID"
     }
-    $trimmedDirectory = $ResolvedSpecDirectory.TrimEnd(
-        [System.IO.Path]::DirectorySeparatorChar,
-        [System.IO.Path]::AltDirectorySeparatorChar
-    )
-    $featuresDirectory = Split-Path -Parent $trimmedDirectory
-    $specsDirectory = Split-Path -Parent $featuresDirectory
-    $specRootDirectory = Split-Path -Parent $specsDirectory
-    # The spec root may be `.claude` (legacy/standard-flow submodule) or
-    # `.ai-workspace` (project-domain layer, AiSopLayering). Both layouts share
-    # the `specs/features/<Feature>` structure; only the root name differs.
-    if (
-        -not (Split-Path -Leaf $trimmedDirectory).Equals(
-            $Feature,
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $featuresDirectory).Equals(
-            "features",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $specsDirectory).Equals(
-            "specs",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (
-            (Split-Path -Leaf $specRootDirectory).Equals(
-                ".ai-sop",
-                [System.StringComparison]::OrdinalIgnoreCase
-            ) -or
-            (Split-Path -Leaf $specRootDirectory).Equals(
-                ".ai-workspace",
-                [System.StringComparison]::OrdinalIgnoreCase
-            )
-        )
-    ) {
+    if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $ResolvedSpecDirectory -Feature $Feature)) {
         throw "WORKFLOW_SPEC_DIRECTORY_INVALID"
     }
 }
@@ -155,12 +122,10 @@ function Assert-CanonicalSpecDirectory {
 function Get-OwnerWorkspacePath {
     if (-not [string]::IsNullOrWhiteSpace($ResolvedSpecDirectory)) {
         try {
-            $featuresDirectory = Split-Path -Parent $ResolvedSpecDirectory
-            $specsDirectory = Split-Path -Parent $featuresDirectory
-            $claudeDirectory = Split-Path -Parent $specsDirectory
-            return Resolve-PhysicalPathIdentity -Path (
-                Split-Path -Parent $claudeDirectory
-            )
+            $fromSpec = Resolve-AiSopWorkspaceFromSpecDirectory -SpecDirectory $ResolvedSpecDirectory
+            if (-not [string]::IsNullOrWhiteSpace($fromSpec)) {
+                return $fromSpec
+            }
         } catch {}
     }
     $ws = try { Resolve-AiSopWorkspaceRoot -StartPath (Get-Location).Path } catch { $null }
@@ -297,9 +262,11 @@ if ([string]::IsNullOrWhiteSpace($ownerWs)) {
 if ([string]::IsNullOrWhiteSpace($SpecDirectory) -and -not [string]::IsNullOrWhiteSpace($Feature)) {
     $candidates = @()
     if (-not [string]::IsNullOrWhiteSpace($ownerWs)) {
+        $candidates += (Join-Path $ownerWs ".ai-specs\features\$Feature")
         $candidates += (Join-Path $ownerWs ".ai-workspace\specs\features\$Feature")
         $candidates += (Join-Path $ownerWs ".ai-sop\specs\features\$Feature")
     }
+    $candidates += (Join-Path (Get-Location).Path ".ai-specs\features\$Feature")
     $candidates += (Join-Path (Get-Location).Path ".ai-workspace\specs\features\$Feature")
     $candidates += (Join-Path (Get-Location).Path ".ai-sop\specs\features\$Feature")
     foreach ($cand in $candidates) {
@@ -344,7 +311,7 @@ if (-not [string]::IsNullOrWhiteSpace($ResolvedSpecDirectory)) {
 $AcceptedAt = [DateTimeOffset]::UtcNow
 # Production budget default is 3000ms (supports subprocess verification and cross-platform IO).
 $ownerDeadlineMs = 3000
-$ownerDeadlineEnv = [string]$env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS
+$ownerDeadlineEnv = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS)) { [string]$env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS } else { [string]$env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS }
 if (
     -not [string]::IsNullOrWhiteSpace($ownerDeadlineEnv) -and
     [int]::TryParse($ownerDeadlineEnv, [ref]$ownerDeadlineEnv)
@@ -659,11 +626,12 @@ function Clear-SessionBoundTuple {
 function Invoke-OwnerPausePoint {
     param([string]$Point)
 
-    if ([string]$env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT -cne $Point) {
+    $pausePoint = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_OWNER_PAUSE_POINT)) { [string]$env:AI_SOP_WORKFLOW_OWNER_PAUSE_POINT } else { [string]$env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT }
+    if ($pausePoint -cne $Point) {
         return
     }
-    $marker = [string]$env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER
-    $release = [string]$env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE
+    $marker = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER)) { [string]$env:AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER } else { [string]$env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER }
+    $release = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE)) { [string]$env:AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE } else { [string]$env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE }
     if ([string]::IsNullOrWhiteSpace($marker) -or [string]::IsNullOrWhiteSpace($release)) {
         throw "WORKFLOW_OWNER_PAUSE_CONFIGURATION_INVALID"
     }

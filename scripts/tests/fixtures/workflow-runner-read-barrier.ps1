@@ -5,7 +5,7 @@ $root=Join-Path ([IO.Path]::GetTempPath()) ('runner-read-barrier-'+[guid]::NewGu
 $workspace=Join-Path $root workspace;$spec=Join-Path $workspace '.ai-workspace/specs/features/Example'
 [IO.Directory]::CreateDirectory($spec)|Out-Null
 foreach($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')){[Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY",(Join-Path $root $kind))}
-$env:CODEX_SESSION_ID='barrier-native';$env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'
+$env:CODEX_SESSION_ID='barrier-native';$env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'
 $scripts=Join-Path $Engine scripts
 . (Join-Path $scripts task-context.ps1)
 . (Join-Path $scripts hidden-process.ps1)

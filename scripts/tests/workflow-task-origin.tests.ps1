@@ -7,7 +7,7 @@ $workspace=Join-Path $root 'workspace'
 $spec=Join-Path $workspace '.ai-workspace/specs/features/Example'
 $entry=Join-Path $scripts 'workflow-task.ps1'
 $saved=@{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($condition,[string]$message) { if (-not $condition) { throw $message } }
 function Fails([scriptblock]$action,[string]$pattern) {
     $failure=''
@@ -26,7 +26,7 @@ function Task([string]$op,[string]$id,[hashtable]$extra=@{}) {
 function Clone($value) { ConvertFrom-AiSopWorkflowJson (ConvertTo-AiSopWorkflowCanonicalJson $value) -AsHashtable }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY",(Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='origin-session'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='origin-session'
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     Put 'src/input.txt' 'before'; Put 'docs/guide.md' 'before'; Put 'docs/old.md' 'old'
     $config='.ai-workspace/context/verification-inputs.json'

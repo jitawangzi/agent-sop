@@ -124,7 +124,11 @@ AI 可在一次响应内同时呈递 `01_server_rules.md` 与 `06_design_contrac
 
 **澄清不是批准**：brainstorming 的逐一提问是**澄清，不是批准**。每轮问题下标注：“这是澄清，不是批准。批准词：确认/LGTM。”只有 `01`/`06` 正式呈递时才用固定块：`【待批准：requirement|design】回复“确认”写入门禁。`
 
-**Brainstorm 草稿（跨工具热切换）**：brainstorming 阶段，AI 每轮将阶段性技术选型共识摘要追加至 `.ai-workspace/specs/features/<Feature>/00_brainstorm_scratchpad.md`。新工具切入时优先加载该草稿，实现“零认知损失”热切换——新工具知道前一会话排除了哪些方案，无需重新讨论。
+**Brainstorm 草稿（跨工具热切换）**：brainstorming 阶段，AI 每轮将阶段性技术选型共识摘要追加至功能规格目录（`.ai-specs/features/<Feature>/00_brainstorm_scratchpad.md`，历史仓库兼容 `.ai-workspace/specs/features/<Feature>/00_brainstorm_scratchpad.md`）。新工具切入时优先加载该草稿，实现“零认知损失”热切换——新工具知道前一会话排除了哪些方案，无需重新讨论。
+
+**外部已收敛方案直通导入（工具中立）**：若方案已在外部工具或文档评审中充分收敛，可直接导入并整理为规范 `01_server_rules.md` / `06_design_contract.md`（保留 `BR/EX/AC/DC/DR/TW` 契约结构），跳过重复的头脑风暴提问轮次；随后仍须经 `design-reviewer` 审查并由人工确认写入 `Approve` SHA-256 门禁，再进入 `QA(PLAN)` → `test-plan-auditor` → `writing-plans` → SDD 流程。
+
+**外部多模型只读审核收尾等价条件与 Task Suspend 写锁交接**：收尾阶段的独立审核可由独立外部多模型只读审核等价承载（须绑定当前 diff/commit、给出 BLOCKER/MAJOR/MINOR/INFO 分级结论且所有阻断项已修复回归），但绝不替代任何 `Task Run` / `ValidateTestCoverage` / `Task Complete` 机器门禁。跨工具或跨会话交接写权限前，当前持有者须先运行 `Task -Operation Suspend -NextAction "..." -Notes "..."` 释放写锁，接收方再以 `Discover` → `Resume` 承接，禁止跳过 `Suspend` 抢占活跃锁。
 
 ## 全功能审计（手动，人工把关）
 
@@ -138,7 +142,7 @@ AI 可在一次响应内同时呈递 `01_server_rules.md` 与 `06_design_contrac
 
 ## 规范功能产物
 
-使用 `.ai-workspace/specs/features/<FeatureName>/`：`01_server_rules.md`（需求，含 BR/EX/AC）、`04_change_impact.json`（行为影响；类型/策略扩展时含 8 切面完成度）、`05_test_plan.md`（测试用例，含 TC）、`05_test_coverage.json`（机器可读追溯）、`06_design_contract.md`（设计，含 DC/DR/TW）、`07_design_review.md`（design-reviewer 结论，T3/T4 Complete 必读，须含与当前 06 一致的 `审查对象 sha256`）、任务验证记录（由 Task Run 自动生成；功能级 compile-evidence.json/test-evidence.json 仅用于旧流程兼容）。遵循 `.ai-sop/workflows/shared-artifacts.md`。Superpowers 常规 plan/ledger 文件是执行产物，不得替代规范功能契约。
+使用 `.ai-specs/features/<FeatureName>/`（历史仓库兼容 `.ai-workspace/specs/features/<FeatureName>/`）：`01_server_rules.md`（需求，含 BR/EX/AC）、`04_change_impact.json`（行为影响；类型/策略扩展时含 8 切面完成度）、`05_test_plan.md`（测试用例，含 TC）、`05_test_coverage.json`（机器可读追溯）、`06_design_contract.md`（设计，含 DC/DR/TW）、`07_design_review.md`（design-reviewer 结论，T3/T4 Complete 必读，须含与当前 06 一致的 `审查对象 sha256`）、任务验证记录（由 Task Run 自动生成；功能级 compile-evidence.json/test-evidence.json 仅用于旧流程兼容）。遵循 `.ai-sop/workflows/shared-artifacts.md`。Superpowers 常规 plan/ledger 文件是执行产物，不得替代规范功能契约。
 
 **05_test_coverage.json 自动生成（SyncCoverage）**：`05_test_plan.md` 的 TC 块用 HTML 注释元数据标记：`<!-- meta: { "id": "TC-XX", "title": "...", "covers": ["BR-XX", "DC-XX"], "priority": "P1", "carrier": "test/Foo.java#testBar" } -->`。也可在 meta 后写 Given/When/Then（或前置/触发/断言）列表与 `载体:` 行，`SyncCoverage` 会填进 setup/trigger/assertions/automationCarrier。运行 `workflow-state.ps1 -Operation SyncCoverage -Path .../05_test_coverage.json` 后看 `INFERRED:` / `MISSING:` 清单；禁止把 `__TODO__` 骨架留到 VERIFY。**禁止手写 coverage JSON**——用 SyncCoverage 生成后再细化。
 

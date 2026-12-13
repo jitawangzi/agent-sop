@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9]*$')][string]$Feature,
     [Parameter(Mandatory)][string]$TaskId,
     [string[]]$Scope=@(),
-    [string[]]$RepositoryPaths=@('.','.ai-workspace','.ai-workspace/specs'),
+    [string[]]$RepositoryPaths=@(),
     [string]$DeliveryManifest='',
     [string]$PreviousReview='',
     [string]$AttachmentsManifest='',
@@ -19,8 +19,16 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'review-incremental.ps1')
 . (Join-Path $PSScriptRoot 'review-finalization.ps1')
 $WorkspacePath=Resolve-PhysicalPathIdentity $WorkspacePath
-$spec=Resolve-AiSopReviewChild $WorkspacePath ".ai-workspace/specs/features/$Feature"
-$null=Resolve-AiSopReviewChild $WorkspacePath ".ai-workspace/specs/features/$Feature/tasks/$TaskId/task.json"
+$specsRel=Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+if(-not $PSBoundParameters.ContainsKey('RepositoryPaths') -or -not $RepositoryPaths.Count){
+    $repoDefaults=[Collections.Generic.List[string]]::new()
+    $repoDefaults.Add('.')
+    if((Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-workspace/.git')) -or $specsRel -ceq '.ai-workspace/specs'){ $repoDefaults.Add('.ai-workspace') }
+    if((Test-Path -LiteralPath (Join-Path $WorkspacePath "$specsRel/.git")) -or $specsRel -ceq '.ai-workspace/specs'){ $repoDefaults.Add($specsRel) }
+    $RepositoryPaths=$repoDefaults.ToArray()
+}
+$spec=Resolve-AiSopReviewChild $WorkspacePath "$specsRel/features/$Feature"
+$null=Resolve-AiSopReviewChild $WorkspacePath "$specsRel/features/$Feature/tasks/$TaskId/task.json"
 $task=Read-AiSopTask $spec $TaskId
 $context=New-AiSopValidationContext
 $diagnostics=[Collections.Generic.List[string]]::new()
@@ -46,7 +54,11 @@ function FileReference([string]$RelativePath,[string]$ExpectedHash='') {
 $runs=@(foreach($run in $task.verifications){
     $integrity='UNAVAILABLE';$match=if($CheckCurrent){'UNAVAILABLE'}else{'NOT_CHECKED'}
     try {
-        if($run.inputsRef){$null=Resolve-AiSopReviewChild $WorkspacePath ('.ai-workspace/specs/.artifacts/inputs/'+$run.inputsRef+'.json')}
+        if($run.inputsRef){
+            $inRel="$specsRel/.artifacts/inputs/$($run.inputsRef).json"
+            if($specsRel -ceq '.ai-specs' -and -not [IO.File]::Exists((Join-Path $WorkspacePath $inRel)) -and [IO.File]::Exists((Join-Path $WorkspacePath ".ai-workspace/specs/.artifacts/inputs/$($run.inputsRef).json"))){ $inRel=".ai-workspace/specs/.artifacts/inputs/$($run.inputsRef).json" }
+            $null=Resolve-AiSopReviewChild $WorkspacePath $inRel
+        }
         $input=Read-AiSopVerificationInputs $run $WorkspacePath $context
         if($input.digest){$integrity='VALID'}else{$integrity='LEGACY_UNBOUND'}
         if($current -and $input.digest){$match=if($input.digest -ceq $current.digest){'MATCH'}else{'STALE'}}
@@ -69,7 +81,7 @@ $repositories=@(foreach($relative in $RepositoryPaths){
         if((Resolve-PhysicalPathIdentity $top) -cne $path){throw 'NOT_A_REPOSITORY_ROOT'}
         $head=(Get-AiSopDeliveryText $path @('rev-parse','--verify','HEAD^{commit}')).Trim()
         $changes=@(Get-AiSopReadOnlyWorkingChanges $path)
-        $base=if($relative -eq '.'){$task.baseline.revision}elseif($task.verifications.Count -and $relative -eq '.ai-workspace'){$task.verifications[0].context.contextGitRevision}elseif($task.verifications.Count -and $relative -eq '.ai-workspace/specs'){$task.verifications[0].context.specGitRevision}else{$null}
+        $base=if($relative -eq '.'){$task.baseline.revision}elseif($task.verifications.Count -and $relative -eq '.ai-workspace'){$task.verifications[0].context.contextGitRevision}elseif($task.verifications.Count -and $relative -in @('.ai-workspace/specs','.ai-specs')){$task.verifications[0].context.specGitRevision}else{$null}
         $delta=@();$deltaState='BASELINE_UNAVAILABLE'
         if($base -match '^[0-9a-f]{40,64}$'){
             try{
@@ -81,9 +93,9 @@ $repositories=@(foreach($relative in $RepositoryPaths){
     } catch {@{path=$relative;status='UNAVAILABLE'}}
 })
 $findings=@()
-$features=Resolve-AiSopReviewChild $WorkspacePath '.ai-workspace/specs/features'
-foreach($featureDir in Get-ChildItem -LiteralPath $features -Directory){
-    $relative='.ai-workspace/specs/features/'+$featureDir.Name+'/findings'
+$features=Resolve-AiSopReviewChild $WorkspacePath "$specsRel/features"
+foreach($featureDir in Get-ChildItem -LiteralPath $features -Directory -ErrorAction SilentlyContinue){
+    $relative="$specsRel/features/"+$featureDir.Name+'/findings'
     $directory=Resolve-AiSopReviewChild $WorkspacePath $relative
     if(-not(Test-Path -LiteralPath $directory)){continue}
     foreach($file in Get-ChildItem -LiteralPath $directory -File -Filter '*.json'){
@@ -99,7 +111,7 @@ foreach($featureDir in Get-ChildItem -LiteralPath $features -Directory){
     }
 }
 # Supplemental facts remain references to the task's maintained evidence; absence is explicit.
-$evidence=FileReference ".ai-workspace/specs/features/$Feature/tasks/$TaskId/evidence.json"
+$evidence=FileReference "$specsRel/features/$Feature/tasks/$TaskId/evidence.json"
 $supplement=@{}
 if($evidence.status -eq 'PRESENT_UNBOUND'){
     try {

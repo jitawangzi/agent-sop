@@ -468,7 +468,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Complete `
 
 已实际接入 PreToolUse 的适配器通过 `./.ai-sop/scripts/hook-dispatcher.ps1` 调用 `guard-production-edit.ps1`。所有被识别为 FILE_EDIT 的工作区编辑（含源码、测试、配置和项目文档）都需当前会话绑定的 ACTIVE 任务、合法 T1/T2/T3/T4 及一致的工作区/功能/owner 身份；仅有旧 owner 没有 taskId 时返回 TASK_REQUIRED，先 Discover 辨认，再 Resume 收编。只读查询与专用任务登记/恢复命令保持各自路由，避免登记前被写前检查锁住。
 
-正常 T1 同样需要 Start/Resume、验证与 Complete，不通过停用防护执行。`AI_SOP_SKIP_OWNER_GUARD=1`（兼容旧名 `SERVER_NEW_SKIP_OWNER_GUARD`）、`.ai-sop/.guard-disabled` 和一次性 `.guard-token.json` 仅用于人工明确要求的紧急维护；Agent 不得自行用来处理小改、赶工或绕过本任务失败。启用时输出 GUARD_DISABLED 或 GUARD_DISABLED_FOR_FEATURE，明确表示防护停用，不能作为 T1 合规或完成证据；维护后恢复防护。
+正常 T1 同样需要 Start/Resume、验证与 Complete，不通过停用防护执行。`AI_SOP_SKIP_OWNER_GUARD=1`、`.ai-sop/.guard-disabled` 和一次性 `.guard-token.json` 仅用于人工明确要求的紧急维护；Agent 不得自行用来处理小改、赶工或绕过本任务失败。启用时输出 GUARD_DISABLED 或 GUARD_DISABLED_FOR_FEATURE，明确表示防护停用，不能作为 T1 合规或完成证据；维护后恢复防护。
 
 该检查仅覆盖实际接入 Hook 且成功识别的调用，不声称能识别任意 shell 写入；配置文件存在不等于工具执行了 Hook。Codex 已有原生 Hook 适配；须使用支持 Hook 的客户端并审核信任，才能执行写前检查。配置、安装校验与真实客户端认证是三个不同层次，详见 docs/HARNESS_ADAPTERS.md。人工原话和同步结论是可追溯自报，不证明业务语义正确或防御同权限篡改。
 
@@ -517,12 +517,12 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 
 ### 2a. 复杂 docx 需求预处理（可选前置）
 
-策划给出复杂 `.docx`（混合客户端/美术/服务端需求）时，可**手动**先调用 `requirement-analyst` 预处理，产出服务端需求草案，再进 Superpowers brainstorming 定稿。
+产品/业务方给出复杂 `.docx`（混合前端/交互/服务端需求）时，可**手动**先调用 `requirement-analyst` 预处理，产出服务端需求草案，再进 Superpowers brainstorming 定稿。
 
 ```text
-使用 requirement-analyst 预处理 <FeatureName> 的策划资料。
+使用 requirement-analyst 预处理 <FeatureName> 的原始需求资料。
 规格目录：.ai-workspace/specs/features/<FeatureName>/。
-策划文档位于 <docx 路径，已放入规格目录或给出绝对路径>。
+原始需求文档位于 <docx 路径，已放入规格目录或给出绝对路径>。
 
 请读取该 docx，剥离客户端与美术部分，提炼服务端需求，
 产出 00_server_rules_draft.md（草案，非正式契约）。完成后停止，
@@ -822,7 +822,7 @@ audit_fix_policy=REPORT_ONLY。
 |---|---|---|---|
 | 单任务内审 | 每个 Task（subagent 内） | spec 合规 + 代码质量 + 高风险逻辑 | `implementation-auditor`/`logic-auditor` 作执行单元 |
 | 整体收尾 | 全部 Task 后 | 流程合规 + 整体一致性 | Superpowers `requesting-code-review` |
-| 全功能审计（可选手动） | 交付后按需 | 跨任务契约一致 + 整体游戏状态正确性 | `workflow-orchestrator` AUDIT_ONLY 全盘（见下） |
+| 全功能审计（可选手动） | 交付后按需 | 跨任务契约一致 + 整体系统状态正确性 | `workflow-orchestrator` AUDIT_ONLY 全盘（见下） |
 
 - 单任务内审：`implementation-auditor` 覆盖实现/契约合规；状态机、奖励结算、多资源扣除、兼容补偿、重试幂等等高风险项路由 `logic-auditor`。审查发现问题 → 回派实现者修复并再编译 → 重新审查 → 通过才标记完成。**未附【编译证据】（`exitCode=0`）不得派内审**；审计官不是编译器，不得对未编译代码给 PASS。**`VerifyCompletion` 不读这两份报告**（仍为 subagent 回传自报）；机器硬门禁分层见 `docs/QUALITY_GATES.md`。**每个 subagent 返回后必须先向用户输出可见进度再派下一步**；Superpowers 原生 SDD「不要汇报进度」对本项目不生效（见 adapter「人机交互」）。
 - 业务代码修复后必须重新编译、重新审查、重新验证。先前内审 PASS 作废，收尾 `requesting-code-review` 不能替代被作废的任务内审。
@@ -842,7 +842,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTe
 
 ## 全功能审计（手动，人工把关）
 
-单任务审计正确 ≠ 整个功能跨任务正确。复杂大功能交付后，可**手动触发**全盘审计，查跨任务的契约一致性、高风险逻辑与整体游戏状态正确性。
+单任务审计正确 ≠ 整个功能跨任务正确。复杂大功能交付后，可**手动触发**全盘审计，查跨任务的契约一致性、高风险逻辑与整体系统状态正确性。
 
 `workflow-orchestrator` 是 **Superpowers 主流程之外的人工手动片段编排器**：手动触发 → 按序调 `implementation-auditor`+`logic-auditor` → 汇总报告交人工 → 人工决定下一步（不自动推进）。`audit_fix_policy` 取 `REPORT_ONLY`（只出报告，**默认**，人工判断哪些改/哪些是允许的例外）或 `AUTO_REPAIR`（自动修复并回归）。不进主流程必经链。
 

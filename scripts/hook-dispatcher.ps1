@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -138,6 +138,9 @@ function Get-AiSopDispatcherDenyReason {
         }
         'TRUSTED_SIBLINGS_CONFIG_INVALID' {
             return "$prefix 本机 .ai-workspace/trusted-siblings.local.json 格式无效、包含文件系统根或与当前 SOP 工作区/注册表重叠，已按 fail-closed 拦截。请由人工修正或移除该配置后重试，禁止 AI 自动修改治理配置。"
+        }
+        'GOVERNANCE_LAYER_READONLY' {
+            return "$prefix 宿主工作区下的 .ai-sop/ 与 .ai-stack/ 属于只读治理层，禁止在宿主项目中直接修改（即使持有活跃任务锁）。请在上游 agent-sop 或技术栈仓库中修改并通过 ./ai-sop.ps1 SyncStack 或安装器升级；仅人工紧急维护可通过环境变量显式覆盖。"
         }
         "WORKFLOW_TRANSACTION_INDETERMINATE" {
             $journalPath = ""
@@ -349,7 +352,7 @@ function Get-AiSopDispatcherDedupRecordState {
     $lock = $null
     try {
         $sessionDirectory = Join-Path (
-            Get-AiSopHookDedupRegistryRoot
+            Get-AiSopHookDedupRegistryRoot -WorkspacePath ([string]$HookEvent.workspacePath)
         ) (Get-AiSopHookSessionKey -HookEvent $HookEvent)
         $recordPath = Join-Path (
             $sessionDirectory
@@ -1168,9 +1171,9 @@ function Invoke-AiSopHookDispatcher {
         # Total workflow budget for this hook pass. 750ms was too tight for a
         # cold session Register (measured ~915ms including transaction
         # recovery), so default to 5s; overridable for locked-down or very
-        # slow environments via SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS.
+        # slow environments via AI_SOP_WORKFLOW_HOOK_DEADLINE_MS (fallback: SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS).
         $dispatcherDeadlineMs = 10000
-        $dispatcherDeadlineEnv = [string]$env:SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS
+        $dispatcherDeadlineEnv = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_HOOK_DEADLINE_MS)) { [string]$env:AI_SOP_WORKFLOW_HOOK_DEADLINE_MS } else { [string]$env:SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS }
         if (
             -not [string]::IsNullOrWhiteSpace($dispatcherDeadlineEnv) -and
             [int]::TryParse($dispatcherDeadlineEnv, [ref]$dispatcherDeadlineEnv)
@@ -1491,7 +1494,7 @@ function Add-AiSopHarnessSessionContext {
         $nonTaskReasons = @(
             'EDIT_PATH_OUTSIDE_WORKSPACE','EDIT_PATH_AMBIGUOUS','EDIT_PATH_MISSING','EDIT_PATH_INVALID',
             'PAYLOAD_JSON_INVALID','PAYLOAD_SHAPE_INVALID','PAYLOAD_SHAPE_UNKNOWN','PAYLOAD_SHAPE_AMBIGUOUS',
-            'TOOL_ARGS_INVALID','TOOL_UNKNOWN','GOVERNANCE_SWITCH_PROTECTED','TRUSTED_SIBLINGS_CONFIG_INVALID'
+            'TOOL_ARGS_INVALID','TOOL_UNKNOWN','GOVERNANCE_SWITCH_PROTECTED','GOVERNANCE_LAYER_READONLY','TRUSTED_SIBLINGS_CONFIG_INVALID'
         )
         $deniedToolName = if ($payload.Contains('toolCall') -and $payload.toolCall -is [System.Collections.IDictionary] -and $payload.toolCall.Contains('name')) {
             [string]$payload.toolCall.name

@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param([ValidateSet('ANTIGRAVITY','CURSOR','PI','CLAUDE_CODE','CODEX')][string]$Agent='CURSOR')
@@ -15,7 +15,7 @@ $ProbeEngine = Join-Path $WorkspaceRoot '.ai-sop'
 $Feature = 'GuardLiveProbe'
 $TaskId = 'guard-probe'
 $SessionId = 'cursor-live-' + [guid]::NewGuid().ToString('N')
-$FeatureSpecDir = Join-Path $WorkspaceRoot ".ai-workspace/specs/features/$Feature"
+$FeatureSpecDir = Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $WorkspaceRoot -Feature $Feature
 $TaskPath = Join-Path $FeatureSpecDir "tasks/$TaskId/task.json"
 $TaskScript = Join-Path $ProbeEngine 'scripts/workflow-task.ps1'
 $SavedEnvironment = @{}
@@ -25,15 +25,14 @@ $EnvironmentOverrides = [ordered]@{
     AI_SOP_SESSION_REGISTRY = (Join-Path $ProbeRoot 'sessions')
     AI_SOP_COMMAND_GRANT_REGISTRY = (Join-Path $ProbeRoot 'grants')
     AI_SOP_TRANSACTION_REGISTRY = (Join-Path $ProbeRoot 'transactions')
-    SERVER_NEW_WORKFLOW_REGISTRY = (Join-Path $ProbeRoot 'owners')
-    SERVER_NEW_WORKFLOW_SESSION_REGISTRY = (Join-Path $ProbeRoot 'sessions')
-    SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = (Join-Path $ProbeRoot 'grants')
-    SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = (Join-Path $ProbeRoot 'transactions')
-    SERVER_NEW_HOOK_DEDUP_REGISTRY = (Join-Path $ProbeRoot 'dedup')
-    SERVER_NEW_HOOK_CORRELATION_REGISTRY = (Join-Path $ProbeRoot 'correlation')
+    AI_SOP_WORKFLOW_REGISTRY = (Join-Path $ProbeRoot 'owners')
+    AI_SOP_WORKFLOW_SESSION_REGISTRY = (Join-Path $ProbeRoot 'sessions')
+    AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = (Join-Path $ProbeRoot 'grants')
+    AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = (Join-Path $ProbeRoot 'transactions')
+    AI_SOP_HOOK_DEDUP_REGISTRY = (Join-Path $ProbeRoot 'dedup')
+    AI_SOP_HOOK_CORRELATION_REGISTRY = (Join-Path $ProbeRoot 'correlation')
     AI_SOP_GUARD_ROOT = $ProbeEngine
     AI_SOP_SKIP_OWNER_GUARD = '0'
-    SERVER_NEW_SKIP_OWNER_GUARD = '0'
     AI_SESSION_ID = 'unrelated-parent-session'
     AI_SOP_INVOCATION_SESSION_ID = 'unrelated-explicit-session'
 }

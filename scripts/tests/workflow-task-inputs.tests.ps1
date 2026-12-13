@@ -7,7 +7,7 @@ $workspace=Join-Path $root 'workspace'
 $spec=Join-Path $workspace '.ai-workspace/specs/features/Example'
 $entry=Join-Path $workspace '.ai-sop/scripts/workflow-task.ps1'
 $saved=@{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($condition,[string]$message) { if (-not $condition) { throw $message } }
 function Fails([scriptblock]$action,[string]$pattern) {
     $failure=''
@@ -25,7 +25,7 @@ function Task([string]$op,[string]$id='one',[hashtable]$extra=@{}) {
 }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY",(Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='input-policy-session'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='input-policy-session'
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     Put 'src/main.txt' 'source'; Put 'shared/base.txt' 'shared'; Put 'generated/output.txt' 'generated'
     Put 'build/handwritten.txt' 'real input'; Put 'build/noise.txt' 'output'

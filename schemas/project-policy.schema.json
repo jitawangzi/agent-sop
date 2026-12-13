@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "project-policy.schema.json",
+  "title": "AI SOP Project Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "productionPatterns": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "additionalProductionPatterns": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "riskPatterns": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "statePersistenceMutation": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "typeExtension": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "publicRouting": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "compatConcurrency": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "structuralConfig": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "custom": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "trigger",
+                  "pattern"
+                ],
+                "properties": {
+                  "trigger": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]*$"
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "requiredContextFiles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "vcsDeliveryPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collaborationMode": {
+          "enum": [
+            "team-reviewed",
+            "solo-unreviewed",
+            "Team",
+            "Solo"
+          ]
+        },
+        "hostCode": {
+          "enum": [
+            "manual",
+            "local-commit-only",
+            "auto-push"
+          ]
+        },
+        "aiWorkspace": {
+          "enum": [
+            "manual",
+            "local-commit-only",
+            "auto-push",
+            "solo-unreviewed",
+            "shared-repo"
+          ]
+        },
+        "aiSpecs": {
+          "enum": [
+            "manual",
+            "local-commit-only",
+            "auto-push",
+            "solo-unreviewed",
+            "shared-repo"
+          ]
+        }
+      }
+    }
+  }
+}

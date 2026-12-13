@@ -8,22 +8,33 @@ $script:HookDedupSchemaPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
 ) "schemas\hook-dedup.schema.json"
 $script:HookEventNormalizerPath = Join-Path $PSScriptRoot "hook-event-normalizer.ps1"
+$script:HookWorkspaceIdentityPath = Join-Path $PSScriptRoot "workspace-identity.ps1"
 
+if (-not (Get-Command Get-AiSopWorkspaceScopeHash -ErrorAction SilentlyContinue)) {
+    . $script:HookWorkspaceIdentityPath
+}
 if (-not (Get-Command Get-AiSopHookSessionKey -ErrorAction SilentlyContinue)) {
     . $script:HookEventNormalizerPath
 }
 
 function Get-AiSopHookDedupRegistryRoot {
     [CmdletBinding()]
-    param()
+    param(
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
+    )
 
     try {
+        if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_HOOK_DEDUP_REGISTRY)) {
+            return [System.IO.Path]::GetFullPath($env:AI_SOP_HOOK_DEDUP_REGISTRY)
+        }
         if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_HOOK_DEDUP_REGISTRY)) {
             return [System.IO.Path]::GetFullPath(
                 $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
             )
         }
-        return Join-Path $env:LOCALAPPDATA "AIWorkflowHookDedup\server_new"
+        $scope = Get-AiSopWorkspaceScopeHash -WorkspacePath $WorkspacePath
+        return Join-Path (Get-AiSopCrossPlatformCacheRoot) (Join-Path "AIWorkflowHookDedup" $scope)
     } catch {
         Throw-AiSopHookError "REGISTRY_IO_ERROR"
     }
@@ -235,7 +246,7 @@ function Invoke-AiSopHookDedup {
     try {
         $sessionKey = Get-AiSopHookSessionKey -HookEvent $HookEvent
         $sessionDirectory = Join-Path (
-            Get-AiSopHookDedupRegistryRoot
+            Get-AiSopHookDedupRegistryRoot -WorkspacePath ([string]$HookEvent.workspacePath)
         ) $sessionKey
         [System.IO.Directory]::CreateDirectory($sessionDirectory) | Out-Null
         $recordPath = Join-Path $sessionDirectory "$($HookEvent.dedupKey).json"

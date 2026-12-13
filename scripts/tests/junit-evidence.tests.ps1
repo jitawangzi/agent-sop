@@ -5,7 +5,7 @@ $scripts=Split-Path -Parent $PSScriptRoot
 $root=Join-Path ([IO.Path]::GetTempPath()) ('sop-junit-' + [guid]::NewGuid().ToString('N'))
 $workspace=Join-Path $root 'workspace'; $spec=Join-Path $workspace '.ai-workspace/specs/features/Example'
 $entry=Join-Path $scripts 'workflow-task.ps1'; $saved=@{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($condition,[string]$message) { if (-not $condition) { throw $message } }
 function Fails([scriptblock]$action,[string]$pattern) {
     $failure=''; try { & $action | Out-Null; if ($LASTEXITCODE -ne 0) { $failure="exit=$LASTEXITCODE" } } catch { $failure=$_.Exception.Message }
@@ -17,7 +17,7 @@ function Task([string]$op,[hashtable]$extra=@{}) {
 }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY",(Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='junit-session'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='junit-session'
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     [IO.Directory]::CreateDirectory((Join-Path $workspace 'build')) | Out-Null
     $mapPath=Join-Path $workspace 'case-map.json'; $reportPath=Join-Path $workspace 'build/result.xml'

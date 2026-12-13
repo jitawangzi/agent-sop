@@ -1,7 +1,10 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 if (-not (Get-Command Test-AiSopIsValidTaskTier -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'task-execution.ps1')
+}
+if (-not (Get-Command Test-AiSopCanonicalSpecDirectory -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot 'workspace-identity.ps1')
 }
 
 function Get-AiSopAntigravityRunCommandOverwrite {
@@ -165,8 +168,8 @@ function Get-AiSopTaskEntryCommand {
     if ($parameters.ContainsKey('SpecDirectory')) {
         if (-not $parameters.Feature) { return $null }
         $candidate=if ([IO.Path]::IsPathRooted($parameters.SpecDirectory)) { $parameters.SpecDirectory } else { Join-Path $workspace $parameters.SpecDirectory }
-        $expected=Resolve-PhysicalPathIdentity (Join-Path $workspace ".ai-workspace/specs/features/$($parameters.Feature)")
-        if (-not $expected.StartsWith($prefix,$comparison) -or -not (Resolve-PhysicalPathIdentity $candidate).Equals($expected,$comparison)) { return $null }
+        $resolvedCandidate=Resolve-PhysicalPathIdentity $candidate
+        if (-not $resolvedCandidate.StartsWith($prefix,$comparison) -or -not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $resolvedCandidate -Feature $parameters.Feature -WorkspaceRoot $workspace)) { return $null }
     }
     $result=@{ operation=$operation; reasonCode='TASK_BOOTSTRAP_COMMAND' }
     if ($Agent -ceq 'ANTIGRAVITY' -and $operation -in $writeOperations -and

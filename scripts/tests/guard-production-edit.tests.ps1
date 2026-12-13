@@ -21,13 +21,12 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $CreatedJunctions = @()
 $SavedEnvironment = @{}
 $RegistryVariables = @(
-    "SERVER_NEW_WORKFLOW_REGISTRY",
-    "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-    "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-    "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY",
-    "SERVER_NEW_HOOK_DEDUP_REGISTRY",
-    "SERVER_NEW_HOOK_CORRELATION_REGISTRY",
-    "SERVER_NEW_SKIP_OWNER_GUARD",
+    "AI_SOP_WORKFLOW_REGISTRY",
+    "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+    "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+    "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+    "AI_SOP_HOOK_DEDUP_REGISTRY",
+    "AI_SOP_HOOK_CORRELATION_REGISTRY",
     'AI_SOP_SKIP_OWNER_GUARD',
     "AI_SOP_GUARD_ROOT"
 )
@@ -184,16 +183,15 @@ try {
     foreach ($name in $RegistryVariables) {
         $SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
     }
-    $env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
-    $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-    $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY =
+    $env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
+    $env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+    $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY =
         Join-Path $TestRoot "grants"
-    $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY =
+    $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY =
         Join-Path $TestRoot "transactions"
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup"
-    $env:SERVER_NEW_HOOK_CORRELATION_REGISTRY =
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup"
+    $env:AI_SOP_HOOK_CORRELATION_REGISTRY =
         Join-Path $TestRoot "correlation"
-    Remove-Item Env:SERVER_NEW_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
     Remove-Item Env:AI_SOP_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
 
     foreach ($path in @(
@@ -234,16 +232,16 @@ try {
     . $GuardScript
 
     foreach ($value in @("0", "true", "01", "TRUE", "yes")) {
-        $env:SERVER_NEW_SKIP_OWNER_GUARD = $value
+        $env:AI_SOP_SKIP_OWNER_GUARD = $value
         Assert-True (-not (Test-AiSopGuardEscapeEnabled)) (
             "人工维护开关错误接受 '$value'。"
         )
     }
-    $env:SERVER_NEW_SKIP_OWNER_GUARD = "1"
+    $env:AI_SOP_SKIP_OWNER_GUARD = "1"
     Assert-True (Test-AiSopGuardEscapeEnabled) (
         "人工维护开关应接受精确值 '1'。"
     )
-    Remove-Item Env:SERVER_NEW_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
+    Remove-Item Env:AI_SOP_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
 
     $nonProduction = New-TestHookEvent -TargetPaths @(
         (Join-Path $Workspace ".claude\scratch\a.txt"),
@@ -671,9 +669,9 @@ try {
     $script:AiSopForceUnixLockSemantics = $false
     Remove-Item -LiteralPath $posixLockPath -Force -ErrorAction SilentlyContinue
 
-    $savedOwnerReg = $env:SERVER_NEW_WORKFLOW_REGISTRY
+    $savedOwnerReg = $env:AI_SOP_WORKFLOW_REGISTRY
     $savedAiSopOwner = $env:AI_SOP_OWNER_REGISTRY
-    Remove-Item Env:SERVER_NEW_WORKFLOW_REGISTRY -ErrorAction SilentlyContinue
+    Remove-Item Env:AI_SOP_WORKFLOW_REGISTRY -ErrorAction SilentlyContinue
     Remove-Item Env:AI_SOP_OWNER_REGISTRY -ErrorAction SilentlyContinue
     try {
         $fromWorkspace = Get-AiSopWorkflowOwnerRegistryRoot -WorkspacePath $Workspace
@@ -690,7 +688,7 @@ try {
             "Explicit WorkspacePath must be stable regardless of cwd."
         )
     } finally {
-        $env:SERVER_NEW_WORKFLOW_REGISTRY = $savedOwnerReg
+        $env:AI_SOP_WORKFLOW_REGISTRY = $savedOwnerReg
         if (-not [string]::IsNullOrWhiteSpace($savedAiSopOwner)) {
             $env:AI_SOP_OWNER_REGISTRY = $savedAiSopOwner
         }

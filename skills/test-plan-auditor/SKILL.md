@@ -1,6 +1,6 @@
 ---
 name: test-plan-auditor
-description: 独立审计游戏服务端测试计划的条款覆盖、设计方法、断言可执行性与自动化映射。
+description: 独立审计测试计划的条款覆盖、设计方法、断言可执行性与自动化映射。
 ---
 # Test Plan Auditor Skill
 
@@ -12,8 +12,8 @@ description: 独立审计游戏服务端测试计划的条款覆盖、设计方�
 - **实现后（配合 `ValidateTestCoverage`）**：TDD 已补全全部具体 TC 并同步 `SyncCoverage`，审计覆盖完整性——逐条 `BR/EX/AC/DC/DR/TW` 是否由能验证其真实语义的 Case 覆盖，无空断言与假重载。
 
 ## Portability Rule
-- 本 Skill 面向**通用游戏服务器研发**定义测试计划审计维度与门禁规则，**不绑定具体项目的语言、测试框架、模拟客户端实现或业务规则**。
-- 宿主的测试路径 A/B、冷重载验证方式（含 `verification-commands.json` 中可选的 `coldReloadPatterns`）与测试设施一律从 `.ai-workspace/context/client-test.md` 与 `verification-commands.json` 读取。
+- 本 Skill 面向**通用软件工程研发**定义测试计划审计维度与门禁规则，**不绑定具体项目的语言、测试框架、模拟客户端实现或业务规则**。
+- 规则与上下文按单跳插槽加载：优先检查 `.ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md`（存在即加载，无栈项目静默跳过）与 `.ai-workspace/context/{coding-style,project-summary,defect-checkpoints}.md`（若存在）；测试路径 A/B、冷重载验证方式（含 `verification-commands.json` 中可选的 `coldReloadPatterns`）与测试设施一律从 `.ai-workspace/context/` 读取。
 
 ## Required Inputs
 - 已批准的 `01_server_rules.md`（非 `DESIGN_ONLY` 模式）
@@ -27,7 +27,7 @@ description: 独立审计游戏服务端测试计划的条款覆盖、设计方�
 1. 使用 `workflow-state.ps1 -Operation ValidateTestCoverage`（任务模式带 `-TaskId`）校验 Schema、产物 Hash、条款引用、双向 Case ID、覆盖闭环和 P0/P1 自动化映射。覆盖 JSON 必须来自 `SyncCoverage`（计划侧带 `<!-- meta -->`），拒绝从空文件手写的骨架。机器门禁分层见 `docs/QUALITY_GATES.md`。
 2. 逐项检查所有 `BR-*`、`EX-*`、`AC-*`、`DC-*`、`DR-*`、`TW-*` 是否由能验证其真实语义的 Case 覆盖，禁止仅因引用了 ID 就判定有效覆盖。
    - 豁免必须已在对应批准文档的条款行声明 `[TEST-EXEMPT: 原因]`，且覆盖契约中的原因与审批人完全匹配；QA 事后新增的孤立豁免一律拒绝。
-3. 检查等价类、边界值、决策表、状态迁移、异常、幂等、并发/异步重入、跨服/节点边界、恢复和兼容方法是否按功能风险适用；缺失时必须有可验证的不适用理由。
+3. 检查等价类、边界值、决策表、状态迁移、异常、幂等、并发/异步重入、跨服务/节点边界、恢复和兼容方法是否按功能风险适用；缺失时必须有可验证的不适用理由。
    - **检查通用五步状态矩阵与冷重载断言**：凡涉及限购、计数、状态变异、购买、消耗、领奖等业务，必须检查是否覆盖了 5 个关键状态切面（全新初始态、达到上限终态、带历史满额数据跨周期冷查询、绕过查询直接写操作自愈重置、幂等与重入）；凡带持久化副作用的操作测试，必须检查断言步骤是否按宿主保存契约完成保存并从持久化介质/快照重新加载新对象验证真实持久化字段，拒绝仅断言协议回包或同一内存对象的假阳性用例（`IN_MEMORY_TEST_MIRAGE`）。
 4. **检查集合枚举全覆盖**：对有限集合的逐元素行为（商店每个商品、奖励每档、任务列表每个任务、多态配置表行等），若元素有独立配置或独立分支，必须枚举全覆盖每个元素（或明确衔接宿主全量配表矩阵扫描套件）；抽样未覆盖的须标为缺口。元素行为同质才允许等价类抽样。判定标准：换一个元素可能改变预期结果 → 必须枚举到。
 5. **检查类型扩展差分回归与表征覆盖**：若同功能目录存在 `04_change_impact.json` 且含 `behaviorVariants`/`legacyPaths`：

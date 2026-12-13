@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param()
@@ -17,12 +17,12 @@ $GrantSchema = Join-Path $ClaudeRoot "schemas\workflow-command-grant.schema.json
 $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
     "workflow-owner-tests-" + [guid]::NewGuid().ToString("N")
 )
-$env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
-$env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS = "10000"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS = "10000"
+$env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
+$env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS = "10000"
+$env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS = "10000"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 function Assert-True {
@@ -163,7 +163,7 @@ function Invoke-Owner {
 function Read-OwnerRecord {
     param([string]$Feature)
 
-    $path = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+    $path = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
         $Feature.ToLowerInvariant() + ".json"
     )
     $raw = [System.IO.File]::ReadAllText($path)
@@ -182,7 +182,7 @@ function Write-LegacyOwner {
     )
 
     [System.IO.Directory]::CreateDirectory(
-        $env:SERVER_NEW_WORKFLOW_REGISTRY
+        $env:AI_SOP_WORKFLOW_REGISTRY
     ) | Out-Null
     $owner = [ordered]@{
         schemaVersion = "1.0"
@@ -197,7 +197,7 @@ function Write-LegacyOwner {
         completedAt = ""
     }
     [System.IO.File]::WriteAllText(
-        (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+        (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
             $Feature.Feature.ToLowerInvariant() + ".json"
         )),
         ($owner | ConvertTo-Json -Depth 20),
@@ -214,7 +214,7 @@ function Write-Owner11 {
     )
 
     [System.IO.Directory]::CreateDirectory(
-        $env:SERVER_NEW_WORKFLOW_REGISTRY
+        $env:AI_SOP_WORKFLOW_REGISTRY
     ) | Out-Null
     $owner = [ordered]@{
         schemaVersion = "1.1"
@@ -236,7 +236,7 @@ function Write-Owner11 {
         lastTransactionId = "test-owner-11"
     }
     [System.IO.File]::WriteAllText(
-        (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+        (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
             $Feature.Feature.ToLowerInvariant() + ".json"
         )),
         ($owner | ConvertTo-Json -Depth 30),
@@ -290,7 +290,7 @@ function New-CrossSessionRebindCase {
     return [pscustomobject]@{
         Feature = $feature
         OwnerId = $ownerId
-        OwnerPath = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+        OwnerPath = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
             $feature.Feature.ToLowerInvariant() + ".json"
         )
         OldSessionPath = $oldSession.SessionPath
@@ -512,12 +512,12 @@ try {
     $raceRelease = Join-Path $TestRoot "validate-session-end.release"
     $raceOut = Join-Path $TestRoot "validate-session-end.out"
     $raceErr = Join-Path $TestRoot "validate-session-end.err"
-    $savedPausePoint = $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT
-    $savedPauseMarker = $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER
-    $savedPauseRelease = $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE
-    $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT = "BEFORE_VALIDATE_FINAL_LOCK"
-    $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER = $raceMarker
-    $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE = $raceRelease
+    $savedPausePoint = $env:AI_SOP_WORKFLOW_OWNER_PAUSE_POINT
+    $savedPauseMarker = $env:AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER
+    $savedPauseRelease = $env:AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE
+    $env:AI_SOP_WORKFLOW_OWNER_PAUSE_POINT = "BEFORE_VALIDATE_FINAL_LOCK"
+    $env:AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER = $raceMarker
+    $env:AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE = $raceRelease
     try {
         $raceProcess = Start-AiSopHiddenProcess -FilePath (Get-Process -Id $PID).Path `
             -ArgumentList @(
@@ -584,9 +584,9 @@ try {
         ).Count 0 "SessionEnd race left Validate grant authorization active."
     } finally {
         foreach ($entry in @(
-            @("SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT", $savedPausePoint),
-            @("SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER", $savedPauseMarker),
-            @("SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE", $savedPauseRelease)
+            @("AI_SOP_WORKFLOW_OWNER_PAUSE_POINT", $savedPausePoint),
+            @("AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER", $savedPauseMarker),
+            @("AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE", $savedPauseRelease)
         )) {
             if ($null -eq $entry[1]) {
                 Remove-Item "Env:$($entry[0])" -ErrorAction SilentlyContinue
@@ -870,7 +870,7 @@ try {
 
     Assert-True (
         @(
-            Get-ChildItem -LiteralPath $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY `
+            Get-ChildItem -LiteralPath $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY `
                 -Filter *.json -File -ErrorAction SilentlyContinue
         ).Count -eq 0
     ) "Resolved Owner transactions left journals behind."
@@ -1505,12 +1505,12 @@ try {
         $release = Join-Path $TestRoot "pause-$Tag.release"
         $outPath = Join-Path $TestRoot "pause-$Tag.out"
         $errPath = Join-Path $TestRoot "pause-$Tag.err"
-        $savedPoint = $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT
-        $savedMarker = $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER
-        $savedRelease = $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE
-        $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT = "BEFORE_OWNER_FINAL_LOCK"
-        $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER = $marker
-        $env:SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE = $release
+        $savedPoint = $env:AI_SOP_WORKFLOW_OWNER_PAUSE_POINT
+        $savedMarker = $env:AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER
+        $savedRelease = $env:AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE
+        $env:AI_SOP_WORKFLOW_OWNER_PAUSE_POINT = "BEFORE_OWNER_FINAL_LOCK"
+        $env:AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER = $marker
+        $env:AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE = $release
         try {
             $proc = Start-AiSopHiddenProcess -FilePath (Get-Process -Id $PID).Path `
                 -ArgumentList @(
@@ -1553,9 +1553,9 @@ try {
             }
         } finally {
             foreach ($entry in @(
-                @("SERVER_NEW_WORKFLOW_OWNER_PAUSE_POINT", $savedPoint),
-                @("SERVER_NEW_WORKFLOW_OWNER_PAUSE_MARKER", $savedMarker),
-                @("SERVER_NEW_WORKFLOW_OWNER_PAUSE_RELEASE", $savedRelease)
+                @("AI_SOP_WORKFLOW_OWNER_PAUSE_POINT", $savedPoint),
+                @("AI_SOP_WORKFLOW_OWNER_PAUSE_MARKER", $savedMarker),
+                @("AI_SOP_WORKFLOW_OWNER_PAUSE_RELEASE", $savedRelease)
             )) {
                 if ($null -eq $entry[1]) {
                     Remove-Item "Env:$($entry[0])" -ErrorAction SilentlyContinue
@@ -1658,10 +1658,10 @@ try {
     Write-Output "All workflow owner tests passed."
 } finally {
     foreach ($name in @(
-        "SERVER_NEW_WORKFLOW_REGISTRY",
-        "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY"
+        "AI_SOP_WORKFLOW_REGISTRY",
+        "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY"
     )) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }

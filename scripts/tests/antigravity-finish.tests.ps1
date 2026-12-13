@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -7,10 +7,10 @@ $sourceRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $sourceRoot 'scripts/hidden-process.ps1')
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('agy-finish-' + [guid]::NewGuid().ToString('N'))
 $workspace = Join-Path $testRoot 'workspace'
-$registryNames = @('SERVER_NEW_WORKFLOW_REGISTRY','SERVER_NEW_WORKFLOW_SESSION_REGISTRY',
-    'SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY','SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY',
-    'SERVER_NEW_HOOK_DEDUP_REGISTRY','SERVER_NEW_HOOK_CORRELATION_REGISTRY','AI_SOP_GUARD_ROOT',
-    'SERVER_NEW_SKIP_OWNER_GUARD','AI_SOP_SKIP_OWNER_GUARD')
+$registryNames = @('AI_SOP_WORKFLOW_REGISTRY','AI_SOP_WORKFLOW_SESSION_REGISTRY',
+    'AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY','AI_SOP_WORKFLOW_TRANSACTION_REGISTRY',
+    'AI_SOP_HOOK_DEDUP_REGISTRY','AI_SOP_HOOK_CORRELATION_REGISTRY','AI_SOP_GUARD_ROOT',
+    'AI_SOP_SKIP_OWNER_GUARD')
 $saved = @{}
 $checks = 0
 function Assert-Equal($Actual, $Expected, [string]$Message) {
@@ -39,7 +39,7 @@ try {
     [IO.Directory]::CreateDirectory($workspace) | Out-Null
     foreach ($name in $registryNames) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name)
-        if ($name -like 'SERVER_NEW_*REGISTRY') {
+        if ($name -like 'AI_SOP_*REGISTRY') {
             [Environment]::SetEnvironmentVariable($name, (Join-Path $testRoot $name))
         } else { [Environment]::SetEnvironmentVariable($name, $null) }
     }

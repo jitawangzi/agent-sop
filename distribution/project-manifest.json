@@ -23,9 +23,9 @@
     {
       "source": "distribution/templates/root/AGENTS.md",
       "target": "AGENTS.md",
-      "sourceBlobSha256": "b4898533f46fe2c29d6af643eb4b8baec6e4fe778693efd42b36b0cfc0e3ec0e",
-      "targetSha256": "b4898533f46fe2c29d6af643eb4b8baec6e4fe778693efd42b36b0cfc0e3ec0e",
-      "legacySha256": "4e7a5051f3a3ac8f796bcc7130b7585cbd24db8e3aabf4d28cae806f7c471e08",
+      "sourceBlobSha256": "242e7cb39d8ee1d9006811847dfe96efcb135fcc1f665e762cce86d376f36d60",
+      "targetSha256": "242e7cb39d8ee1d9006811847dfe96efcb135fcc1f665e762cce86d376f36d60",
+      "legacySha256": "b4898533f46fe2c29d6af643eb4b8baec6e4fe778693efd42b36b0cfc0e3ec0e",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"
     },
@@ -50,9 +50,9 @@
     {
       "source": "distribution/templates/root/ai-sop.ps1",
       "target": "ai-sop.ps1",
-      "sourceBlobSha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
-      "targetSha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
-      "legacySha256": "559596303d23f80e2a6b8e10d8473e2825720f2decb389f58e1d5c658c4d9534",
+      "sourceBlobSha256": "4c4d246cd7c8b0a420b2dbb0bf3f63c341c1090af5737e03d958051d1be82439",
+      "targetSha256": "4c4d246cd7c8b0a420b2dbb0bf3f63c341c1090af5737e03d958051d1be82439",
+      "legacySha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"
     },

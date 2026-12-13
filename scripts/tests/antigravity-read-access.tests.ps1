@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot '../hook-event-normalizer.ps1')
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('sop-antigravity-read-'+[guid]::NewGuid().ToString('N'))
@@ -7,8 +7,8 @@ $appRoot=Join-Path $fixture 'app-data'
 $skills=Join-Path $appRoot 'builtin/skills'
 $conversation='read-fixture-session'
 $artifacts=Join-Path $appRoot "brain/$conversation"
-$savedDedup=$env:SERVER_NEW_HOOK_DEDUP_REGISTRY
-$env:SERVER_NEW_HOOK_DEDUP_REGISTRY=Join-Path $fixture 'dedup'
+$savedDedup=$env:AI_SOP_HOOK_DEDUP_REGISTRY
+$env:AI_SOP_HOOK_DEDUP_REGISTRY=Join-Path $fixture 'dedup'
 $originalProvider=(Get-Item Function:Get-AiSopAntigravityAppDataRoots).ScriptBlock
 function Get-AiSopAntigravityAppDataRoots { $appRoot }
 function Assert([bool]$Condition,[string]$Message) { if (-not $Condition) { throw $Message } }
@@ -74,7 +74,7 @@ try {
     Write-Output 'PASS: built-in skills/current-conversation reads, metadata spoofing, other-session access, writes and physical link escapes'
 } finally {
     Set-Item Function:Get-AiSopAntigravityAppDataRoots $originalProvider
-    if($null -eq $savedDedup){Remove-Item Env:SERVER_NEW_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue}else{$env:SERVER_NEW_HOOK_DEDUP_REGISTRY=$savedDedup}
+    if($null -eq $savedDedup){Remove-Item Env:AI_SOP_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue}else{$env:AI_SOP_HOOK_DEDUP_REGISTRY=$savedDedup}
     $physical=Resolve-PhysicalPathIdentity $fixture
     $temp=(Resolve-PhysicalPathIdentity ([IO.Path]::GetTempPath())).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
     if($physical.StartsWith($temp,[StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $physical) -like 'sop-antigravity-read-*') { Remove-Item -LiteralPath $physical -Recurse -Force }

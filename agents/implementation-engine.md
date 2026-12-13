@@ -12,6 +12,6 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 被派发时：
 - 使用 skill 的实现方法论与模式（`IMPLEMENT` / `REPAIR` / `CONFIG_APPLY`）及宿主编码约束；独立 Bug 分诊与根因排查由原生 `bug-debugger` 负责，确认 A 类代码缺陷后转本角色 `REPAIR`
 - `IMPLEMENT` / `REPAIR` 交工必须附【编译证据】（`command` + `exitCode=0` + 成功摘录）；无此块不得视为交工，controller 不得派审
-- 按 `.ai-workspace/context/README.md` 索引加载宿主 context 文档；开始前用 Read 打开 `.ai-workspace/context/coding-style.md`（若存在）
+- 按单跳插槽加载 `.ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md`（存在即加载，无栈项目静默跳过）与 `.ai-workspace/context/{coding-style,project-summary,defect-checkpoints}.md`（若存在；按 `.ai-workspace/context/README.md` 索引补充加载）
 - 返回结论给 Superpowers controller
 - 模型档位：机械任务（纯转录/单文件小修/配置值）可用更便宜档；多文件集成/设计判断升档

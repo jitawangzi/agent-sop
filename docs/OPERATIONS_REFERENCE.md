@@ -35,6 +35,16 @@
 - **工程规范与 `context/` 核对**：设计、实现、审查角色须读取实际存在的 `coding-style.md` 等默认工程规范，协议修改还须读 `proto-rules.md`；功能 `06` 不得违反强制规范。冲突记为设计缺陷，用 `ResetApproval -Gate design` 作废批准，不能因“与已批 06 一致”放行；人工确认的 `AUDIT-EXEMPT` 例外须有记录。派发专家时附规范路径，不以摘要替代原文。
 - **缺失与过期 `context/`**：读取前检查存在性；缺失时简短提示并核对现行代码，不编造上下文、不因缺文件停工。过期 `context` 须提示；与现行代码不符时核实漂移，不按旧 `context` 改动已正确代码，详见 `.ai-sop/SUPERPOWERS_MANUAL.md`「项目上下文与能力诊断」。
 
+## 跨工具协作与写锁交接（工具中立）
+
+- **外部已收敛方案直通导入**：在外部文档/评审工具或另一 AI 会话中已定稿的需求与设计，可直接整理导入规范规格目录（`.ai-specs/features/<Feature>/`，历史仓库兼容 `.ai-workspace/specs/features/<Feature>/`）的 `01_server_rules.md` / `06_design_contract.md`，免去重复头脑风暴问答；随后仍须走 `design-reviewer` 审查并执行 `workflow-state.ps1 -Operation Approve` 写入门禁。
+- **外部多模型只读审核收尾等价条件**：收尾审核可由独立外部多模型只读审核等价完成，须满足只读隔离、显式绑定当前 diff/commit、输出分级发现（BLOCKER/MAJOR/MINOR/INFO）并清零阻断项，且不得替代 `Task Run` / `Task Complete` 机器门禁。
+- **Task Suspend 写锁交接规范**：将活跃写入任务交接给另一工具/会话前，必须由当前持有会话先运行：
+  ```powershell
+  pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Suspend -Feature <Feature> -TaskId <TaskId> -Agent <工具> -NativeSessionId <会话ID> -NextAction "<下一步>" -Notes "<交接摘要>"
+  ```
+  以优雅释放写锁并落盘交接信息；接收方执行 `Task Discover` → `Task Resume` 承接，禁止跳过 `Suspend` 直接强行接管。
+
 ## 只读诊断工具（Inputs / Preflight）
 
 - **输入解释**：按需使用 `pwsh -NoProfile -File ./ai-sop.ps1 Inputs -ExplainOnly -InputPath <路径>` 解释输入选择；`-CandidatePolicy` 预览配置。

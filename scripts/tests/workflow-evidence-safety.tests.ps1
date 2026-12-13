@@ -13,7 +13,7 @@ $pwsh=(@(Get-Command pwsh -CommandType Application)[0]).Source
 $saved=@{}; $runner=$null; $heldLock=$null; $managedChild=$null; $managedCleanup=$null; $managedChildId=$null
 . (Join-Path $PSScriptRoot 'fixtures/retained-fixture.ps1')
 $suiteSucceeded=$false; $suiteFailure=''
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','ANTIGRAVITY_SESSION_ID','AI_SESSION_ID','SESSION_ID','PATH')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','ANTIGRAVITY_SESSION_ID','AI_SESSION_ID','SESSION_ID','PATH')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($condition, $message) { if (-not $condition) { throw $message } }
 function Fails([scriptblock]$action, [string]$pattern) {
     $failure=''
@@ -53,7 +53,7 @@ function Launch-Runner([string]$id, [string]$child) {
     [IO.File]::WriteAllText($wrapper, "& $($quoted[0]) -Operation Run -WorkspacePath $($quoted[1]) -Feature Example -TaskId $($quoted[2]) -Kind compile -Executable $($quoted[3]) -Arguments @('-NoProfile','-File',$($quoted[4])); exit `$LASTEXITCODE")
     $script:runnerOutPath=Join-Path $root "$id.runner.stdout.log"
     $script:runnerErrPath=Join-Path $root "$id.runner.stderr.log"
-    return Start-AiSopHiddenProcess -FilePath $pwsh -ArgumentList @('-NoProfile','-File',$wrapper) -Environment @{SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='5000'} -RedirectStandardOutput $runnerOutPath -RedirectStandardError $runnerErrPath -TimeoutSeconds 180 -PassThru
+    return Start-AiSopHiddenProcess -FilePath $pwsh -ArgumentList @('-NoProfile','-File',$wrapper) -Environment @{AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='5000'} -RedirectStandardOutput $runnerOutPath -RedirectStandardError $runnerErrPath -TimeoutSeconds 180 -PassThru
 }
 function Save-RunnerResult {
     # Never serialize a pending cleanup Task: reading Task.Result can block.
@@ -75,7 +75,7 @@ function Close-ManagedChild {
 }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY", (Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='safety-session'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='safety-session'
     $env:ANTIGRAVITY_SESSION_ID=$null; $env:AI_SESSION_ID=$null; $env:SESSION_ID=$null
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     foreach ($name in @('build','bin','out','target','classes','obj')) { Put "src/package/$name/source.txt" 'source' }

@@ -17,10 +17,10 @@ $UnapprovedGrantActiveIndexSchema = Join-Path (
 $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
     "workflow-command-grant-tests-" + [guid]::NewGuid().ToString("N")
 )
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
-$env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
+$env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
 $t0 = [DateTimeOffset]::Parse("2026-08-17T11:00:00.0000000Z")
 
 function Assert-True {
@@ -115,7 +115,7 @@ function Write-TestOwner {
         [string]$SchemaVersion = "1.1"
     )
 
-    [System.IO.Directory]::CreateDirectory($env:SERVER_NEW_WORKFLOW_REGISTRY) |
+    [System.IO.Directory]::CreateDirectory($env:AI_SOP_WORKFLOW_REGISTRY) |
         Out-Null
     $spec = Join-Path $Workspace ".ai-workspace\specs\features\$Feature"
     $owner = [ordered]@{
@@ -140,7 +140,7 @@ function Write-TestOwner {
         $owner.lastTransactionId = "test-owner-state"
     }
     [System.IO.File]::WriteAllText(
-        (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+        (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
             $Feature.ToLowerInvariant() + ".json"
         )),
         ($owner | ConvertTo-Json -Depth 30),
@@ -350,7 +350,7 @@ try {
     $proofTransactionId = "proof-issue-transaction"
     $grantCountBeforePlan = @(
         Get-ChildItem `
-            -LiteralPath $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY `
+            -LiteralPath $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY `
             -Filter *.json -File -ErrorAction SilentlyContinue
     ).Count
     $proofPlan = Get-AiSopWorkflowCommandGrantPlan `
@@ -361,7 +361,7 @@ try {
         -AcceptedAt $t0
     Assert-Equal @(
         Get-ChildItem `
-            -LiteralPath $env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY `
+            -LiteralPath $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY `
             -Filter *.json -File -ErrorAction SilentlyContinue
     ).Count $grantCountBeforePlan (
         "Pure grant planning wrote command-grant state."
@@ -726,7 +726,7 @@ try {
     $rebindIntent = ConvertFrom-AiSopOwnerCommandIntent `
         -CommandText $rebindCommand `
         -WorkspacePath $rebindWorkspace
-    $rebindOwnerPath = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+    $rebindOwnerPath = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
         $rebindFeature.ToLowerInvariant() + ".json"
     )
     $rebindOwner = ConvertFrom-AiSopWorkflowJson `
@@ -1597,10 +1597,10 @@ Invoke-AiSopWorkflowSession `
     Write-Output "All workflow command grant tests passed."
 } finally {
     foreach ($name in @(
-        "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_REGISTRY"
+        "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+        "AI_SOP_WORKFLOW_REGISTRY"
     )) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }

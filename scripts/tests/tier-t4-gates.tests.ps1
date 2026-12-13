@@ -14,7 +14,7 @@ $contextDir = Join-Path $workspace '.ai-workspace/context'
 $utf8NoBom = [Text.UTF8Encoding]::new($false)
 
 $saved = @{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','AI_SESSION_ID')) {
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','AI_SESSION_ID')) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 
@@ -58,7 +58,7 @@ try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) {
         [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY", (Join-Path $root $kind))
     }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS = '15000'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS = '15000'
     $env:CODEX_SESSION_ID = 't4-main-session'
 
     [IO.Directory]::CreateDirectory($spec) | Out-Null
@@ -209,13 +209,45 @@ try {
     Assert ($statusMissing -match 'evidence=NEEDS_ATTENTION' -and $statusMissing -match 'T4_REQUIRED_BATCH_MISSING.*live-acceptance') "Task Status should surface T4_REQUIRED_BATCH_MISSING: $statusMissing"
     Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_MISSING.*live-acceptance'
 
-    # 9c. Second fails -> blocked
-    Fails { Task Run 't4-main' @{ Kind = 'test'; Batch = 'live-acceptance'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 2') } } 'Task Run'
+    # 9c. Ad-hoc bypass of mapped T4 required batch is blocked at runtime (T4_REQUIRED_BATCH_PROFILE_BYPASS),
+    #     and a failing mapped Profile is recorded and blocks Complete (T4_REQUIRED_BATCH_FAILED).
+    Fails { Task Run 't4-main' @{ Kind = 'test'; Batch = 'live-acceptance'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } } 'T4_REQUIRED_BATCH_PROFILE_BYPASS'
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 2') }
+        }
+    } | ConvertTo-Json -Depth 8)
+    Fails { Task Run 't4-main' @{ Profile = 'live_check' } } 'Task Run'
     Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_FAILED.*live-acceptance'
+    Write-Artifact '.ai-workspace/context/verification-commands.json' (@{
+        schemaVersion = '1.0'
+        tierGates = @{ T4 = @{ requiredBatches = @('gm-panel-check', 'live-acceptance') } }
+        commands = @{
+            build = @{ kind = 'compile'; batch = 'main'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            gm_check = @{ kind = 'test'; batch = 'gm-panel-check'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+            live_check = @{ kind = 'test'; batch = 'live-acceptance'; executable = 'pwsh'; arguments = @('-NoProfile','-Command','exit 0') }
+        }
+    } | ConvertTo-Json -Depth 8)
 
-    # 9d. Second passes + record an extra compile kind under gm-panel-check before edit
+    # 9d. Second passes + record an extra compile kind under gm-panel-check before edit (auxiliary compile must NOT be blocked)
     Task Run 't4-main' @{ Profile = 'live_check'; Reason = 'Run configured live_check profile after initial failure' } | Out-Null
     Task Run 't4-main' @{ Kind = 'compile'; Batch = 'gm-panel-check'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
+
+    # 9e. Completion-side defense: forged ad-hoc verification record without mapped profile triggers T4_REQUIRED_BATCH_PROFILE_BYPASS
+    $forgedTaskPath = Get-AiSopTaskPath $spec 't4-main'
+    $savedTaskBeforeForge = [IO.File]::ReadAllText($forgedTaskPath)
+    $forgedTask = Read-AiSopTask $spec 't4-main'
+    $liveEntry = @($forgedTask.verifications | Where-Object { $_.batch -ceq 'live-acceptance' -and $_.kind -ceq 'test' })[-1]
+    $liveEntry.context.Remove('profile')
+    $liveEntry.context.Remove('profileDigest')
+    $liveEntry.context.Remove('profileDigestAlgorithm')
+    [IO.File]::WriteAllText($forgedTaskPath, (ConvertTo-AiSopWorkflowCanonicalJson $forgedTask), $utf8NoBom)
+    Fails { Task Complete 't4-main' } 'T4_REQUIRED_BATCH_PROFILE_BYPASS.*live-acceptance'
+    [IO.File]::WriteAllText($forgedTaskPath, $savedTaskBeforeForge, $utf8NoBom)
 
     # Check inherited T3 gate: remove design review -> must fail even when all T4 batches are green
     $reviewPath = Join-Path $spec '07_design_review.md'
@@ -292,6 +324,10 @@ try {
     Assert (-not ($missingInputVerifyOut -match "\[v\] T4 宿主必过批次 'gm-panel-check'.*PASSED")) "Contradictory PASSED line emitted when input manifest missing: $missingInputVerifyOut"
     [IO.File]::WriteAllText($gmInputsPath, $gmInputsText, $utf8NoBom)
 
+    # Task Run environment injection check (AI_SOP_WORKSPACE_ROOT, AI_SOP_FEATURE, AI_SOP_TASK_ID, AI_SOP_SPEC_DIR)
+    $envProbeCmd = 'if ($env:AI_SOP_WORKSPACE_ROOT -and $env:AI_SOP_FEATURE -eq "Example" -and $env:AI_SOP_TASK_ID -eq "t4-main" -and $env:AI_SOP_SPEC_DIR) { exit 0 } else { exit 9 }'
+    Task Run 't4-main' @{ Kind = 'compile'; Batch = 'env-probe'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command',$envProbeCmd) } | Out-Null
+
     $verifyOut = (Task Verify 't4-main') | Out-String
     Assert ($verifyOut -match 'VERIFY_COMPLETION_PASS' -and $verifyOut -match "T4 宿主必过批次 'gm-panel-check'.*PASSED" -and $verifyOut -match "T4 宿主必过批次 'live-acceptance'.*PASSED") "Verify output unexpected: $verifyOut"
     $completeOut = (Task Complete 't4-main') | Out-String
@@ -299,10 +335,12 @@ try {
     Assert ((Read-AiSopTask $spec 't4-main').status -eq 'DONE') 'T4 task status did not become DONE'
 
     # 12. T3 compatibility: T3 task completes WITHOUT running tierGates.T4.requiredBatches
+    #     AND T3 ad-hoc Task Run on a batch listed in T4 requiredBatches is NEVER blocked by T4_REQUIRED_BATCH_PROFILE_BYPASS.
     Task Start 't3-compat' @{ Tier = 'T3'; Objective = 'T3 compatibility check'; UserRequest = '按 T3 执行兼容测试' } | Out-Null
     Task SetCaseScope 't3-compat' @{ CaseIds = @('TC-01'); Reason = 'Cover TC-01 under T3' } | Out-Null
     Task Run 't3-compat' @{ Kind = 'compile'; Batch = 'main'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
     Task Run 't3-compat' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task Run 't3-compat' @{ Kind = 'test'; Batch = 'live-acceptance'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0') } | Out-Null
     $t3CompleteOut = (Task Complete 't3-compat') | Out-String
     Assert ($t3CompleteOut -match 'TASK_COMPLETED:Example/t3-compat tier=T3 status=DONE') "T3 compatibility failed: $t3CompleteOut"
 

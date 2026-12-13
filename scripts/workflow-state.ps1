@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -124,6 +124,8 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $mutationDeadlineMs = 750
 $deadlineEnv = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_DEADLINE_MS)) {
     $env:AI_SOP_WORKFLOW_DEADLINE_MS
+} elseif (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS)) {
+    $env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS
 } elseif (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS)) {
     $env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS
 } else {
@@ -138,6 +140,7 @@ if (-not [string]::IsNullOrWhiteSpace($deadlineEnv)) {
 . (Join-Path $PSScriptRoot "workflow-transaction.ps1")
 . (Join-Path $PSScriptRoot "workflow-session.ps1")
 . (Join-Path $PSScriptRoot "task-context.ps1")
+. (Join-Path $PSScriptRoot "project-policy.ps1")
 . (Join-Path $PSScriptRoot "workflow-vcs.ps1")
 $script:TaskValidationContext = New-AiSopValidationContext
 $script:WorkflowVcsContext = New-AiSopWorkflowVcsContext
@@ -670,30 +673,8 @@ function Assert-CanonicalApprovalArtifacts {
     ) {
         throw "Approval feature must match its canonical specification directory name."
     }
-    $featuresDirectory = Split-Path -Parent $trimmedDirectory
-    $specsDirectory = Split-Path -Parent $featuresDirectory
-    $claudeDirectory = Split-Path -Parent $specsDirectory
-    if (
-        -not (Split-Path -Leaf $featuresDirectory).Equals(
-            "features",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $specsDirectory).Equals(
-            "specs",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-sop",
-                [System.StringComparison]::OrdinalIgnoreCase
-            ) -or
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-workspace",
-                [System.StringComparison]::OrdinalIgnoreCase
-            )
-        )
-    ) {
-        throw "Approval state must use the canonical .claude\specs\features\<Feature> layout."
+    if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $trimmedDirectory -Feature ([string]$State.feature))) {
+        throw "Approval state must use the canonical specs layout (.ai-specs\features\<Feature> or .ai-workspace\specs\features\<Feature>)."
     }
     if (
         $State.requirement.artifact -ne "01_server_rules.md" -or
@@ -824,34 +805,8 @@ function Assert-CanonicalOwnershipContext {
         [System.IO.Path]::DirectorySeparatorChar,
         [System.IO.Path]::AltDirectorySeparatorChar
     )
-    $featuresDirectory = Split-Path -Parent $trimmedDirectory
-    $specsDirectory = Split-Path -Parent $featuresDirectory
-    $claudeDirectory = Split-Path -Parent $specsDirectory
-    if (
-        -not (Split-Path -Leaf $trimmedDirectory).Equals(
-            $Context.feature,
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $featuresDirectory).Equals(
-            "features",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $specsDirectory).Equals(
-            "specs",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-sop",
-                [System.StringComparison]::OrdinalIgnoreCase
-            ) -or
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-workspace",
-                [System.StringComparison]::OrdinalIgnoreCase
-            )
-        )
-    ) {
-        throw "Workflow mutation must use the canonical .claude\specs\features\<Feature> layout."
+    if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $trimmedDirectory -Feature ([string]$Context.feature))) {
+        throw "Workflow mutation must use the canonical specs layout (.ai-specs\features\<Feature> or .ai-workspace\specs\features\<Feature>)."
     }
 }
 
@@ -1147,7 +1102,7 @@ function Test-AiSopPathIsInsideWorkspaceLayer {
     param([string]$Path)
     if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
     $norm = $Path.Replace('\', '/').TrimEnd('/')
-    return $norm -match '(?i)(?:^|/)\.ai-workspace(?:/|$)'
+    return $norm -match '(?i)(?:^|/)(?:\.ai-workspace|\.ai-specs|\.ai-stack|\.ai-sop)(?:/|$)'
 }
 
 function Test-IsSvnRevisionBaseline {
@@ -1223,8 +1178,11 @@ function Resolve-AiSopWorkspaceRoot {
         Split-Path -Parent ([System.IO.Path]::GetFullPath($StartPath))
     }
     while (-not [string]::IsNullOrWhiteSpace($curDir)) {
-        # Canonical project root: the directory that owns `.ai-workspace`.
-        if (Test-Path -LiteralPath (Join-Path $curDir ".ai-workspace")) {
+        # Canonical project root: the directory that owns `.ai-workspace` or `.ai-specs`.
+        if (-not (Test-AiSopPathIsInsideWorkspaceLayer -Path $curDir) -and (
+            (Test-Path -LiteralPath (Join-Path $curDir ".ai-workspace")) -or
+            (Test-Path -LiteralPath (Join-Path $curDir ".ai-specs"))
+        )) {
             return $curDir
         }
         # Nested git/svn under `.ai-workspace` is a spec-store, not the project.
@@ -1351,8 +1309,8 @@ function Test-IsAiSopInternalSpecMetadata {
     if ([string]::IsNullOrWhiteSpace($RelativePath)) { return $false }
     $norm = $RelativePath.Replace("\", "/").TrimStart('/').TrimEnd('/')
     
-    # 1. Root-level governance metadata & lock files
-    if ($norm -match '^(?:\.workflow-owner\.json(?:\.(?:lock|bak|stage\.tmp))?|\.workflow-mutation\.lock|\.workflow-mutation\.lock\.lock|\.ai-workspace|\.ai-sop|\.ai-sop/.*)$') {
+    # 1. Root-level governance metadata & lock files + full subtree for new .ai-specs / .ai-stack layers
+    if ($norm -match '^(?:\.workflow-owner\.json(?:\.(?:lock|bak|stage\.tmp))?|\.workflow-mutation\.lock|\.workflow-mutation\.lock\.lock|\.ai-workspace|\.ai-sop(?:/.*)?|\.ai-specs(?:/.*)?|\.ai-stack(?:/.*)?)$') {
         return $true
     }
     
@@ -1947,7 +1905,7 @@ function Get-ChangeSetDigest {
         $srcFiles = Get-ChildItem -LiteralPath $WorkspaceRoot -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { 
                 $rel = $_.FullName.Substring($WorkspaceRoot.Length).TrimStart('\', '/').Replace("\", "/")
-                $_.FullName -notmatch '[\\/](\.ai-workspace|\.git|\.svn|build|target|node_modules|\.gradle)[\\/]' -and
+                $_.FullName -notmatch '[\\/](\.ai-workspace|\.ai-specs|\.ai-stack|\.ai-sop|\.git|\.svn|build|target|node_modules|\.gradle)[\\/]' -and
                 -not (Test-IsAiSopInternalSpecMetadata -RelativePath $rel)
             } | Sort-Object { $_.FullName }
         foreach ($f in $srcFiles) {
@@ -2868,7 +2826,7 @@ function Get-SemanticRiskAssessment {
             $srcFiles = Get-ChildItem -LiteralPath $WorkspaceRoot -Recurse -File -ErrorAction SilentlyContinue |
                 Where-Object { 
                     $rel = $_.FullName.Substring($WorkspaceRoot.Length).TrimStart('\', '/').Replace("\", "/")
-                    $_.FullName -notmatch '[\\/](\.git|\.svn|\.ai-workspace|build|target|node_modules|\.gradle)[\\/]' -and
+                    $_.FullName -notmatch '[\\/](\.git|\.svn|\.ai-workspace|\.ai-specs|\.ai-stack|\.ai-sop|build|target|node_modules|\.gradle)[\\/]' -and
                     -not (Test-IsAiSopInternalSpecMetadata -RelativePath $rel)
                 }
             foreach ($sf in $srcFiles) {
@@ -2946,35 +2904,64 @@ function Get-SemanticRiskAssessment {
     }
     $codeDiff = $codeDiffBuilder.ToString()
 
+    # Load effective 3-layer project policy for riskPatterns (L3 > L2 > L1-local > L1-default)
+    $effectivePolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspaceRoot
+    $policyRisk = $effectivePolicy.riskPatterns
+
     # Trigger 1: TYPE_EXTENSION (Enums, Enum constants, Handler/Processor/Strategy subclasses)
     # ALL_CAPS token alternative must use -cmatch: PowerShell -match is case-insensitive
     # even with a case-sensitive character class, so "package test;" would look like TYPE_EXTENSION.
-    if ($codeDiff -match '(?im)^\+\s*.*?\b(?:(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?enum\s+\w+|public\s+static\s+final\s+int\s+TYPE_|\bTYPE_\w+\b)' -or
+    $hitTypeExtension = (
+        $codeDiff -match '(?im)^\+\s*.*?\b(?:(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?enum\s+\w+|public\s+static\s+final\s+int\s+TYPE_|\bTYPE_\w+\b)' -or
         $codeDiff -cmatch '(?m)^\+\s*.*?\b[A-Z][A-Z0-9_]{2,}\s*(?:\([^)]*\))?\s*[,;]' -or
         $codeDiff -match '(?im)^\+\s*.*?\b(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?class\s+\w*(?:Processor|Handler|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b' -or
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:implements|extends)\s+\w*(?:Handler|Processor|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b') {
+        $codeDiff -match '(?im)^\+\s*.*?\b(?:implements|extends)\s+\w*(?:Handler|Processor|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b'
+    )
+    if (-not $hitTypeExtension) {
+        foreach ($pat in @($policyRisk.typeExtension)) {
+            if ($codeDiff -match $pat) { $hitTypeExtension = $true; break }
+        }
+    }
+    if ($hitTypeExtension) {
         $triggersHit.Add("TYPE_EXTENSION")
         $details.Add("Type/enum/strategy/handler extension detected in diff")
     }
     
     # Trigger 2: PUBLIC_ROUTING (Dispatcher / routing modifications, multi-branch insertions in entry points)
-    if ($codeDiff -match '(?im)^\+\s*.*?\b(?:registerHandler|addHandler|router\.add|routes\.put|registerAction|registerProcessor)\b' -or
-        $codeDiff -match '(?im)(?:diff --git a/.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource)|\+\+\+\s+.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource))[\s\S]*?(?:^\+\s*(?:switch\s*\(|case\s+[^:]+:|if\s*\(|else\s+if\s*\(|return\s+new\s+ResponseEntity|@(?:GetMapping|PostMapping|RequestMapping|PatchMapping|DeleteMapping)))') {
+    $hitPublicRouting = (
+        $codeDiff -match '(?im)^\+\s*.*?\b(?:registerHandler|addHandler|router\.add|routes\.put|registerAction|registerProcessor)\b' -or
+        $codeDiff -match '(?im)(?:diff --git a/.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource)|\+\+\+\s+.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource))[\s\S]*?(?:^\+\s*(?:switch\s*\(|case\s+[^:]+:|if\s*\(|else\s+if\s*\(|return\s+new\s+ResponseEntity|@(?:GetMapping|PostMapping|RequestMapping|PatchMapping|DeleteMapping)))'
+    )
+    if (-not $hitPublicRouting) {
+        foreach ($pat in @($policyRisk.publicRouting)) {
+            if ($codeDiff -match $pat) { $hitPublicRouting = $true; break }
+        }
+    }
+    if ($hitPublicRouting) {
         $triggersHit.Add("PUBLIC_ROUTING")
         $details.Add("Public routing / dispatcher / entry point switch-case or branch modified")
     }
     
-    # Trigger 3: STATE_PERSISTENCE_MUTATION (Player state, persistence, daily/cycle resets, resource grants)
-    if ($codeDiff -match '(?im)^\+\s*.*?\b(?:player|user|account|hero|role|character|avatar|member)\s*\.\s*(?:get\w+\(\)\s*\.\s*)?(?:set|add|cost|reduce|consume|deduct|modify|reset|grant|pay|spend|give|clear|charge)\w*\b' -or
-        $codeDiff -match '(?im)^\+\s*.*?\b\w*(?:Dao|Repository|Repo|Mapper|Service|Manager|Store|Cache|Table|Entity|Record|Helper)\s*\.\s*(?:save|saveOrUpdate|saveAll|insert|insertSelective|update|updateById|delete|deleteById|deleteAll|remove|modify|upsert|persist|merge|flush|findAndModify|findByIdAndUpdate|batchUpdate|execute|cost|add|reduce|consume|deduct|grant|reset)\w*\b' -or
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:mongoTemplate|redisTemplate|entityManager|session|jdbcTemplate|sqlSession)\b' -or
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:resetDaily|resetCycle|resetWeekly|resetMonth|addReward|costItem|consumeItem|addGold|reduceGold|addDiamond|costDiamond|addCurrency|deductCurrency|modifyCurrency|s_buyTotal|\b(?:get|set|add|cost|reduce|consume|has)(?:Gold|Diamond|Money|Currency|Recharge|Point|Score|Energy|Vip|Exp)\b)\b') {
+    # Trigger 3: STATE_PERSISTENCE_MUTATION (loaded from effective policy riskPatterns)
+    $hitStatePersistence = $false
+    foreach ($pat in @($policyRisk.statePersistenceMutation)) {
+        if ($codeDiff -match $pat) { $hitStatePersistence = $true; break }
+    }
+    if ($hitStatePersistence) {
         $triggersHit.Add("STATE_PERSISTENCE_MUTATION")
         $details.Add("State / persistence mutation or resource reset/grant detected")
     }
     
     # Trigger 4: COMPAT_CONCURRENCY (Serialization, locks, concurrency primitives)
-    if ($codeDiff -match '(?im)^\+\s*.*?\b(?:implements\s+Serializable|serialVersionUID|RLock|DistributedLock|synchronized\s*\(|volatile\s+|Atomic(?:Integer|Long|Boolean|Reference))\b') {
+    $hitCompatConcurrency = (
+        $codeDiff -match '(?im)^\+\s*.*?\b(?:implements\s+Serializable|serialVersionUID|RLock|DistributedLock|synchronized\s*\(|volatile\s+|Atomic(?:Integer|Long|Boolean|Reference))\b'
+    )
+    if (-not $hitCompatConcurrency) {
+        foreach ($pat in @($policyRisk.compatConcurrency)) {
+            if ($codeDiff -match $pat) { $hitCompatConcurrency = $true; break }
+        }
+    }
+    if ($hitCompatConcurrency) {
         $triggersHit.Add("COMPAT_CONCURRENCY")
         $details.Add("Concurrency / lock / serialization logic modified")
     }
@@ -3009,9 +2996,28 @@ function Get-SemanticRiskAssessment {
         }
         if ($hasCsvStructural) { break }
     }
-    if ($hasCsvStructural -or $scopedDiff -match '(?m)(?:diff --git a/.*?(?:config|data)/.*?\.(?:json|xml)|\+\+\+\s+.*?(?:config|data)/.*?\.(?:json|xml))') {
+    $hitStructuralConfig = (
+        $hasCsvStructural -or
+        $scopedDiff -match '(?m)(?:diff --git a/.*?(?:config|data)/.*?\.(?:json|xml)|\+\+\+\s+.*?(?:config|data)/.*?\.(?:json|xml))'
+    )
+    if (-not $hitStructuralConfig) {
+        foreach ($pat in @($policyRisk.structuralConfig)) {
+            if ($scopedDiff -match $pat) { $hitStructuralConfig = $true; break }
+        }
+    }
+    if ($hitStructuralConfig) {
         $triggersHit.Add("STRUCTURAL_CONFIG")
         $details.Add("Structural table/column configuration changes detected")
+    }
+
+    # Custom policy risk patterns
+    foreach ($customEntry in @($policyRisk.custom)) {
+        if ($codeDiff -match [string]$customEntry.pattern) {
+            if (-not $triggersHit.Contains([string]$customEntry.trigger)) {
+                $triggersHit.Add([string]$customEntry.trigger)
+            }
+            $details.Add([string]$customEntry.detail)
+        }
     }
 
     $minRequiredTier = if ($triggersHit.Count -gt 0) { "T3" } else { "T2" }
@@ -3053,34 +3059,8 @@ function Validate-TestCoverageState {
         [System.IO.Path]::DirectorySeparatorChar,
         [System.IO.Path]::AltDirectorySeparatorChar
     )
-    $featuresDirectory = Split-Path -Parent $trimmedCoverageDirectory
-    $specsDirectory = Split-Path -Parent $featuresDirectory
-    $claudeDirectory = Split-Path -Parent $specsDirectory
-    if (
-        -not (Split-Path -Leaf $trimmedCoverageDirectory).Equals(
-            $coverage.feature,
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $featuresDirectory).Equals(
-            "features",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (Split-Path -Leaf $specsDirectory).Equals(
-            "specs",
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
-        -not (
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-sop",
-                [System.StringComparison]::OrdinalIgnoreCase
-            ) -or
-            (Split-Path -Leaf $claudeDirectory).Equals(
-                ".ai-workspace",
-                [System.StringComparison]::OrdinalIgnoreCase
-            )
-        )
-    ) {
-        throw "Coverage contract must use the canonical .claude\specs\features\<Feature> layout."
+    if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $trimmedCoverageDirectory -Feature ([string]$coverage.feature))) {
+        throw "Coverage contract must use the canonical specs layout (.ai-specs\features\<Feature> or .ai-workspace\specs\features\<Feature>)."
     }
     if ($null -ne $Runtime) {
         if ($coverage.feature -ne $Runtime.feature) {
@@ -3739,7 +3719,7 @@ function Resolve-LintSpecDirectory {
         $start = if (-not [string]::IsNullOrWhiteSpace($SpecDirectoryValue)) { $SpecDirectoryValue } else { (Get-Location).Path }
         $ws = Resolve-AiSopWorkspaceRoot -StartPath $start
         if ([string]::IsNullOrWhiteSpace($ws)) { $ws = $start }
-        return [System.IO.Path]::GetFullPath((Join-Path $ws ".ai-workspace\specs\features\$FeatureValue"))
+        return (Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $ws -Feature $FeatureValue)
     }
     throw "Missing required argument: -Path, -SpecDirectory, or -Feature"
 }

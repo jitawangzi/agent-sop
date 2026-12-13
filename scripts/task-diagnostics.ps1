@@ -40,7 +40,8 @@ function Resolve-AiSopFeatureName {
     param([string]$WorkspacePath, [string]$Feature)
     if (-not $Feature) { return '' }
     if ($Feature -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?$') { throw 'FEATURE_INVALID' }
-    $root = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/specs/features'
+    $specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+    $root = Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features"
     $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     foreach ($dir in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
         if ($dir.Name.Equals($Feature, $comparison)) { return $dir.Name }

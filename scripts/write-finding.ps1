@@ -17,7 +17,8 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'task-context.ps1')
 . (Join-Path $PSScriptRoot 'review-paths.ps1')
 $WorkspacePath=Resolve-PhysicalPathIdentity $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkspacePath)
-$relative=".ai-workspace/specs/features/$Feature/findings/$Id.json"
+$specsRel=Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+$relative="$specsRel/features/$Feature/findings/$Id.json"
 $path=Resolve-AiSopReviewChild $WorkspacePath $relative
 # 恢复先于读取；后续事务在同一记录锁下比较完整旧内容，拒绝丢失更新。
 Invoke-AiSopWorkflowTransactionRecovery -WorkspacePath $WorkspacePath|Out-Null
@@ -52,7 +53,7 @@ $record.status=switch($Operation){Create {'OPEN'} Close {'CLOSED'} Dismiss {'DIS
 if($Operation -in @('Close','Dismiss') -and (-not $DraftPath -or -not $draft.Contains('closure'))){throw 'FINDING_EXPLICIT_CLOSURE_REQUIRED'}
 if($Operation -eq 'Close' -or $RepairTaskId -or $RepairFeature -or $RegressionRunIds.Count -or $Commits.Count){
     if(-not $RepairFeature -or -not $RepairTaskId -or -not $RegressionRunIds.Count -or -not $Commits.Count){throw 'FINDING_REPAIR_SELECTION_REQUIRED'}
-    $taskPath=Resolve-AiSopReviewChild $WorkspacePath ".ai-workspace/specs/features/$RepairFeature/tasks/$RepairTaskId/task.json"
+    $taskPath=Resolve-AiSopReviewChild $WorkspacePath "$specsRel/features/$RepairFeature/tasks/$RepairTaskId/task.json"
     $taskRaw=[IO.File]::ReadAllText($taskPath)
     Assert-AiSopWorkflowJsonSchema -Json $taskRaw -SchemaId TASK
     $task=ConvertFrom-AiSopWorkflowJson $taskRaw -AsHashtable

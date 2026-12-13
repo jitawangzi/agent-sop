@@ -51,7 +51,7 @@ Task Discover -> Task Start -Tier T3 -UserRequest "人工选择原话"（T4 用 
 
 **流程关键点**：
 - 需求与设计默认在同一轮 `brainstorming` skill 调用中连续产出，分两次独立呈递人工确认。合并呈递须满足 [T3/T4 执行参考「人工 review 阶段」](agent-t3.md#人工-review-阶段) 的用户显式要求、DC≤3 且无存储迁移条件，仍分别写入两道 Approve；DESIGN_ONLY 技术契约调整按同节规则处理，不把例外变成默认。
-- 设计产出后由 `design-reviewer` 做**机器闭环自审自修**（宿主宏观规范守门 + 设计完整性自检 + 游戏服缺陷模式对照），不进人工门禁、不占人工时间；存在 `BLOCKER`/`MAJOR` 未修复时不交人工确认。机器闭环**最多 2 轮**（审查→修正→重审）；第 2 轮后仅剩 `MINOR`/`INFO` → 自动豁免通过（`PASS_WITH_WARNINGS`）；仍有 `BLOCKER`/`MAJOR` → 交人工确认。`design-reviewer` 阻断级（`BLOCKER`/`MAJOR`）可判 `NEEDS_FIX`，建议级（`MINOR`/`INFO`）不得判 `NEEDS_FIX`（防挑刺震荡）。**硬证据约束**：进入 `QA(PLAN)` / `writing-plans` 前必须附 `design-reviewer` 审查报告（含 PASS/NEEDS_FIX/PASS_WITH_WARNINGS、发现分级、专项覆盖、循环轮次）；本条仅适用于 T3/T4，无报告不得推进。**独立派发约束**：`design-reviewer` 必须用 Agent 工具作为独立 subagent 派发（`subagent_type=design-reviewer`），禁止用 `Skill()` 内联自审；NEEDS_FIX 时由 controller 回派独立的 `design-architect`（Agent 派发）修正，禁止 design-reviewer 自改方案。
+- 设计产出后由 `design-reviewer` 做**机器闭环自审自修**（宿主宏观规范守门 + 设计完整性自检 + 通用及技术栈缺陷模式对照），不进人工门禁、不占人工时间；存在 `BLOCKER`/`MAJOR` 未修复时不交人工确认。机器闭环**最多 2 轮**（审查→修正→重审）；第 2 轮后仅剩 `MINOR`/`INFO` → 自动豁免通过（`PASS_WITH_WARNINGS`）；仍有 `BLOCKER`/`MAJOR` → 交人工确认。`design-reviewer` 阻断级（`BLOCKER`/`MAJOR`）可判 `NEEDS_FIX`，建议级（`MINOR`/`INFO`）不得判 `NEEDS_FIX`（防挑刺震荡）。**硬证据约束**：进入 `QA(PLAN)` / `writing-plans` 前必须附 `design-reviewer` 审查报告（含 PASS/NEEDS_FIX/PASS_WITH_WARNINGS、发现分级、专项覆盖、循环轮次）；本条仅适用于 T3/T4，无报告不得推进。**独立派发约束**：`design-reviewer` 必须用 Agent 工具作为独立 subagent 派发（`subagent_type=design-reviewer`），禁止用 `Skill()` 内联自审；NEEDS_FIX 时由 controller 回派独立的 `design-architect`（Agent 派发）修正，禁止 design-reviewer 自改方案。
 - **先规划覆盖再切分计划**：`06` 人工确认后先由 `quality-assurance(PLAN)` 产出测试范围与覆盖矩阵（经 `test-plan-auditor` 自动审计），再进入 `writing-plans`。GREENFIELD 不前置最终实现细节（具体新 TC 在 TDD 中产出）；LEGACY_EXTENSION 的旧行为表征 Case 在此阶段定型并编入首个 Task。
 - **LEGACY_EXTENSION 例外**：旧系统加类型/改分发时，抽 1–2 个共享同一分发的 `IDENTICAL_TO_LEGACY` 表征 Case，必须在改生产代码前写好，并能在当前基线上跑绿。锁的是已有行为，不是尚未实现的新类型，也不是每个旧类型一条 Case。表征 Case 必须声明 `assertions.persistenceColdReload` 并在载体方法体包含符合宿主契约的存储冷重载调用。
 - `implementation-auditor`/`logic-auditor` 是 subagent **内审执行单元**，全部 Task 内审通过后由 `quality-assurance(VERIFY)` 执行选定验证路径（含适用时的 Path B 完整业务链路）并配合 `ValidateTestCoverage` 校验证据与覆盖闭环。**Complete 不读实现/逻辑审计报告**（自报）；机器硬门禁分层见 `docs/QUALITY_GATES.md`。
@@ -124,7 +124,7 @@ implementation-engine（一次只做一个 Task）
 
 ## 领域专家（执行单元，非流程节点）
 
-Superpowers 不懂游戏服务端领域。它的 `subagent-driven-development` 派发实现者与审查者时，**必须使用本项目的领域专家 Skill，禁止用 general-purpose 或 Superpowers 默认 agent**：
+Superpowers 自身不含具体技术栈与宿主工程上下文。它的 `subagent-driven-development` 派发实现者与审查者时，**必须使用本项目的领域专家 Skill，禁止用 general-purpose 或 Superpowers 默认 agent**：
 
 | 角色（执行单元） | 必须用的专家 Skill |
 |---|---|
@@ -149,7 +149,7 @@ brainstorming 节点按需咨询 `design-architect`；设计产出后由 `design
 专家执行单元只读本仓库对应 `SKILL.md`。**不要**再去读本机 Superpowers 插件模板（`implementer-prompt.md`、`task-reviewer-prompt.md`、`code-reviewer.md`、`test-driven-development` 等）——那些是 controller 派发/流程模板，与专家 overlay（按协议走查等）冲突。需要的通用纪律已内联在专家 Skill 正文。T3/T4 编排仍由 controller 显式调用 Superpowers 流程 skill。
 - **Controller 派发子智能体时的显式 Skill 注入契约 (Prompt Injection Contract)**：
   Controller 在派发 subagent 时，必须在 subagent prompt 的开头显式指明其角色与对应 Skill 路径（这是 prompt 文本约定，不是文件 loader），并附同一句默认规范（文件存在才要求 Read）：
-  - **【默认工程规范】**（`design-architect` / `design-reviewer` / `implementation-engine` / `implementation-auditor` / `logic-auditor` 均须带上）：`请用 Read 打开 .ai-workspace/context/coding-style.md（若存在）；它是本角色的默认工程规范，已批 06 不得违反其中硬规则（无 [AUDIT-EXEMPT] 不得用「符合契约」开脱）。不得只凭 Skill 摘要代替阅读原文。`
+  - **【默认工程规范】**（`design-architect` / `design-reviewer` / `implementation-engine` / `implementation-auditor` / `logic-auditor` 均须带上）：`请按单跳插槽用 Read 打开 .ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md（存在即加载，无栈项目静默跳过）与 .ai-workspace/context/{coding-style,project-summary,defect-checkpoints}.md（若存在）；其中 coding-style.md 是本角色的默认工程规范，已批 06 不得违反其中硬规则（无 [AUDIT-EXEMPT] 不得用「符合契约」开脱）。不得只凭 Skill 摘要代替阅读原文。`
   - 派发架构师：Prompt 必须包含 `【角色与规范】你的角色是 design-architect，请首先读取并严格遵守 .ai-sop/skills/design-architect/SKILL.md。` + 【默认工程规范】
   - 派发实现者：Prompt 必须包含 `【角色与规范】你的角色是 implementation-engine，请首先读取并严格遵守 .ai-sop/skills/implementation-engine/SKILL.md 的实现规范。` + 【默认工程规范】
   - 派发内审者：Prompt 必须包含 `【角色与规范】你的角色是 implementation-auditor（或 logic-auditor），请首先读取并严格遵守 .ai-sop/skills/implementation-auditor/SKILL.md（或 logic-auditor/SKILL.md）的审计规范。` + 【默认工程规范】 **并且必须粘贴本 Task 实现者返回的【编译证据】**（`command` + `exitCode=0` + 成功摘录）。缺编译证据不得派发。
@@ -162,7 +162,7 @@ brainstorming 节点按需咨询 `design-architect`；设计产出后由 `design
 |---|---|---|---|
 | 单任务内审 | 每个 Task（subagent 内） | spec 合规 + 代码质量 + 高风险逻辑 | `implementation-auditor`/`logic-auditor` 作执行单元 |
 | 整体收尾 | 全部 Task 后 | 流程合规 + 整体一致性 | Superpowers `requesting-code-review` |
-| 全功能审计（可选手动） | 交付后按需 | 跨任务契约一致 + 整体游戏状态正确性 | `workflow-orchestrator` AUDIT_ONLY 全盘（见下） |
+| 全功能审计（可选手动） | 交付后按需 | 跨任务契约一致 + 整体系统状态正确性 | `workflow-orchestrator` AUDIT_ONLY 全盘（见下） |
 
 **审查铁律（仅 T3/T4）**：每个 Task 先编译通过，再 spec 合规审查 → 代码质量审查（顺序不可颠倒）→ 发现问题则回派实现者修复并再编译 → 重新审查 → 通过才标记该 Task 完成。整体收尾 `requesting-code-review` 独立于 subagent 内审，禁止跳过（哪怕 1 行改动），也**不能**替代未编译或已过期的任务内审。
 
@@ -189,7 +189,7 @@ Superpowers 控制器派发 subagent 时，应按角色复杂度选档，平衡�
 
 ## 全功能审计（手动，人工把关，不进主流程必经链）
 
-单任务审计正确 ≠ 整个功能跨任务正确。对于复杂大功能，交付后可**手动触发**全盘审计，查跨任务的契约一致性、高风险逻辑与整体游戏状态正确性——这是通用 `requesting-code-review` 覆盖不全的领域深度视角。
+单任务审计正确 ≠ 整个功能跨任务正确。对于复杂大功能，交付后可**手动触发**全盘审计，查跨任务的契约一致性、高风险逻辑与整体系统状态正确性——这是通用 `requesting-code-review` 覆盖不全的领域深度视角。
 
 由 `workflow-orchestrator` 承载（它是 Superpowers 主流程之外的**人工手动片段编排器**）：手动触发 → 按序调 `implementation-auditor`+`logic-auditor` → 汇总报告交人工 → 人工决定下一步（不自动推进，不靠状态机）。`audit_fix_policy` 取 `REPORT_ONLY`（只出报告，默认，人工判断哪些改/哪些是允许的例外）或 `AUTO_REPAIR`（自动修复并回归）。
 
@@ -259,11 +259,19 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTe
 
 **SVN 宿主禁止“Git worktree 开发→复制回 SVN 工作副本”**：缺少 `.svn` 元数据的目录不能直接完成 SVN 操作，文件复制覆盖也会静默回退他人代码；应使用宿主规定的工作副本与合并流程。若宿主提供 `.ai-workspace/workflows/parallel-development.md`，按需读取其代码和运行时隔离细则。
 
+## 跨工具协作等价规范（工具中立）
+
+以下规则不绑定任何特定 AI 客户端或模型厂商，适用于多工具/多模型协同推进同一 SOP 任务：
+
+1. **外部已收敛方案直通导入**：若需求与技术方案已在外部评审工具、文档或另一 AI 会话中达成共识，可直接将收敛内容落盘为规范产物 `01_server_rules.md` / `06_design_contract.md`（优先位于 `.ai-specs/features/<FeatureName>/`，历史仓库兼容 `.ai-workspace/specs/features/<FeatureName>/`），无需重复执行冗余的头脑风暴问答；导入后仍必须完整通过 `design-reviewer` 审查与 `workflow-state.ps1 -Operation Approve` SHA-256 门禁（不可跳过机器校验）。
+2. **外部多模型只读审核收尾等价条件**：收尾审查（`requesting-code-review` 阶段）允许由独立外部多模型只读审核替代或增强，前提是同时满足：① 审核上下文与实现上下文物理隔离且纯只读；② 明确绑定当前 commit / diff 范围并输出分级发现（BLOCKER/MAJOR/MINOR/INFO）与结论；③ BLOCKER/MAJOR 全部修复并完成回归；④ 不得替代或豁免任何 `Task Run` / `Task Complete` 机器门禁。
+3. **Task Suspend 写锁交接规范**：将活跃写入任务跨工具、跨会话或跨终端交接前，原会话必须先执行 `Task -Operation Suspend -NextAction "<下一步>" -Notes "<交接摘要>"` 优雅释放写锁并持久化交接状态；接收方按 `Task Discover` → `Task Resume` 承接，严禁跳过 `Suspend` 直接强行接管或依赖超时清理。
+
 ## 归属强制
 
 实际接入 PreToolUse 的适配器通过 `./.ai-sop/scripts/hook-dispatcher.ps1` 调用 `guard-production-edit.ps1`。所有识别出的工作区 FILE_EDIT（含测试、配置及项目文档）都检查会话绑定的 ACTIVE task、合法档位及 owner 身份；只有旧 owner 时先通过 Resume 收编，不能直接 Claim 代替任务入口。安全读取和专用登记/恢复命令保留各自路由。
 
-正常 T1 仍需任务登记及本档验证。`.ai-sop/.guard-disabled`、一次性 `.guard-token.json` 和 `AI_SOP_SKIP_OWNER_GUARD=1`（兼容旧名 `SERVER_NEW_SKIP_OWNER_GUARD`）仅用于人工明确的紧急维护，输出 GUARD_DISABLED / GUARD_DISABLED_FOR_FEATURE；Agent 不得自行以小改或赶工为由启用，停用不代表 T1 合规或任务完成。
+正常 T1 仍需任务登记及本档验证。`.ai-sop/.guard-disabled`、一次性 `.guard-token.json` 和 `AI_SOP_SKIP_OWNER_GUARD=1` 仅用于人工明确的紧急维护，输出 GUARD_DISABLED / GUARD_DISABLED_FOR_FEATURE；Agent 不得自行以小改或赶工为由启用，停用不代表 T1 合规或任务完成。
 
 写前阻断取决于工具真实执行 Hook 及调用识别，配置文件存在不能证明接入成功，也不保证识别任意 shell 写入。Codex 的原生 Hook 需客户端审核信任；所有客户端仍须遵守任务入口、档位回显及 Complete。详见操作手册「任务写前 Guard」。
 

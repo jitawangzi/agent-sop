@@ -7,7 +7,7 @@ $root=Join-Path ([IO.Path]::GetTempPath()) ('sop-task-policy-' + [guid]::NewGuid
 $workspace=Join-Path $root 'workspace'
 $spec=Join-Path $workspace '.ai-workspace/specs/features/Example'
 $saved=@{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','AI_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','AI_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($value, $message) { if (-not $value) { throw $message } }
 function Task([string]$op, [string]$id, [hashtable]$extra=@{}) {
     & $entry -Operation $op -WorkspacePath $workspace -Feature Example -TaskId $id -Agent CODEX @extra
@@ -21,7 +21,7 @@ function Fails([scriptblock]$action, [string]$pattern) {
 $check=@{ Executable='pwsh'; Arguments=@('-NoProfile','-Command', "if ([IO.File]::ReadAllText('input.txt') -ne 'valid') { throw 'Invalid fixture input' }") }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY", (Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='policy-original'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='policy-original'
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     [IO.File]::WriteAllText((Join-Path $workspace 'input.txt'), 'valid')
     [IO.File]::WriteAllText((Join-Path $spec '06_design_contract.md'), 'Historical contract')

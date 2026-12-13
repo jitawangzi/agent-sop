@@ -15,9 +15,9 @@ $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
     "workflow-session-tests-" + [guid]::NewGuid().ToString("N")
 )
 $Workspace = Join-Path $TestRoot "workspace"
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -1068,7 +1068,7 @@ $result.Record | ConvertTo-Json -Compress
     [System.IO.File]::Delete($missingState.SessionPath)
 
     foreach ($recordPath in @(
-        Get-ChildItem -LiteralPath $env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY `
+        Get-ChildItem -LiteralPath $env:AI_SOP_WORKFLOW_SESSION_REGISTRY `
             -Filter *.json -File
     )) {
         $raw = [System.IO.File]::ReadAllText($recordPath.FullName)
@@ -1083,9 +1083,9 @@ $result.Record | ConvertTo-Json -Compress
 
     Write-Output "All workflow session tests passed."
 } finally {
-    Remove-Item Env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY -ErrorAction SilentlyContinue
-    Remove-Item Env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY -ErrorAction SilentlyContinue
-    Remove-Item Env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY -ErrorAction SilentlyContinue
+    Remove-Item Env:AI_SOP_WORKFLOW_SESSION_REGISTRY -ErrorAction SilentlyContinue
+    Remove-Item Env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY -ErrorAction SilentlyContinue
+    Remove-Item Env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $TestRoot) {
         try {
             [System.IO.Directory]::Delete($TestRoot, $true)

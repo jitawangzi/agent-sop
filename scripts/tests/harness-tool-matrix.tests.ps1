@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # Cross-Harness Native Tool Compatibility Matrix Tests
 # Verifies that every supported agent harness (Claude Code, Antigravity, Cursor, Copilot, Pi)
 # has all its native tool names and real argument shapes properly normalized and authorized.
@@ -24,9 +24,9 @@ foreach ($f in @($NormalizerScript, $DispatcherScript, $PolicyPath)) {
 
 $TestWorkspace = Join-Path ([System.IO.Path]::GetTempPath()) ("tool-matrix-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TestWorkspace -Force | Out-Null
-$PreviousDedupRegistry = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
-$env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $TestWorkspace "dedup-registry"
-New-Item -ItemType Directory -Path $env:SERVER_NEW_HOOK_DEDUP_REGISTRY -Force | Out-Null
+$PreviousDedupRegistry = $env:AI_SOP_HOOK_DEDUP_REGISTRY
+$env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestWorkspace "dedup-registry"
+New-Item -ItemType Directory -Path $env:AI_SOP_HOOK_DEDUP_REGISTRY -Force | Out-Null
 
 $PassCount = 0
 $FailCount = 0
@@ -346,9 +346,9 @@ try {
 
 } finally {
     if ($null -eq $PreviousDedupRegistry) {
-        Remove-Item Env:SERVER_NEW_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
+        Remove-Item Env:AI_SOP_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
     } else {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $PreviousDedupRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $PreviousDedupRegistry
     }
     Remove-Item -LiteralPath $TestWorkspace -Recurse -Force -ErrorAction SilentlyContinue
 }

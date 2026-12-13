@@ -18,6 +18,10 @@ $ErrorActionPreference = "Stop"
 $SopRoot = Split-Path -Parent $PSScriptRoot
 $WorkspaceRoot = Split-Path -Parent $SopRoot
 
+. (Join-Path $PSScriptRoot 'path-identity.ps1')
+. (Join-Path $PSScriptRoot 'workspace-identity.ps1')
+. (Join-Path $PSScriptRoot 'project-policy.ps1')
+
 $results = [System.Collections.Generic.List[pscustomobject]]::new()
 function Add-Check {
     param([string]$Name, [bool]$Pass, [string]$Detail)
@@ -222,35 +226,103 @@ if ($hasOverride) {
     Add-Check "Capability override" $true "local override file present — a STRICT harness may be downgraded on this machine; verify the override is intentional (gitignored, not shared)"
 }
 
-# 11. .ai-workspace/context/ exists + freshness check
+# 11. .ai-workspace/context/ exists + requiredContextFiles + freshness check
 $contextDir = Join-Path $WorkspaceRoot ".ai-workspace/context"
-$contextExists = Test-Path -LiteralPath $contextDir
-Add-Check "Context dir" $contextExists $contextDir
-if ($contextExists) {
-    # Check required context files for freshness (context-meta header)
-    $required = @("project-summary.md", "coding-style.md", "business-logic-pattern.md", "project-tooling.md")
+$contextExists = Test-Path -LiteralPath $contextDir -PathType Container
+$effectivePolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspaceRoot
+
+if (-not $contextExists) {
+    # WARN (exit 0) when uninitialized so fresh Install -> Doctor does not deadlock.
+    Add-Check "Context dir" $true "WARN: .ai-workspace/context/ not found — run: pwsh -NoProfile -File ./ai-sop.ps1 InitHost [-CollaborationMode Team|Solo]"
+} else {
+    Add-Check "Context dir" $true $contextDir
+    $required = @($effectivePolicy.requiredContextFiles)
+    $missing = @()
     $stale = @()
     foreach ($cf in $required) {
         $cfPath = Join-Path $contextDir $cf
-        if (Test-Path -LiteralPath $cfPath -PathType Leaf) {
-            $firstLine = Get-Content -LiteralPath $cfPath -TotalCount 1 -ErrorAction SilentlyContinue
-            if ($firstLine -match "expiresAt:\s*(\d{4}-\d{2})") {
-                try {
-                    $expiresStr = $Matches[1] + "-01"
-                    $expires = [datetime]::ParseExact($expiresStr, "yyyy-MM-dd", $null)
-                    $expiresEnd = $expires.AddMonths(1)
-                    if ([datetime]::UtcNow -gt $expiresEnd) {
-                        $stale += "$cf (expired $($Matches[1]) — WARN, not fatal)"
-                    }
-                } catch {
-                    $stale += "$cf (bad date format — WARN, not fatal)"
+        if (-not (Test-Path -LiteralPath $cfPath -PathType Leaf)) {
+            $missing += $cf
+            continue
+        }
+        $firstLines = (Get-Content -LiteralPath $cfPath -TotalCount 5 -ErrorAction SilentlyContinue) -join "`n"
+        if ($firstLines -match "expiresAt:\s*(\d{4}-\d{2})") {
+            try {
+                $expiresStr = $Matches[1] + "-01"
+                $expires = [datetime]::ParseExact($expiresStr, "yyyy-MM-dd", $null)
+                $expiresEnd = $expires.AddMonths(1)
+                if ([datetime]::UtcNow -gt $expiresEnd) {
+                    $stale += "$cf (expired $($Matches[1]) — WARN, not fatal)"
                 }
+            } catch {
+                $stale += "$cf (bad date format — WARN, not fatal)"
             }
         }
     }
+    if ($missing.Count -gt 0) {
+        Add-Check "Required context" $false ("Missing required context file(s): " + ($missing -join ", ") + " — run ./ai-sop.ps1 InitHost")
+    } else {
+        Add-Check "Required context" $true ("all $($required.Count) required context file(s) present")
+    }
     # Freshness is advisory — stale/bad-date context is WARN not FAIL (never blocks install).
-    # Only MISSING required files fail; stale files still pass with WARN detail.
     Add-Check "Context freshness" $true $(if ($stale.Count -eq 0) { "all fresh" } else { "WARN: " + ($stale -join "; ") })
+}
+
+# 11b. Dual specs layout check (.ai-specs vs .ai-workspace/specs)
+$v2SpecsDir = Join-Path $WorkspaceRoot ".ai-specs"
+$legacySpecsDir = Join-Path $WorkspaceRoot ".ai-workspace/specs"
+$hasV2Specs = Test-Path -LiteralPath $v2SpecsDir -PathType Container
+$hasLegacySpecs = Test-Path -LiteralPath $legacySpecsDir -PathType Container
+if ($hasV2Specs -and $hasLegacySpecs) {
+    Add-Check "Specs layout" $true "WARN: both .ai-specs/ and .ai-workspace/specs/ coexist; .ai-specs/ takes precedence — complete migration and remove .ai-workspace/specs/"
+} elseif ($hasV2Specs) {
+    Add-Check "Specs layout" $true ".ai-specs/"
+} elseif ($hasLegacySpecs) {
+    Add-Check "Specs layout" $true ".ai-workspace/specs/ (legacy layout)"
+}
+
+# 11c. project-policy.json Schema & vcsDeliveryPolicy layout consistency
+$policyCandidates = @(
+    (Join-Path $WorkspaceRoot ".ai-workspace/context/project-policy.json"),
+    (Join-Path $WorkspaceRoot ".ai-stack/stack-policy.json"),
+    (Join-Path $WorkspaceRoot ".ai-sop/config/project-policy.json")
+)
+$policyErrors = @()
+$policyFound = 0
+foreach ($pp in $policyCandidates) {
+    if (Test-Path -LiteralPath $pp -PathType Leaf) {
+        $policyFound++
+        if (Test-Path -LiteralPath $script:AiSopProjectPolicySchemaPath -PathType Leaf) {
+            $schemaCheck = Test-AiSopProjectPolicySchema -Path $pp
+            if (-not $schemaCheck.Valid) {
+                $policyErrors += "$pp`: $($schemaCheck.Error)"
+            }
+        }
+    }
+}
+if ($policyErrors.Count -gt 0) {
+    Add-Check "Project policy" $false ("Schema invalid: " + ($policyErrors -join "; "))
+} elseif ($policyFound -gt 0) {
+    Add-Check "Project policy" $true "valid ($policyFound layer(s))"
+}
+
+$vcsPolicy = $effectivePolicy.vcsDeliveryPolicy
+$hasStandaloneSpecsGit = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-specs/.git")
+$hasStandaloneWsGit = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-workspace/.git")
+$isSoloMode = $vcsPolicy.collaborationMode -in @("solo-unreviewed", "Solo")
+$isTeamMode = $vcsPolicy.collaborationMode -in @("team-reviewed", "Team")
+$isSharedSpecs = $vcsPolicy.aiSpecs -in @("shared-repo", "solo-unreviewed")
+$isSharedWs = $vcsPolicy.aiWorkspace -in @("shared-repo", "solo-unreviewed")
+if ($isSoloMode -and $hasStandaloneSpecsGit) {
+    Add-Check "VCS delivery policy" $false "Inconsistent layout: collaborationMode='$($vcsPolicy.collaborationMode)' cannot coexist with standalone .ai-specs/.git"
+} elseif ($isSharedSpecs -and $hasStandaloneSpecsGit) {
+    Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiSpecs='$($vcsPolicy.aiSpecs)' cannot coexist with standalone .ai-specs/.git"
+} elseif ($isSharedWs -and $hasStandaloneWsGit) {
+    Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiWorkspace='$($vcsPolicy.aiWorkspace)' cannot coexist with standalone .ai-workspace/.git"
+} elseif ($isTeamMode -and $isSharedSpecs) {
+    Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' conflicts with aiSpecs='$($vcsPolicy.aiSpecs)'"
+} else {
+    Add-Check "VCS delivery policy" $true "mode=$($vcsPolicy.collaborationMode), hostCode=$($vcsPolicy.hostCode), aiWorkspace=$($vcsPolicy.aiWorkspace), aiSpecs=$($vcsPolicy.aiSpecs)"
 }
 
 # Deployment drift is advisory, including the unified entry point and engine lock.
@@ -288,7 +360,7 @@ if (-not [string]::IsNullOrWhiteSpace($Feature) -or -not [string]::IsNullOrWhite
     $specDir = if (-not [string]::IsNullOrWhiteSpace($SpecDirectory)) {
         $SpecDirectory
     } else {
-        Join-Path $WorkspaceRoot ".ai-workspace/specs/features/$Feature"
+        Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $WorkspaceRoot -Feature $Feature
     }
     if (-not (Test-Path -LiteralPath $stateScript -PathType Leaf)) {
         Add-Check "SpecLint" $false "workflow-state.ps1 not found"
@@ -300,6 +372,30 @@ if (-not [string]::IsNullOrWhiteSpace($Feature) -or -not [string]::IsNullOrWhite
         $detail = ($lintOut.Trim() -replace "\s+", " ")
         if ($detail.Length -gt 240) { $detail = $detail.Substring(0, 240) + "..." }
         Add-Check "SpecLint $Feature" $lintOk $detail
+    }
+}
+
+# 15. Optional L2 stack doctor (.ai-stack/scripts/doctor-stack.ps1) with physical path containment
+$stackDir = Join-Path $WorkspaceRoot ".ai-stack"
+$stackDoctor = Join-Path $stackDir "scripts/doctor-stack.ps1"
+if (Test-Path -LiteralPath $stackDoctor -PathType Leaf) {
+    try {
+        $physStackRoot = Resolve-PhysicalPathIdentity -Path $stackDir
+        $physStackDoctor = Resolve-PhysicalPathIdentity -Path $stackDoctor
+        $stackCmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        $stackPrefix = $physStackRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+        if (-not $physStackDoctor.StartsWith($stackPrefix, $stackCmp)) {
+            Add-Check "Stack Doctor" $false "STACK_DOCTOR_PATH_ESCAPE: $stackDoctor resolves outside .ai-stack"
+        } else {
+            $stackDocOut = (& $physStackDoctor -WorkspaceRoot $WorkspaceRoot 2>&1) | Out-String
+            $stackDocOk = ($LASTEXITCODE -eq 0)
+            $stackSummary = ($stackDocOut.Trim() -replace "\s+", " ")
+            if ($stackSummary.Length -gt 240) { $stackSummary = $stackSummary.Substring(0, 240) + "..." }
+            if ([string]::IsNullOrWhiteSpace($stackSummary)) { $stackSummary = if ($stackDocOk) { "PASS" } else { "exit code $LASTEXITCODE" } }
+            Add-Check "Stack Doctor" $stackDocOk $stackSummary
+        }
+    } catch {
+        Add-Check "Stack Doctor" $false "failed to execute doctor-stack.ps1: $($_.Exception.Message)"
     }
 }
 

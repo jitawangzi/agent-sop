@@ -1,0 +1,483 @@
+#requires -Version 7.0
+
+$ErrorActionPreference = 'Stop'
+
+$ScriptsRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot = Split-Path -Parent $ScriptsRoot
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+function Assert-True {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) { throw "ASSERTION_FAILED: $Message" }
+}
+
+function Assert-Equal {
+    param([AllowNull()]$Actual, [AllowNull()]$Expected, [string]$Message)
+    if ($Actual -cne $Expected) {
+        throw "ASSERTION_FAILED: $Message (expected='$Expected', actual='$Actual')"
+    }
+}
+
+function Assert-Throws {
+    param([scriptblock]$Action, [string]$Pattern, [string]$Message)
+    try {
+        & $Action | Out-Null
+    } catch {
+        $err = $_.Exception.Message
+        if (-not $Pattern -or $err -match $Pattern) { return }
+        throw "ASSERTION_FAILED: $Message — expected error matching '$Pattern', got '$err'"
+    }
+    throw "ASSERTION_FAILED: $Message — expected throw matching '$Pattern', but succeeded"
+}
+
+function Write-Utf8Lf {
+    param([string]$Path, [string]$Content)
+    $dir = Split-Path -Parent $Path
+    if (-not [string]::IsNullOrWhiteSpace($dir) -and -not (Test-Path -LiteralPath $dir -PathType Container)) {
+        [System.IO.Directory]::CreateDirectory($dir) | Out-Null
+    }
+    $lf = $Content -replace "`r`n", "`n"
+    [System.IO.File]::WriteAllBytes($Path, $Utf8NoBom.GetBytes($lf))
+}
+
+. (Join-Path $ScriptsRoot 'path-identity.ps1')
+. (Join-Path $ScriptsRoot 'workspace-identity.ps1')
+. (Join-Path $ScriptsRoot 'project-policy.ps1')
+. (Join-Path $ScriptsRoot 'workflow-transaction.ps1')
+. (Join-Path $ScriptsRoot 'workflow-session.ps1')
+. (Join-Path $ScriptsRoot 'hook-event-normalizer.ps1')
+. (Join-Path $ScriptsRoot 'hook-dedup.ps1')
+. (Join-Path $ScriptsRoot 'guard-production-edit.ps1')
+. (Join-Path $ScriptsRoot 'hook-dispatcher.ps1')
+. (Join-Path $ScriptsRoot 'verification-inputs.ps1')
+. (Join-Path $RepoRoot 'distribution/install-ai-sop-core.ps1')
+
+$TestRoot = Resolve-PhysicalPathIdentity (Join-Path ([IO.Path]::GetTempPath()) ('ai-sop-3layer-' + [guid]::NewGuid().ToString('N')))
+[System.IO.Directory]::CreateDirectory($TestRoot) | Out-Null
+
+$EnvVarsToRestore = @(
+    'AI_SOP_REGISTRY_ROOT',
+    'AI_SOP_OWNER_REGISTRY',
+    'AI_SOP_SESSION_REGISTRY',
+    'AI_SOP_COMMAND_GRANT_REGISTRY',
+    'AI_SOP_TRANSACTION_REGISTRY',
+    'AI_SOP_WORKFLOW_REGISTRY',
+    'AI_SOP_WORKFLOW_SESSION_REGISTRY',
+    'AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY',
+    'AI_SOP_WORKFLOW_TRANSACTION_REGISTRY',
+    'AI_SOP_HOOK_DEDUP_REGISTRY',
+    'AI_SOP_HOOK_CORRELATION_REGISTRY',
+    'AI_SOP_GUARD_ROOT',
+    'AI_SOP_SKIP_OWNER_GUARD',
+    'CODEX_SESSION_ID',
+    'AI_SESSION_ID',
+    'AI_SOP_INVOCATION_SESSION_ID'
+)
+$SavedEnv = @{}
+foreach ($v in $EnvVarsToRestore) {
+    $SavedEnv[$v] = [Environment]::GetEnvironmentVariable($v)
+}
+
+try {
+    # =========================================================================
+    # 1. Task 1.1: Workspace Identity, Cache Root, Dedup/Correlation Isolation
+    # =========================================================================
+    $wsA = Join-Path $TestRoot 'ws-alpha'
+    $wsB = Join-Path $TestRoot 'ws-beta'
+    [System.IO.Directory]::CreateDirectory($wsA) | Out-Null
+    [System.IO.Directory]::CreateDirectory($wsB) | Out-Null
+
+    $hashA = Get-AiSopWorkspaceScopeHash -WorkspacePath $wsA
+    $hashB = Get-AiSopWorkspaceScopeHash -WorkspacePath $wsB
+    $keyA = Get-AiSopWorkspaceScopeKey -WorkspacePath $wsA
+    Assert-True ($hashA -cmatch '^[0-9a-f]{12}$') "Scope hash must be 12-char lowercase hex, got '$hashA'"
+    Assert-Equal $hashA $keyA "Get-AiSopWorkspaceScopeHash must match Get-AiSopWorkspaceScopeKey for registry compatibility"
+    Assert-True ($hashA -cne $hashB) "Distinct workspaces must produce distinct scope hashes"
+    Assert-Equal (Get-AiSopWorkspaceScopeHash -WorkspacePath '') '_global' "Empty workspace path must map to _global"
+    Assert-Equal (Get-AiSopWorkspaceScopeHash -WorkspacePath $wsA -Length 16).Length 16 "Custom -Length must be respected"
+
+    $cacheRoot = Get-AiSopCrossPlatformCacheRoot
+    Assert-True (-not [string]::IsNullOrWhiteSpace($cacheRoot)) "Get-AiSopCrossPlatformCacheRoot must return a non-empty path"
+
+    # Verify default dedup & correlation roots isolate by workspace scope hash and drop legacy hardcoded segments
+    Remove-Item Env:AI_SOP_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
+    Remove-Item Env:AI_SOP_HOOK_CORRELATION_REGISTRY -ErrorAction SilentlyContinue
+    $dedupA = Get-AiSopHookDedupRegistryRoot -WorkspacePath $wsA
+    $dedupB = Get-AiSopHookDedupRegistryRoot -WorkspacePath $wsB
+    $dedupGlobal = Get-AiSopHookDedupRegistryRoot
+    $corrA = Get-AiSopCorrelationRoot -WorkspacePath $wsA
+    $corrGlobal = Get-AiSopCorrelationRoot
+    Assert-True ($dedupA.EndsWith($hashA)) "Dedup root must end with workspace scope hash: $dedupA"
+    Assert-True ($dedupA -cne $dedupB) "Dedup root must isolate distinct workspaces"
+    Assert-True ($dedupGlobal.EndsWith('_global')) "Dedup root without WorkspacePath must end with _global: $dedupGlobal"
+    Assert-True ($corrA.EndsWith($hashA)) "Correlation root must end with workspace scope hash: $corrA"
+    Assert-True ($corrGlobal.EndsWith('_global')) "Correlation root without WorkspacePath must end with _global: $corrGlobal"
+    Assert-True ($dedupA -notmatch 'server_new' -and $corrA -notmatch 'server_new') "Default dedup/correlation roots must not contain legacy project name"
+
+    # Verify AI_SOP_HOOK_DEDUP_REGISTRY / AI_SOP_HOOK_CORRELATION_REGISTRY are protected in trusted-siblings
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot 'isolated-dedup'
+    $env:AI_SOP_HOOK_CORRELATION_REGISTRY = Join-Path $TestRoot 'isolated-corr'
+    [System.IO.Directory]::CreateDirectory($env:AI_SOP_HOOK_DEDUP_REGISTRY) | Out-Null
+    [System.IO.Directory]::CreateDirectory($env:AI_SOP_HOOK_CORRELATION_REGISTRY) | Out-Null
+    Write-Utf8Lf (Join-Path $wsA '.ai-workspace/trusted-siblings.local.json') (@{
+        schemaVersion = '1.0'
+        siblings = @(@{ path = $env:AI_SOP_HOOK_DEDUP_REGISTRY; access = 'read' })
+    } | ConvertTo-Json -Depth 5)
+    Assert-Throws { Get-AiSopTrustedSiblingWorkspaces -WorkspaceRoot $wsA } 'TRUSTED_SIBLINGS_CONFIG_INVALID' 'Trusted siblings must reject AI_SOP_HOOK_DEDUP_REGISTRY overlap'
+    Write-Utf8Lf (Join-Path $wsA '.ai-workspace/trusted-siblings.local.json') (@{
+        schemaVersion = '1.0'
+        siblings = @(@{ path = $env:AI_SOP_HOOK_CORRELATION_REGISTRY; access = 'read' })
+    } | ConvertTo-Json -Depth 5)
+    Assert-Throws { Get-AiSopTrustedSiblingWorkspaces -WorkspaceRoot $wsA } 'TRUSTED_SIBLINGS_CONFIG_INVALID' 'Trusted siblings must reject AI_SOP_HOOK_CORRELATION_REGISTRY overlap'
+    Remove-Item -LiteralPath (Join-Path $wsA '.ai-workspace/trusted-siblings.local.json') -Force
+
+    # Default productionPatterns: single/multi-module src supported; WebRoot removed from L1 default
+    Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsA 'src/main.go') -WorkspaceRoot $wsA) 'src/ must match default productionPatterns'
+    Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsA 'billing/src/main/java/App.java') -WorkspaceRoot $wsA) '<module>/src/ must match default productionPatterns'
+    Assert-True (-not (Test-AiSopGuardProductionPath -Path (Join-Path $wsA 'WebRoot/index.jsp') -WorkspaceRoot $wsA)) 'WebRoot must not be in L1 default productionPatterns'
+
+    # =========================================================================
+    # 2. Task 1.2: Dual Specs Layout, Policy Merge, Readonly Governance Layer
+    # =========================================================================
+    # 2a. Dual specs layout resolution
+    $wsLegacy = Join-Path $TestRoot 'ws-legacy'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsLegacy '.ai-workspace/specs/features/OldFeat')) | Out-Null
+    Assert-Equal (Get-AiSopSpecsRelativeRoot -WorkspaceRoot $wsLegacy) '.ai-workspace/specs' 'Legacy layout must resolve to .ai-workspace/specs'
+    Assert-True (Test-AiSopCanonicalSpecDirectory -SpecDirectory (Join-Path $wsLegacy '.ai-workspace/specs/features/OldFeat') -Feature 'OldFeat' -WorkspaceRoot $wsLegacy) '3-layer .ai-workspace/specs layout must validate'
+    Assert-True (Test-AiSopCanonicalSpecDirectory -SpecDirectory (Join-Path $wsLegacy '.ai-sop/specs/features/OldFeat') -Feature 'OldFeat' -WorkspaceRoot $wsLegacy) '3-layer .ai-sop/specs layout must validate'
+    Assert-Equal (Resolve-AiSopWorkspaceFromSpecDirectory -SpecDirectory (Join-Path $wsLegacy '.ai-workspace/specs/features/OldFeat')) (Resolve-PhysicalPathIdentity $wsLegacy) '3-layer workspace resolution failed'
+
+    $wsV2 = Join-Path $TestRoot 'ws-v2'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsV2 '.ai-specs/features/NewFeat')) | Out-Null
+    Assert-Equal (Get-AiSopSpecsRelativeRoot -WorkspaceRoot $wsV2) '.ai-specs' 'Root .ai-specs must take precedence'
+    Assert-Equal (Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $wsV2 -Feature 'NewFeat') (Resolve-PhysicalPathIdentity (Join-Path $wsV2 '.ai-specs/features/NewFeat')) '2-layer feature resolution failed'
+    Assert-True (Test-AiSopCanonicalSpecDirectory -SpecDirectory (Join-Path $wsV2 '.ai-specs/features/NewFeat') -Feature 'NewFeat' -WorkspaceRoot $wsV2) '2-layer .ai-specs layout must validate'
+    Assert-Equal (Resolve-AiSopWorkspaceFromSpecDirectory -SpecDirectory (Join-Path $wsV2 '.ai-specs/features/NewFeat')) (Resolve-PhysicalPathIdentity $wsV2) '2-layer workspace resolution failed'
+    Assert-True (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory (Join-Path $wsV2 'random/features/NewFeat') -Feature 'NewFeat' -WorkspaceRoot $wsV2)) 'Non-canonical spec directory must be rejected'
+
+    # 2b. 3-layer project-policy.ps1 deep merge + regex validation (warn & skip broken regex, never lock out)
+    $wsPolicy = Join-Path $TestRoot 'ws-policy'
+    [System.IO.Directory]::CreateDirectory($wsPolicy) | Out-Null
+    Write-Utf8Lf (Join-Path $wsPolicy '.ai-stack/stack-policy.json') (@{
+        schemaVersion = '1.0'
+        additionalProductionPatterns = @('^(?i:WebRoot)(?:/|$)')
+        riskPatterns = @{ statePersistenceMutation = @('(?im)^\+.*\bs_buyTotal\b') }
+        vcsDeliveryPolicy = @{ collaborationMode = 'team-reviewed'; hostCode = 'manual'; aiWorkspace = 'auto-push'; aiSpecs = 'auto-push' }
+    } | ConvertTo-Json -Depth 8)
+    Write-Utf8Lf (Join-Path $wsPolicy '.ai-workspace/context/project-policy.json') (@{
+        schemaVersion = '1.0'
+        additionalProductionPatterns = @('^(?i:proto)(?:/|$)', '[unclosed-bad-regex')
+        vcsDeliveryPolicy = @{ hostCode = 'local-commit-only' }
+    } | ConvertTo-Json -Depth 8)
+
+    Assert-True (Test-AiSopProjectPolicySchema -Path (Join-Path $wsPolicy '.ai-stack/stack-policy.json')).Valid 'L2 stack-policy.json should pass schema validation'
+    Assert-True (Test-AiSopProjectPolicySchema -Path (Join-Path $wsPolicy '.ai-workspace/context/project-policy.json')).Valid 'L3 project-policy.json should pass schema validation'
+    $merged = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsPolicy
+    Assert-True ('^(?i:WebRoot)(?:/|$)' -in @($merged.productionPatterns)) 'L2 additionalProductionPatterns must append to baseline'
+    Assert-True ('^(?i:proto)(?:/|$)' -in @($merged.productionPatterns)) 'L3 additionalProductionPatterns must append to baseline'
+    Assert-True ('[unclosed-bad-regex' -notin @($merged.productionPatterns)) 'Invalid regex must be skipped without throwing'
+    Assert-Equal $merged.vcsDeliveryPolicy.hostCode 'local-commit-only' 'L3 vcsDeliveryPolicy.hostCode must override L2'
+    Assert-Equal $merged.vcsDeliveryPolicy.aiSpecs 'auto-push' 'L2 vcsDeliveryPolicy.aiSpecs must be preserved by deep merge'
+    Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsPolicy 'WebRoot/a.jsp') -WorkspaceRoot $wsPolicy) 'L2 WebRoot pattern must apply in Guard'
+    Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsPolicy 'proto/msg.proto') -WorkspaceRoot $wsPolicy) 'L3 proto pattern must apply in Guard'
+
+    # 2c. AssessRisk: domain-neutral default vs policy riskPatterns + .ai-specs/.git workspace isolation
+    $wsRisk = Join-Path $TestRoot 'ws-risk'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsRisk '.ai-specs/features/RiskDemo')) | Out-Null
+    & git init -q $wsRisk | Out-Null
+    & git -C $wsRisk config user.name 'Test' | Out-Null
+    & git -C $wsRisk config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $wsRisk 'src/Calc.java') 'public class Calc { int x = 1; }'
+    & git -C $wsRisk add src/Calc.java | Out-Null
+    & git -C $wsRisk commit -q -m 'init' | Out-Null
+    $baseSha = (& git -C $wsRisk rev-parse HEAD).Trim()
+    # Create standalone .ai-specs/.git to prove Team mode .ai-specs/.git does NOT hijack Resolve-AiSopWorkspaceRoot
+    & git init -q (Join-Path $wsRisk '.ai-specs') | Out-Null
+    Write-Utf8Lf (Join-Path $wsRisk '.ai-specs/features/RiskDemo/01_server_rules.md') "# Rules`nRef: Calc.java`n"
+    Write-Utf8Lf (Join-Path $wsRisk 'src/Calc.java') "public class Calc { int s_buyTotal = 2; }`n"
+
+    $riskWithoutPolicy = (& (Join-Path $ScriptsRoot 'workflow-state.ps1') -Operation AssessRisk -Path (Join-Path $wsRisk '.ai-specs/features/RiskDemo') -Baseline $baseSha 2>&1 | Out-String) | ConvertFrom-Json
+    Assert-Equal (Resolve-PhysicalPathIdentity $riskWithoutPolicy.workspaceRoot) (Resolve-PhysicalPathIdentity $wsRisk) 'Team .ai-specs/.git must not hijack workspaceRoot'
+    Assert-True ('STATE_PERSISTENCE_MUTATION' -notin @($riskWithoutPolicy.triggersHit)) 'L1 default AssessRisk must not hardcode s_buyTotal'
+
+    Write-Utf8Lf (Join-Path $wsRisk '.ai-stack/stack-policy.json') (@{
+        schemaVersion = '1.0'
+        riskPatterns = @{ statePersistenceMutation = @('(?im)^\+.*\bs_buyTotal\b') }
+    } | ConvertTo-Json -Depth 6)
+    $riskWithPolicy = (& (Join-Path $ScriptsRoot 'workflow-state.ps1') -Operation AssessRisk -Path (Join-Path $wsRisk '.ai-specs/features/RiskDemo') -Baseline $baseSha 2>&1 | Out-String) | ConvertFrom-Json
+    Assert-True ('STATE_PERSISTENCE_MUTATION' -in @($riskWithPolicy.triggersHit)) 'AssessRisk must detect riskPatterns injected by stack-policy.json'
+
+    # 2d. verification-inputs.ps1 excludes .ai-stack, .ai-specs, .ai-workspace/.external and blocks explicit include
+    $wsInputs = Join-Path $TestRoot 'ws-inputs'
+    Write-Utf8Lf (Join-Path $wsInputs 'src/main.py') 'print("ok")'
+    Write-Utf8Lf (Join-Path $wsInputs '.ai-stack/rules/r.md') '# rule'
+    Write-Utf8Lf (Join-Path $wsInputs '.ai-specs/features/F/01.md') '# spec'
+    Write-Utf8Lf (Join-Path $wsInputs '.ai-workspace/.external/cache.txt') 'cache'
+    Write-Utf8Lf (Join-Path $wsInputs 'WebRoot/WEB-INF/web.xml') '<web-app/>'
+    Write-Utf8Lf (Join-Path $wsInputs 'WebRoot/WEB-INF/classes/A.class') 'bytecode'
+    $snap = Get-AiSopInputSnapshot -WorkspacePath $wsInputs
+    Assert-True ($snap.files.ContainsKey('src/main.py')) 'src/main.py must be hashed'
+    Assert-True (-not ($snap.files.Keys | Where-Object { $_ -match '^\.ai-(stack|specs)|^\.ai-workspace/\.external|WEB-INF/classes' })) '.ai-stack, .ai-specs, .ai-workspace/.external, and WEB-INF/classes must be excluded'
+    foreach ($forbidden in @('.ai-stack', '.ai-specs', '.ai-workspace/.external')) {
+        Write-Utf8Lf (Join-Path $wsInputs '.ai-workspace/context/verification-inputs.json') (@{
+            schemaVersion = '1.0'; include = @($forbidden); exclude = @()
+        } | ConvertTo-Json -Depth 5)
+        Assert-Throws { Get-AiSopInputPolicy -WorkspacePath $wsInputs } 'INPUT_POLICY_INVALID' "verification-inputs must forbid including $forbidden"
+    }
+
+    # 2e. GOVERNANCE_LAYER_READONLY in Guard & Dispatcher
+    $wsGuard = Join-Path $TestRoot 'ws-guard'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsGuard '.ai-sop/scripts')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsGuard '.ai-stack/rules')) | Out-Null
+    $env:AI_SOP_GUARD_ROOT = Join-Path $wsGuard '.ai-sop'
+    Remove-Item Env:AI_SOP_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
+    $nowUtc = [DateTimeOffset]::UtcNow
+    $sopEditEvent = [pscustomobject]@{
+        event = 'PRE_TOOL_USE'; toolClass = 'FILE_EDIT'; workspacePath = $wsGuard
+        agent = 'CODEX'; nativeSessionId = 'sess-1'; targetPaths = @((Join-Path $wsGuard '.ai-sop/scripts/x.ps1'))
+    }
+    $stackEditEvent = [pscustomobject]@{
+        event = 'PRE_TOOL_USE'; toolClass = 'FILE_EDIT'; workspacePath = $wsGuard
+        agent = 'CODEX'; nativeSessionId = 'sess-1'; targetPaths = @((Join-Path $wsGuard '.ai-stack/rules/x.md'))
+    }
+    $switchEditEvent = [pscustomobject]@{
+        event = 'PRE_TOOL_USE'; toolClass = 'FILE_EDIT'; workspacePath = $wsGuard
+        agent = 'CODEX'; nativeSessionId = 'sess-1'; targetPaths = @((Join-Path $wsGuard '.ai-sop/.guard-disabled'))
+    }
+    $sopDec = Get-AiSopGuardDecision -HookEvent $sopEditEvent -AcceptedAt $nowUtc
+    $stackDec = Get-AiSopGuardDecision -HookEvent $stackEditEvent -AcceptedAt $nowUtc
+    $switchDec = Get-AiSopGuardDecision -HookEvent $switchEditEvent -AcceptedAt $nowUtc
+    Assert-Equal $sopDec.ReasonCode 'GOVERNANCE_LAYER_READONLY' 'Editing host .ai-sop/** must deny with GOVERNANCE_LAYER_READONLY'
+    Assert-Equal $stackDec.ReasonCode 'GOVERNANCE_LAYER_READONLY' 'Editing host .ai-stack/** must deny with GOVERNANCE_LAYER_READONLY'
+    Assert-Equal $switchDec.ReasonCode 'GOVERNANCE_SWITCH_PROTECTED' 'Editing .guard-disabled must keep GOVERNANCE_SWITCH_PROTECTED'
+    $denyReasonText = Get-AiSopDispatcherDenyReason -ReasonCode 'GOVERNANCE_LAYER_READONLY'
+    Assert-True ($denyReasonText -match 'AI_SOP_GUARD_GOVERNANCE_LAYER_READONLY:' -and $denyReasonText -match '\.ai-stack/') 'Dispatcher must expose dedicated GOVERNANCE_LAYER_READONLY guidance'
+
+    # Direct development inside agent-sop itself must NOT be blocked by GOVERNANCE_LAYER_READONLY
+    $selfDevEvent = [pscustomobject]@{
+        event = 'PRE_TOOL_USE'; toolClass = 'FILE_EDIT'; workspacePath = $RepoRoot
+        agent = 'CODEX'; nativeSessionId = 'sess-self'; targetPaths = @((Join-Path $RepoRoot 'scripts/doctor.ps1'))
+    }
+    $selfDevTarget = Get-AiSopGuardTargetDecision -HookEvent $selfDevEvent
+    Assert-True ($selfDevTarget.ReasonCode -cne 'GOVERNANCE_LAYER_READONLY') 'Direct development of agent-sop must not trigger GOVERNANCE_LAYER_READONLY'
+
+    # Emergency maintenance env var allows bypassing GOVERNANCE_LAYER_READONLY
+    $env:AI_SOP_SKIP_OWNER_GUARD = '1'
+    $skipTarget = Get-AiSopGuardTargetDecision -HookEvent $stackEditEvent
+    Assert-True ($skipTarget.ReasonCode -cne 'GOVERNANCE_LAYER_READONLY') 'AI_SOP_SKIP_OWNER_GUARD=1 must allow emergency maintenance on .ai-stack/**'
+    Remove-Item Env:AI_SOP_SKIP_OWNER_GUARD -ErrorAction SilentlyContinue
+
+    # =========================================================================
+    # 3. Task 1.3: 3-Layer Projection, InitHost, SyncStack, Doctor, CheckBase
+    # =========================================================================
+    $wsProj = Join-Path $TestRoot 'ws-proj'
+    [System.IO.Directory]::CreateDirectory($wsProj) | Out-Null
+    Write-Utf8Lf (Join-Path $wsProj '.ai-stack/skills/stack-custom/SKILL.md') "---`nname: stack-custom`n---`nL2 version`n"
+    Write-Utf8Lf (Join-Path $wsProj '.ai-stack/skills/stack-custom/l2-orphan.txt') "should-be-cleaned-by-l3`n"
+    Write-Utf8Lf (Join-Path $wsProj '.ai-stack/skills/stack-only/SKILL.md') "---`nname: stack-only`n---`nL2 only`n"
+    Write-Utf8Lf (Join-Path $wsProj '.ai-workspace/skills/stack-custom/SKILL.md') "---`nname: stack-custom`n---`nL3 override`n"
+    $manifest = Get-Content -LiteralPath (Join-Path $RepoRoot 'distribution/project-manifest.json') -Raw | ConvertFrom-Json
+    $projChanged = Invoke-AiSopGenerateProjections -WorkspaceRoot $wsProj -Manifest $manifest -SopRoot $RepoRoot
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsProj '.claude/skills/stack-only/SKILL.md')) 'L2 skill must project to .claude/skills'
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsProj '.agents/skills/stack-only/SKILL.md')) 'L2 skill must project to .agents/skills'
+    $overriddenText = [System.IO.File]::ReadAllText((Join-Path $wsProj '.claude/skills/stack-custom/SKILL.md'))
+    Assert-True ($overriddenText -match 'L3 override') 'L3 skill must override L2 skill'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsProj '.claude/skills/stack-custom/l2-orphan.txt'))) 'L3 override of L2 must remove orphan L2 files in .claude/skills'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsProj '.agents/skills/stack-custom/l2-orphan.txt'))) 'L3 override of L2 must remove orphan L2 files in .agents/skills'
+
+    # L2 colliding with L1 must throw AI_SOP_SKILL_CONFLICT
+    Write-Utf8Lf (Join-Path $wsProj '.ai-stack/skills/design-architect/SKILL.md') "conflict`n"
+    Assert-Throws { Invoke-AiSopGenerateProjections -WorkspaceRoot $wsProj -Manifest $manifest -SopRoot $RepoRoot } 'AI_SOP_SKILL_CONFLICT' 'L2 skill colliding with L1 must throw AI_SOP_SKILL_CONFLICT'
+    Remove-Item -LiteralPath (Join-Path $wsProj '.ai-stack/skills/design-architect') -Recurse -Force
+
+    # SyncStack tests (dirty check + detached HEAD handling + projection refresh)
+    $stackOrigin = Join-Path $TestRoot 'stack-origin'
+    [System.IO.Directory]::CreateDirectory($stackOrigin) | Out-Null
+    & git init -q $stackOrigin | Out-Null
+    & git -C $stackOrigin config user.name 'Test' | Out-Null
+    & git -C $stackOrigin config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $stackOrigin 'stack-policy.json') '{"schemaVersion":"1.0","additionalProductionPatterns":["^custom_stack/"]}'
+    Write-Utf8Lf (Join-Path $stackOrigin 'skills/s-tool/SKILL.md') "---`nname: s-tool`n---`nv1`n"
+    Write-Utf8Lf (Join-Path $stackOrigin 'scripts/doctor-stack.ps1') 'param([string]$WorkspaceRoot); Write-Output "STACK_DOCTOR_OK"; exit 0'
+    Write-Utf8Lf (Join-Path $stackOrigin 'scripts/init-host.ps1') @'
+param([string]$WorkspaceRoot, [string]$CollaborationMode = 'Team', [switch]$Force)
+$ctx = Join-Path $WorkspaceRoot '.ai-workspace/context'
+[System.IO.Directory]::CreateDirectory($ctx) | Out-Null
+$enc = [System.Text.UTF8Encoding]::new($false)
+$marker = "<!-- context-meta owner:stack expiresAt:2030-01 anchors:ai-sop.ps1 -->`n# Stack Summary`nSTACK_TEMPLATE_FIRST`n"
+[System.IO.File]::WriteAllBytes((Join-Path $ctx 'project-summary.md'), $enc.GetBytes($marker))
+exit 0
+'@
+    & git -C $stackOrigin add -A | Out-Null
+    & git -C $stackOrigin commit -q -m 'v1' | Out-Null
+    $v1Sha = (& git -C $stackOrigin rev-parse HEAD).Trim()
+    Write-Utf8Lf (Join-Path $stackOrigin 'skills/s-tool/SKILL.md') "---`nname: s-tool`n---`nv2`n"
+    & git -C $stackOrigin add -A | Out-Null
+    & git -C $stackOrigin commit -q -m 'v2' | Out-Null
+
+    $wsSync = Join-Path $TestRoot 'ws-sync'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSync '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $wsSync ".ai-sop/$sub") -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsSync 'ai-sop.ps1')
+    & (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Solo | Out-Null
+    Assert-Equal $LASTEXITCODE 0 'InitHost with -Stack and -StackRef (detached HEAD) must succeed'
+    Assert-True (([IO.File]::ReadAllText((Join-Path $wsSync '.claude/skills/s-tool/SKILL.md'))) -match 'v1') 'InitHost must project stack v1 skill'
+    Assert-True (([IO.File]::ReadAllText((Join-Path $wsSync '.ai-workspace/context/project-summary.md'))) -match 'STACK_TEMPLATE_FIRST') 'Stack init-host.ps1 must run BEFORE init-host-generic.ps1 so stack templates win'
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsSync '.ai-workspace/context/coding-style.md') -PathType Leaf) 'init-host-generic.ps1 must still backfill missing context files after stack init-host.ps1'
+
+    # Team mode without .gitmodules must add .ai-sop/ to .gitignore
+    $wsTeamGi = Join-Path $TestRoot 'ws-team-no-gitmodules'
+    [System.IO.Directory]::CreateDirectory($wsTeamGi) | Out-Null
+    & (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsTeamGi -CollaborationMode Team | Out-Null
+    Assert-Equal $LASTEXITCODE 0 'init-host-generic Team mode without .gitmodules must succeed'
+    $teamGi = [IO.File]::ReadAllText((Join-Path $wsTeamGi '.gitignore'))
+    Assert-True ($teamGi -match '(?m)^\.ai-sop/$') 'Team mode without .gitmodules .ai-sop entry must ignore .ai-sop/'
+
+    # Dirty .ai-stack must fail SyncStack with STACK_DIRTY
+    Write-Utf8Lf (Join-Path $wsSync '.ai-stack/dirty.txt') 'dirty'
+    $dirtyOut = (& (Join-Path $wsSync 'ai-sop.ps1') SyncStack *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $dirtyOut -match 'STACK_DIRTY') "SyncStack must reject dirty .ai-stack: $dirtyOut"
+    Remove-Item -LiteralPath (Join-Path $wsSync '.ai-stack/dirty.txt') -Force
+
+    # Detached HEAD SyncStack must succeed gracefully
+    $detachedOut = (& (Join-Path $wsSync 'ai-sop.ps1') SyncStack *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $detachedOut -match 'detached HEAD') "SyncStack must gracefully handle detached HEAD: $detachedOut"
+
+    # Doctor must chain .ai-stack/scripts/doctor-stack.ps1
+    $wsSyncLock = Join-Path $wsSync 'tools/ai-sop/ai-sop.lock.json'
+    Write-Utf8Lf $wsSyncLock '{"schemaVersion":"1.0"}'
+    $docStackOut = (& (Join-Path $wsSync 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-True ($docStackOut -match 'Stack Doctor' -and $docStackOut -match 'STACK_DOCTOR_OK') "Doctor must chain .ai-stack/scripts/doctor-stack.ps1: $docStackOut"
+
+    # Doctor checks: missing required context file -> FAIL exit 1; dual specs -> WARN; solo-unreviewed + .ai-specs/.git -> FAIL exit 1
+    Remove-Item -LiteralPath (Join-Path $wsSync '.ai-workspace/context/coding-style.md') -Force
+    $docMissingCtx = (& (Join-Path $wsSync 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $docMissingCtx -match 'Missing required context file') "Doctor must FAIL when required context file is missing: $docMissingCtx"
+    & (Join-Path $wsSync 'ai-sop.ps1') InitHost -CollaborationMode Solo | Out-Null
+
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSync '.ai-workspace/specs')) | Out-Null
+    $docDualSpecs = (& (Join-Path $wsSync 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-True ($docDualSpecs -match 'WARN: both \.ai-specs/ and \.ai-workspace/specs/ coexist') "Doctor must WARN on dual specs coexistence: $docDualSpecs"
+    Remove-Item -LiteralPath (Join-Path $wsSync '.ai-workspace/specs') -Recurse -Force
+
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSync '.ai-specs/.git')) | Out-Null
+    $docVcsMismatch = (& (Join-Path $wsSync 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $docVcsMismatch -match 'solo-unreviewed.*cannot coexist with standalone \.ai-specs/\.git') "Doctor must FAIL on solo-unreviewed + standalone .ai-specs/.git: $docVcsMismatch"
+    Remove-Item -LiteralPath (Join-Path $wsSync '.ai-specs/.git') -Recurse -Force
+
+    # check-workspace-base.ps1: valid passes (including colon-less context-meta + valid anchors), broken #anchor fails, missing/escaping context-meta anchors fail
+    $chkOkOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $chkOkOut -match '1 anchor\(s\) valid') "check-workspace-base.ps1 must PASS with valid colon-less context-meta anchor: $chkOkOut"
+    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/extra-doc.md') "<!-- context-meta owner:ops expiresAt:2030-01 anchors:ai-sop.ps1,missing/anchor-target.ps1 -->`n# Extra`n"
+    $chkMissingAnchor = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $chkMissingAnchor -match 'anchor target missing: missing/anchor-target\.ps1') "check-workspace-base.ps1 must FAIL on missing context-meta anchor target: $chkMissingAnchor"
+    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/extra-doc.md') "<!-- context-meta owner:ops expiresAt:2030-01 anchors:../outside.txt -->`n# Extra`n"
+    $chkEscapeAnchor = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $chkEscapeAnchor -match 'escapes workspace') "check-workspace-base.ps1 must FAIL on workspace-escaping context-meta anchor: $chkEscapeAnchor"
+    Remove-Item -LiteralPath (Join-Path $wsSync '.ai-workspace/context/extra-doc.md') -Force
+    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/README.md') "<!-- context-meta: expiresAt: 2030-01 -->`n# Index`n- [Broken](./project-summary.md#non-existent-anchor)`n"
+    $chkBadOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $chkBadOut -match 'missing anchor #non-existent-anchor') "check-workspace-base.ps1 must fail on broken markdown anchor: $chkBadOut"
+
+    # =========================================================================
+    # 4. E2E Test: Pure Go/Python Repo WITHOUT .ai-stack
+    #    Install -> Doctor WARN -> InitHost -> Doctor PASS -> Task Start/Run/Complete
+    # =========================================================================
+    $wsE2E = Join-Path $TestRoot 'pure-go-python-e2e'
+    [System.IO.Directory]::CreateDirectory($wsE2E) | Out-Null
+    & git init -q $wsE2E | Out-Null
+    & git -C $wsE2E config user.name 'E2E' | Out-Null
+    & git -C $wsE2E config user.email 'e2e@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $wsE2E 'cmd/app/main.go') "package main`nfunc main() {}`n"
+    Write-Utf8Lf (Join-Path $wsE2E 'src/service.py') "def greet():`n    return 'hello'`n"
+    & git -C $wsE2E add -A | Out-Null
+    & git -C $wsE2E commit -q -m 'initial pure go/python repo' | Out-Null
+
+    # Stage local .ai-sop engine copy (NO .ai-stack!)
+    $e2eSop = Join-Path $wsE2E '.ai-sop'
+    [System.IO.Directory]::CreateDirectory($e2eSop) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $e2eSop $sub) -Recurse
+    }
+    # Generate projections (equivalent to Install without remote network) + create lock file
+    Invoke-AiSopGenerateProjections -WorkspaceRoot $wsE2E -Manifest $manifest -SopRoot $e2eSop | Out-Null
+    Write-Utf8Lf (Join-Path $wsE2E 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsE2E '.ai-stack'))) 'E2E repo must have NO .ai-stack'
+
+    # Step 1: Doctor before InitHost -> WARN & exit 0 (no Install deadlock!)
+    $env:AI_SOP_REGISTRY_ROOT = Join-Path $TestRoot 'e2e-reg'
+    $env:AI_SOP_OWNER_REGISTRY = Join-Path $TestRoot 'e2e-reg/owners'
+    $env:AI_SOP_SESSION_REGISTRY = Join-Path $TestRoot 'e2e-reg/sessions'
+    $env:AI_SOP_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot 'e2e-reg/grants'
+    $env:AI_SOP_TRANSACTION_REGISTRY = Join-Path $TestRoot 'e2e-reg/tx'
+    $env:AI_SOP_WORKFLOW_REGISTRY = $env:AI_SOP_OWNER_REGISTRY
+    $env:AI_SOP_WORKFLOW_SESSION_REGISTRY = $env:AI_SOP_SESSION_REGISTRY
+    $env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = $env:AI_SOP_COMMAND_GRANT_REGISTRY
+    $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = $env:AI_SOP_TRANSACTION_REGISTRY
+    $env:AI_SOP_GUARD_ROOT = $e2eSop
+    $env:CODEX_SESSION_ID = 'e2e-pure-gopy-session'
+
+    $docBeforeOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Doctor before InitHost must exit 0 with WARN: $docBeforeOut"
+    Assert-True ($docBeforeOut -match 'WARN: \.ai-workspace/context/ not found' -and $docBeforeOut -match 'InitHost') "Doctor before InitHost must warn and suggest InitHost: $docBeforeOut"
+
+    # Step 2: InitHost (Solo mode, no .ai-stack)
+    $initOut = (& (Join-Path $wsE2E 'ai-sop.ps1') InitHost -CollaborationMode Solo *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "InitHost must succeed on pure Go/Python repo: $initOut"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsE2E '.ai-specs/features') -PathType Container) 'InitHost must create .ai-specs/features/'
+    $giContent = [System.IO.File]::ReadAllText((Join-Path $wsE2E '.gitignore'))
+    foreach ($ignoreRule in @(
+        '.ai-workspace/.runtime/', '.ai-specs/.runtime/', '.ai-sop/', '.ai-stack/',
+        '.ai-sop-staging/', '.agents/', '.claude/', '.codex/', '.cursor/',
+        '.github/hooks/ai-sop.json', '.pi/'
+    )) {
+        Assert-True ($giContent -match [regex]::Escape($ignoreRule)) "Solo .gitignore missing required P0-4 rule: $ignoreRule"
+    }
+
+    # Step 3: Doctor after InitHost -> PASS (exit 0, all required context present)
+    $docAfterOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Doctor after InitHost must exit 0: $docAfterOut"
+    Assert-True ($docAfterOut -match 'Required context.*all \d+ required context file\(s\) present') "Doctor must confirm all required context files present: $docAfterOut"
+    Assert-True ($docAfterOut -match 'Specs layout.*\.ai-specs/') "Doctor must recognize .ai-specs/ layout: $docAfterOut"
+
+    # Step 4: Task Start -> Edit -> Task Run (with env injection check) -> RecordSync -> Complete
+    $startOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Start -Feature PyGoDemo -TaskId demo-1 -Objective 'Pure Go/Python E2E' -Agent CODEX 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Task Start failed: $startOut"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsE2E '.ai-specs/features/PyGoDemo/tasks/demo-1/task.json') -PathType Leaf) 'Task record must be created under .ai-specs/features/PyGoDemo'
+
+    Write-Utf8Lf (Join-Path $wsE2E 'src/service.py') "def greet():`n    return 'hello-3layer'`n"
+
+    $envCheckCmd = 'if ($env:AI_SOP_WORKSPACE_ROOT -and $env:AI_SOP_FEATURE -eq "PyGoDemo" -and $env:AI_SOP_TASK_ID -eq "demo-1" -and $env:AI_SOP_SPEC_DIR -match "\.ai-specs") { exit 0 } else { exit 9 }'
+    $runCompileOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Run -Feature PyGoDemo -TaskId demo-1 -Agent CODEX -Kind compile -Batch main -Executable pwsh -Arguments @('-NoProfile','-Command',$envCheckCmd) 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Task Run compile + env injection check failed: $runCompileOut"
+
+    $runTestOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Run -Feature PyGoDemo -TaskId demo-1 -Agent CODEX -Kind test -Batch unit -Executable pwsh -Arguments @('-NoProfile','-Command','exit 0') 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Task Run test failed: $runTestOut"
+
+    $syncOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation RecordSync -Feature PyGoDemo -TaskId demo-1 -Agent CODEX -Documentation UNCHANGED -Tests UPDATED -Summary 'Pure Go/Python E2E verified' 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Task RecordSync failed: $syncOut"
+
+    $completeOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Complete -Feature PyGoDemo -TaskId demo-1 -Agent CODEX 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Task Complete failed: $completeOut"
+    Assert-True ($completeOut -match 'TASK_COMPLETED:PyGoDemo/demo-1 tier=T2 status=DONE') "Unexpected Complete output: $completeOut"
+
+    # Step 5: export-review.ps1 works in Solo mode when .ai-specs is NOT an independent git repo
+    $exportOut = (& (Join-Path $e2eSop 'scripts/export-review.ps1') -WorkspacePath $wsE2E -Feature PyGoDemo -TaskId demo-1 2>&1 | Out-String) | ConvertFrom-Json
+    Assert-Equal $exportOut.taskStatus 'DONE' 'export-review must work in Solo .ai-specs layout'
+    Assert-Equal $exportOut.repositories[0].status 'AVAILABLE' 'export-review host repo must be AVAILABLE'
+
+    Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
+} finally {
+    foreach ($v in $EnvVarsToRestore) {
+        if ($null -eq $SavedEnv[$v]) {
+            Remove-Item "Env:$v" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($v, $SavedEnv[$v])
+        }
+    }
+    if (Test-Path -LiteralPath $TestRoot) {
+        Remove-Item -LiteralPath $TestRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

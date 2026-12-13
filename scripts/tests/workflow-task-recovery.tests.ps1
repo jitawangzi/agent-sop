@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference='Stop'
 $scripts=Split-Path -Parent $PSScriptRoot
 $entry=Join-Path $scripts 'workflow-task.ps1'
@@ -9,7 +9,7 @@ $root=Join-Path ([IO.Path]::GetTempPath()) ('sop-task-recovery-' + [guid]::NewGu
 $workspace=Join-Path $root 'workspace'
 $spec=Join-Path $workspace '.ai-workspace/specs/features/Example'
 $saved=@{}; $runner=$null; $stdout=$null; $stderr=$null; $suitePassed=$false
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($condition, $message) { if (-not $condition) { throw $message } }
 function Task([string]$op, [hashtable]$extra=@{}) {
     & $entry -Operation $op -WorkspacePath $workspace -Feature Example -TaskId recovery -Agent CODEX @extra
@@ -27,7 +27,7 @@ function Read-LiveLog([string]$path) {
 }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY", (Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='recovery-native'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:CODEX_SESSION_ID='recovery-native'
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     [IO.File]::WriteAllText((Join-Path $workspace 'input.txt'), 'input')
     $sopRoot=Join-Path $workspace '.ai-sop'

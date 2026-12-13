@@ -26,7 +26,7 @@
   2. **SHA-256 完整性与证据绑定**：T3/T4 核对需求、设计批准与当前内容，检查覆盖定义和本任务必测范围；T4 额外校验宿主 `.ai-workspace/context/verification-commands.json` 中 `tierGates.T4.requiredBatches` 的最新通过状态；各档按任务条件检查真实执行记录及输入绑定。覆盖矩阵不能代替测试断言与业务语义审查。
   3. **跨 IDE 两阶段事务文件锁（Schema 1.1）**：按 `Session -> Owner -> Grant` 严格顺序加锁，2PC 崩溃安全日志与 TTL 租约自愈。
   4. **任务强度**：默认 T2（代码、相关规格/用例同步与验证），人工可选择 T1（极速实现与编译）、T3（完整流程）或 T4（完整流程 + 宿主声明式必过验收批次门禁）。新修改走 Task Discover / Start / Resume；不自动按风险改档，不新增未声明的快通道。历史 FAST_TRACK 只保留兼容读取。
-  5. **通用游戏服务器专家 Skill 套件**：`design-architect`、`design-reviewer`、`implementation-engine`、`implementation-auditor`、`logic-auditor`、`quality-assurance`、`test-plan-auditor`、`bug-debugger` 等。底层引擎（`scripts/`+`schemas/`）100% 领域中立；`skills/` 聚焦通用游戏服务端研发方法论，不绑定具体项目的语言、存储、协议或框架，项目规则由宿主 `.ai-workspace/context/` 槽位注入。
+  5. **通用软件工程专家 Skill 套件**：`design-architect`、`design-reviewer`、`implementation-engine`、`implementation-auditor`、`logic-auditor`、`quality-assurance`、`test-plan-auditor`、`bug-debugger` 等。底层引擎（`scripts/`+`schemas/`）与核心 `skills/` 100% 领域中立，不绑定具体项目的语言、存储、协议或框架；技术栈规则由可选 `.ai-stack/rules/` 注入，项目规则由宿主 `.ai-workspace/context/` 槽位注入。
 
 ---
 

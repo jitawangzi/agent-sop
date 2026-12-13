@@ -1,6 +1,6 @@
 # 项目 Agent 指令（公共入口）
 
-各工具统一遵循本文件；工具调用差异见各自根指令文件，项目知识按 `.ai-workspace/context/README.md` 按需加载。引擎在 `.ai-sop/`，规格与任务在 `.ai-workspace/specs/features/<FeatureName>/`。
+各工具统一遵循本文件；工具调用差异见各自根指令文件。治理层 `.ai-sop/` 与技术栈层 `.ai-stack/`（可选）为只读层；项目知识按 `.ai-workspace/context/README.md` 按需加载（存在 `.ai-stack/rules/` 时同步按单跳插槽加载）；功能规格与任务记录优先位于 `.ai-specs/features/<FeatureName>/`（历史仓库兼容 `.ai-workspace/specs/features/<FeatureName>/`）。
 
 ## 首屏路由与红线
 
@@ -20,7 +20,7 @@
 | T3 完整 | **当次同步·纯底座/复杂重构**（无业务验收台或宿主未配置 T4 门禁）：当前范围的完整规格、批准、**先编译通过再内审**、独立审查、覆盖与验证（触及已有业务模块时同步其已有验收资产）；复用仍有效成果 | 执行前**必须先读** `.ai-sop/workflows/agent-t3.md` 和 `.ai-sop/workflows/superpowers-adapter.md` |
 | T4 完整+宿主门禁 | **当次同步·业务功能 0→1 完整交付主力**：完整继承 T3 全部门禁，并强制宿主 `.ai-workspace/context/verification-commands.json` 中声明的 `tierGates.T4.requiredBatches` 全部最新通过（未配置则 fail-closed） | 执行前**必须先读** `.ai-sop/workflows/agent-t3.md` 和 `.ai-sop/workflows/superpowers-adapter.md` |
 
-- **T2 轻量改前探查高危信号（五大触发器）**：①新增业务类型/枚举/配置结构 ②修改公共分发路由 ③共享状态/持久化/周期重置或资源变更 ④反序列化兼容/多版本混跑/并发重试/跨服拓扑 ⑤公共入口插入新分支；命中且明显超纲时主动建议升 T3（纯底座）或 T4（业务 0→1），不擅自升档。
+- **T2 轻量改前探查高危信号（五大触发器）**：①新增业务类型/枚举/配置结构 ②修改公共分发路由 ③共享状态/持久化/周期重置或资源变更 ④反序列化兼容/多版本混跑/并发重试/跨服务拓扑 ⑤公共入口插入新分支；命中且明显超纲时主动建议升 T3（纯底座）或 T4（业务 0→1），不擅自升档。
 - **T1/T2 无独立代码审核环节**，不依赖 Superpowers 或独立 subagent；禁止在未明确升级时用 `dispatching-parallel-agents`、`using-git-worktrees`、`executing-plans`、`finishing-a-development-branch` 替代 SOP 编排。
 - 有真实延期才记 `AddFollowUp`（验收资产用 `-FollowUpKind verification` 并在 `-Scope` 标路径，解决后 `CloseFollowUp`），**不因待办升档或阻止完成**；`RecordSync` 将验收资产同步归入 `-Tests` 并在 `-Summary` 留痕（详见 `.ai-sop/docs/OPERATIONS_REFERENCE.md`）。
 
@@ -47,5 +47,7 @@ pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Complete -Feature <Feature> -
 
 ## 汇报与版本控制
 
-- 版本控制遵循宿主约定；确认文件所属仓库，SVN 宿主不执行最终 `svn commit`。
+- **版本控制遵循有效 `vcsDeliveryPolicy`**（按 `.ai-workspace/context/project-policy.json` > `.ai-stack/stack-policy.json` > L1 默认加载）：
+  - `hostCode`：`manual`（默认，业务代码仅留本地工作区，不执行 `git commit`/`svn commit`，由人工终审提交）；`local-commit-only`（仅本地 `git commit`，不自动 `git push`）；`auto-push`（允许按策略本地提交并推送）。
+  - `aiWorkspace` / `aiSpecs`：Team 模式（独立仓）按策略 `auto-push` / `local-commit-only` / `manual` 同步对应子仓；Solo 模式（`solo-unreviewed`）随宿主仓统一管理且不建独立 `.ai-specs/.git`。确认文件所属仓库，SVN 宿主不执行最终 `svn commit`。
 - 收尾说明实际档位、改动、文档/用例同步依据、验证范围与 `Complete` 结果；拦截格式：`[SOP 拦截] <工具/任务> 因 <具体原因> 无法执行 <动作>；下一步：<具体恢复建议>`。

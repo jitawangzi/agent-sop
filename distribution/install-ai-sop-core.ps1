@@ -520,9 +520,12 @@ function Overlay-AiSopDirectoryProjection {
 
         if ($item.PSIsContainer -or ($item -is [System.IO.DirectoryInfo])) {
             $destSubDir = Join-Path $TargetPath $item.Name
-            if (-not (Test-Path -LiteralPath $destSubDir)) {
-                New-Item -ItemType Directory -Path $destSubDir -Force | Out-Null
+            # Clear existing target subdirectory before copying so L3 overrides of L2
+            # never leave orphan files from L2 behind.
+            if (Test-Path -LiteralPath $destSubDir) {
+                Remove-Item -LiteralPath $destSubDir -Recurse -Force
             }
+            New-Item -ItemType Directory -Path $destSubDir -Force | Out-Null
             Get-ChildItem -LiteralPath $item.FullName -Recurse -File | ForEach-Object {
                 $rel = $_.FullName.Substring($item.FullName.Length)
                 $destFile = Join-Path $destSubDir $rel
@@ -596,6 +599,27 @@ function Invoke-AiSopGenerateProjections {
             if ($kind -eq "skills") {
                 Copy-AiSopDirectoryProjection -SourcePath $srcDir -TargetPath (Join-Path $agentsRoot "skills") | Out-Null
                 $changed += ".agents/skills"
+            }
+        }
+    }
+
+    # 3-layer directory projections:
+    #   L1 (.ai-sop) -> L2 (.ai-stack) -> L3 (.ai-workspace)
+    # L2/L3 collisions with L1 throw AI_SOP_SKILL_CONFLICT.
+    # L3 may override L2 (Overlay-AiSopDirectoryProjection clears target subdir first).
+    $stackRoot = Join-Path $WorkspaceRoot ".ai-stack"
+    foreach ($kind in @("skills", "agents")) {
+        $stackDir = Join-Path $stackRoot $kind
+        if (Test-Path -LiteralPath $stackDir -PathType Container) {
+            $coreDir = Join-Path $SopRoot $kind
+            $overlaidStack = Overlay-AiSopDirectoryProjection -SourcePath $stackDir `
+                -TargetPath (Join-Path $claudeRoot $kind) -CoreSourcePath $coreDir -Kind $kind
+            if ($kind -eq "skills") {
+                $null = Overlay-AiSopDirectoryProjection -SourcePath $stackDir `
+                    -TargetPath (Join-Path $agentsRoot "skills") -CoreSourcePath $coreDir -Kind $kind
+            }
+            foreach ($o in $overlaidStack) {
+                $changed += "$o (stack-overlay)"
             }
         }
     }

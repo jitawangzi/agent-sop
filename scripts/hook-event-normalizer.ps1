@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # Strictly recognizes certified native hook payloads and produces the
 # authorization-neutral HookEvent described by DC-023. This file deliberately
@@ -18,6 +18,10 @@ $script:HookDedupSchemaPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
 ) "schemas\hook-dedup.schema.json"
 $script:PathIdentityScript = Join-Path $PSScriptRoot "path-identity.ps1"
+$script:WorkspaceIdentityScript = Join-Path $PSScriptRoot "workspace-identity.ps1"
+if (-not (Get-Command Get-AiSopWorkspaceScopeHash -ErrorAction SilentlyContinue)) {
+    . $script:WorkspaceIdentityScript
+}
 $script:HookToolPolicyCache = @{}
 $script:HookToolPolicyCacheLock = [object]::new()
 $script:HookCorrelationSchema = @'
@@ -1228,6 +1232,12 @@ function Get-AiSopTrustedSiblingWorkspaces {
         "AI_SOP_SESSION_REGISTRY",
         "AI_SOP_COMMAND_GRANT_REGISTRY",
         "AI_SOP_TRANSACTION_REGISTRY",
+        "AI_SOP_WORKFLOW_REGISTRY",
+        "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+        "AI_SOP_HOOK_DEDUP_REGISTRY",
+        "AI_SOP_HOOK_CORRELATION_REGISTRY",
         "SERVER_NEW_WORKFLOW_REGISTRY",
         "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
         "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
@@ -3183,12 +3193,28 @@ function Get-AiSopLifecycleSemanticArguments {
 }
 
 function Get-AiSopCorrelationRoot {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_HOOK_CORRELATION_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:AI_SOP_HOOK_CORRELATION_REGISTRY)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_HOOK_CORRELATION_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:SERVER_NEW_HOOK_CORRELATION_REGISTRY)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_HOOK_DEDUP_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:AI_SOP_HOOK_DEDUP_REGISTRY)
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_HOOK_DEDUP_REGISTRY)) {
         return [System.IO.Path]::GetFullPath(
             $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
         )
     }
-    return Join-Path $env:LOCALAPPDATA "AIWorkflowHookDedup\server_new"
+    $scope = Get-AiSopWorkspaceScopeHash -WorkspacePath $WorkspacePath
+    return Join-Path (Get-AiSopCrossPlatformCacheRoot) (Join-Path "AIWorkflowHookDedup" $scope)
 }
 
 function Write-AiSopCorrelationRecord {
@@ -3428,7 +3454,7 @@ function Get-AiSopCorrelatedTimestamp {
     }
     $correlationKey = Get-AiSopSha256Hex $basis
     try {
-        $correlationRoot = Join-Path (Get-AiSopCorrelationRoot) "correlations"
+        $correlationRoot = Join-Path (Get-AiSopCorrelationRoot -WorkspacePath $WorkspacePath) "correlations"
         [System.IO.Directory]::CreateDirectory($correlationRoot) | Out-Null
         $recordPath = Join-Path $correlationRoot "$correlationKey.json"
         $lockPath = Join-Path $correlationRoot "$correlationKey.lock"

@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # Shared Guard policy library. Native payload parsing, transaction recovery,
 # deduplication, lifecycle processing and envelope rendering are owned by
@@ -17,6 +17,12 @@ $script:GuardOwnerSchema = Join-Path (
 
 if (-not (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue)) {
     . $script:GuardPathIdentityScript
+}
+if (-not (Get-Command Get-AiSopWorkspaceScopeHash -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot "workspace-identity.ps1")
+}
+if (-not (Get-Command Get-AiSopEffectiveProjectPolicy -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot "project-policy.ps1")
 }
 if (-not (Get-Command Get-AiSopWorkflowSha256 -ErrorAction SilentlyContinue)) {
     . $script:GuardTransactionScript
@@ -131,6 +137,45 @@ function Test-AiSopGuardGovernanceSwitchPath {
     return $false
 }
 
+function Test-AiSopGuardGovernanceLayerPath {
+    param(
+        [string]$Path,
+        [string]$WorkspaceRoot = ""
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($WorkspaceRoot)) {
+        return $false
+    }
+    $wsLex = [System.IO.Path]::GetFullPath($WorkspaceRoot)
+    $wsPhys = try { Resolve-PhysicalPathIdentity -Path $WorkspaceRoot } catch { $wsLex }
+    $protectedLayers = [System.Collections.Generic.List[string]]::new()
+    foreach ($wsCandidate in @($wsLex, $wsPhys) | Select-Object -Unique) {
+        foreach ($layerName in @(".ai-sop", ".ai-stack")) {
+            $layerLex = [System.IO.Path]::GetFullPath((Join-Path $wsCandidate $layerName))
+            if (-not $protectedLayers.Contains($layerLex)) {
+                $protectedLayers.Add($layerLex)
+            }
+            try {
+                $layerPhys = Resolve-PhysicalPathIdentity -Path $layerLex
+                if (-not $protectedLayers.Contains($layerPhys)) {
+                    $protectedLayers.Add($layerPhys)
+                }
+            } catch {}
+        }
+    }
+    $targetLex = [System.IO.Path]::GetFullPath($Path)
+    $targetPhys = try { Resolve-PhysicalPathIdentity -Path $Path } catch { $targetLex }
+    foreach ($layerRoot in $protectedLayers) {
+        if (
+            (Test-AiSopGuardPathWithinRoot -Path $targetLex -Root $layerRoot) -or
+            (Test-AiSopGuardPathWithinRoot -Path $targetPhys -Root $layerRoot)
+        ) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function New-AiSopGuardDecision {
     param(
         [ValidateSet("ALLOW", "DENY")]
@@ -180,25 +225,8 @@ function Test-AiSopGuardPathWithinRoot {
 function Get-AiSopProductionPatterns {
     param([string]$WorkspaceRoot)
 
-    $policyPath = Join-Path $WorkspaceRoot ".ai-sop/config/project-policy.json"
-    if (Test-Path -LiteralPath $policyPath -PathType Leaf) {
-        try {
-            $cfg = Get-Content -Raw -LiteralPath $policyPath | ConvertFrom-Json
-            if ($cfg.productionPatterns) { return @($cfg.productionPatterns) }
-        } catch { }
-    }
-
-    return @(
-        "^(?i:src)(?:/|$)",
-        "^(?i:pkg)(?:/|$)",
-        "^(?i:cmd)(?:/|$)",
-        "^(?i:internal)(?:/|$)",
-        "^(?i:app)(?:/|$)",
-        "^(?i:lib)(?:/|$)",
-        "^(?i:WebRoot)(?:/|$)",
-        "^(?i:config)(?:/|$)",
-        "^(?i:include)(?:/|$)"
-    )
+    $policy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspaceRoot
+    return @($policy.productionPatterns)
 }
 
 function Test-AiSopGuardProductionPath {
@@ -282,6 +310,14 @@ function Get-AiSopGuardTargetDecision {
                     -ReasonCode GOVERNANCE_SWITCH_PROTECTED
             }
             if (
+                (Test-AiSopGuardGovernanceLayerPath -Path $lexical -WorkspaceRoot $workspace) -and
+                -not (Test-AiSopGuardEnvSkipEnabled)
+            ) {
+                return New-AiSopGuardDecision `
+                    -Decision DENY `
+                    -ReasonCode GOVERNANCE_LAYER_READONLY
+            }
+            if (
                 Test-AiSopGuardProductionPath `
                     -Path $lexical `
                     -WorkspaceRoot $workspace
@@ -303,6 +339,14 @@ function Get-AiSopGuardTargetDecision {
                 return New-AiSopGuardDecision `
                     -Decision DENY `
                     -ReasonCode GOVERNANCE_SWITCH_PROTECTED
+            }
+            if (
+                (Test-AiSopGuardGovernanceLayerPath -Path $physical -WorkspaceRoot $workspace) -and
+                -not (Test-AiSopGuardEnvSkipEnabled)
+            ) {
+                return New-AiSopGuardDecision `
+                    -Decision DENY `
+                    -ReasonCode GOVERNANCE_LAYER_READONLY
             }
             if (
                 Test-AiSopGuardProductionPath `
@@ -547,11 +591,9 @@ function Get-AiSopExactOwnerDecision {
             throw "OWNER_VERSION_UNAUTHORIZED"
         }
 
-        $expectedSpec = Resolve-PhysicalPathIdentity -Path (
-            Join-Path (
-                $workspace
-            ) ".ai-workspace\specs\features\$($session.boundFeature)"
-        )
+        $expectedSpec = Resolve-AiSopFeatureSpecDirectory `
+            -WorkspaceRoot $workspace `
+            -Feature ([string]$session.boundFeature)
         if (-not (Test-AiSopGuardPathWithinRoot -Path $expectedSpec -Root $workspace)) {
             throw 'TASK_PATH_ESCAPE'
         }
@@ -559,6 +601,12 @@ function Get-AiSopExactOwnerDecision {
             -Path ([string]$owner.workspacePath)
         $ownerSpec = Resolve-PhysicalPathIdentity `
             -Path ([string]$owner.specDirectory)
+        if (-not (Test-AiSopGuardPathWithinRoot -Path $ownerSpec -Root $workspace)) {
+            throw 'TASK_PATH_ESCAPE'
+        }
+        if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $ownerSpec -Feature ([string]$session.boundFeature) -WorkspaceRoot $workspace)) {
+            throw "OWNER_IDENTITY_MISMATCH"
+        }
         $pathComparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
         $delegated=Test-AiSopExecutionDelegate $owner $session $AcceptedAt
         $binding=if ($delegated) { $owner.executionDelegation } else { $owner.sessionBinding }
@@ -645,7 +693,7 @@ function Get-AiSopGuardDecision {
             -ReasonCode EVENT_HINT_MISMATCH
     }
     $targetDecision = Get-AiSopGuardTargetDecision -HookEvent $HookEvent
-    if ($targetDecision.ReasonCode -eq "GOVERNANCE_SWITCH_PROTECTED") {
+    if ($targetDecision.ReasonCode -in @("GOVERNANCE_SWITCH_PROTECTED", "GOVERNANCE_LAYER_READONLY")) {
         return $targetDecision
     }
 

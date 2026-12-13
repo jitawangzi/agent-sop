@@ -23,6 +23,10 @@ $script:WorkflowPathIdentityScriptPath = Join-Path $PSScriptRoot "path-identity.
 if (-not (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue)) {
     . $script:WorkflowPathIdentityScriptPath
 }
+$script:WorkflowWorkspaceIdentityScriptPath = Join-Path $PSScriptRoot "workspace-identity.ps1"
+if (-not (Get-Command Get-AiSopWorkspaceScopeHash -ErrorAction SilentlyContinue)) {
+    . $script:WorkflowWorkspaceIdentityScriptPath
+}
 
 . (Join-Path $PSScriptRoot 'atomic-file.ps1')
 
@@ -139,7 +143,7 @@ function Get-AiSopWorkflowRemainingMilliseconds {
     )
 
     if ($null -eq $DeadlineUtc) {
-        $envMs = [string]$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS
+        $envMs = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS)) { [string]$env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS } else { [string]$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS }
         if (
             -not [string]::IsNullOrWhiteSpace($envMs) -and
             [int]::TryParse($envMs, [ref]$envMs)
@@ -178,15 +182,7 @@ function Get-AiSopWorkspaceScopeKey {
         } else {
             (Get-Location).Path
         }
-        try {
-            $norm = (Resolve-PhysicalPathIdentity -Path $p).ToLowerInvariant()
-        } catch {
-            $norm = [System.IO.Path]::GetFullPath($p).ToLowerInvariant()
-        }
-        $hash = [System.Security.Cryptography.SHA256]::HashData(
-            [System.Text.Encoding]::UTF8.GetBytes($norm)
-        )
-        return ([System.BitConverter]::ToString($hash) -replace "-", "").Substring(0, 12).ToLowerInvariant()
+        return Get-AiSopWorkspaceScopeHash -WorkspacePath $p -Length 12
     } catch {
         return "default"
     }
@@ -238,6 +234,9 @@ function Get-AiSopWorkflowTransactionRegistryRoot {
     if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_TRANSACTION_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:AI_SOP_TRANSACTION_REGISTRY)
     }
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY)
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY)
     }
@@ -261,6 +260,9 @@ function Get-AiSopWorkflowSessionRegistryRoot {
     if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_SESSION_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:AI_SOP_SESSION_REGISTRY)
     }
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_SESSION_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:AI_SOP_WORKFLOW_SESSION_REGISTRY)
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY)
     }
@@ -274,6 +276,9 @@ function Get-AiSopWorkflowCommandGrantRegistryRoot {
     if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_COMMAND_GRANT_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:AI_SOP_COMMAND_GRANT_REGISTRY)
     }
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY)
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY)
     }
@@ -286,6 +291,9 @@ function Get-AiSopWorkflowOwnerRegistryRoot {
 
     if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_OWNER_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:AI_SOP_OWNER_REGISTRY)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_REGISTRY)) {
+        return [System.IO.Path]::GetFullPath($env:AI_SOP_WORKFLOW_REGISTRY)
     }
     if (-not [string]::IsNullOrWhiteSpace($env:SERVER_NEW_WORKFLOW_REGISTRY)) {
         return [System.IO.Path]::GetFullPath($env:SERVER_NEW_WORKFLOW_REGISTRY)
@@ -520,7 +528,7 @@ function Enter-AiSopWorkflowFileLock {
         ([DateTimeOffset]$DeadlineUtc).ToUniversalTime()
     } else {
         $defaultMs = 750
-        $envMs = [string]$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS
+        $envMs = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS)) { [string]$env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS } else { [string]$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS }
         if (
             -not [string]::IsNullOrWhiteSpace($envMs) -and
             [int]::TryParse($envMs, [ref]$envMs)
@@ -691,12 +699,11 @@ function Read-AiSopWorkflowTransactionJournal {
 function Invoke-AiSopWorkflowPausePoint {
     param([string]$Point)
 
-    if (
-        [string]$env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_POINT -cne $Point
-    ) {
+    $pausePoint = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_POINT)) { [string]$env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_POINT } else { [string]$env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_POINT }
+    if ($pausePoint -cne $Point) {
         return
     }
-    $markerPath = $env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_MARKER
+    $markerPath = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_MARKER)) { $env:AI_SOP_WORKFLOW_TRANSACTION_PAUSE_MARKER } else { $env:SERVER_NEW_WORKFLOW_TRANSACTION_PAUSE_MARKER }
     if (-not [string]::IsNullOrWhiteSpace($markerPath)) {
         [System.IO.Directory]::CreateDirectory(
             [System.IO.Path]::GetDirectoryName($markerPath)

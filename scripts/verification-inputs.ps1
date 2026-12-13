@@ -36,7 +36,7 @@ function Get-AiSopInputPolicy {
             Resolve-AiSopWorkspaceChild $WorkspacePath $relative | Out-Null
         }
         foreach ($relative in $policy.include) {
-            if ($relative -match '(^|/)\.(git|svn)(/|$)|^\.ai-sop(/|$)|^\.ai-workspace/(specs|\.runtime)(/|$)' -or $relative -eq '.ai-workspace') {
+            if ($relative -match '(^|/)\.(git|svn)(/|$)|^\.ai-(?:sop|stack|specs)(/|$)|^\.ai-workspace/(?:specs|\.runtime|\.external)(/|$)' -or $relative -eq '.ai-workspace') {
                 throw "governance/VCS data cannot be an input: $relative"
             }
             if (-not (Test-Path -LiteralPath (Join-Path $WorkspacePath $relative))) { throw "included path missing: $relative" }
@@ -115,7 +115,7 @@ function Invoke-AiSopInputTraversal {
     $rootPrefix=$root.TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
     $pathComparison=if([OperatingSystem]::IsWindows()){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
     $policy = Get-AiSopInputPolicy $root -PolicyPath $PolicyPath
-    $excludedDirectories = @('.git', '.svn', '.ai-sop', '.ai-workspace', '.claude', '.agents', '.agent', '.gemini', '.cursor', '.idea', '.vscode', '.superpowers', 'node_modules', '.gradle', '__pycache__')
+    $excludedDirectories = @('.git', '.svn', '.ai-sop', '.ai-stack', '.ai-specs', '.ai-workspace', '.claude', '.agents', '.agent', '.gemini', '.cursor', '.idea', '.vscode', '.superpowers', 'node_modules', '.gradle', '__pycache__')
     $outputDirectories = @('build', 'target', 'bin', 'obj', 'out', 'classes')
     $excludedFiles = @('.git', 'AGENTS.md', 'CLAUDE.md', 'ANTIGRAVITY.md', 'GEMINI.md', 'compile-evidence.json', 'test-evidence.json', '.guard-token.json')
     $files = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
@@ -150,7 +150,7 @@ function Invoke-AiSopInputTraversal {
             if ($tracing) { $Diagnostics.scannedEntries++ }
             # Never descend into VCS stores or evidence even if an ancestor was
             # explicitly included (e.g. a vendored dependency containing .git).
-            if ($item.Name -in @('.git','.svn') -or $rel -match '^\.ai-sop(/|$)|^\.ai-workspace/(specs|\.runtime)(/|$)') {
+            if ($item.Name -in @('.git','.svn') -or $rel -match '^\.ai-(?:sop|stack|specs)(/|$)|^\.ai-workspace/(?:specs|\.runtime|\.external)(/|$)') {
                 if ($tracing) { $Diagnostics.entries.Add(@{path=$rel;directory=$isDirectory;decision='EXCLUDED';rule=@{kind='PROTECTED';path=$rel};matchedRules=@();bytes=0}) }
                 continue
             }
@@ -228,7 +228,13 @@ function Invoke-AiSopInputTraversal {
 function Get-AiSopInputManifestPath {
     param([string]$WorkspacePath, [string]$Reference)
     if ($Reference -cnotmatch '^[0-9a-f]{64}$') { throw 'INPUT_MANIFEST_REFERENCE_INVALID' }
-    return Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/.artifacts/inputs/$Reference.json"
+    $specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+    $primary = Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/.artifacts/inputs/$Reference.json"
+    if ($specsRel -ceq '.ai-specs' -and -not [IO.File]::Exists($primary)) {
+        $legacy = Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/.artifacts/inputs/$Reference.json"
+        if ([IO.File]::Exists($legacy)) { return $legacy }
+    }
+    return $primary
 }
 
 function Save-AiSopInputManifest {

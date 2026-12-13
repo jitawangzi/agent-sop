@@ -140,10 +140,11 @@ function Get-AiSopHandoffPreflight {
         $relative=".ai-workspace/context/$name"
         if ([IO.File]::Exists((Resolve-AiSopWorkspaceChild $WorkspacePath $relative))) { Add-AiSopPreflightArtifact $artifacts $WorkspacePath $relative 'PROJECT_CONTEXT' 'project' $repositories | Out-Null }
     }
-    $featuresRoot=Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/specs/features'
+    $specsRel=Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+    $featuresRoot=Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features"
     foreach ($dir in @(Get-ChildItem -LiteralPath $featuresRoot -Directory -ErrorAction SilentlyContinue | Where-Object { -not $Feature -or $_.Name -ceq $Feature } | Sort-Object Name)) {
-        $spec=Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$($dir.Name)"
-        $taskRoot=Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$($dir.Name)/tasks"
+        $spec=Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features/$($dir.Name)"
+        $taskRoot=Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features/$($dir.Name)/tasks"
         $records=@(Get-ChildItem -LiteralPath $taskRoot -Directory -ErrorAction SilentlyContinue | Where-Object { -not $TaskId -or $_.Name -ceq $TaskId } | Sort-Object Name)
         $selected=$false
         if (-not $records.Count -and -not $TaskId) {
@@ -165,7 +166,7 @@ function Get-AiSopHandoffPreflight {
                 $item.pendingFollowUps=@($task.followUps | Where-Object status -eq 'PENDING')
             } catch { $item.diagnostics+=@($_.Exception.Message) }
             $selected=$true; $tasks.Add($item)
-            $taskArtifact=Add-AiSopPreflightArtifact $artifacts $WorkspacePath ".ai-workspace/specs/features/$($dir.Name)/tasks/$($entry.Name)/task.json" 'TASK' $identity $repositories
+            $taskArtifact=Add-AiSopPreflightArtifact $artifacts $WorkspacePath "$specsRel/features/$($dir.Name)/tasks/$($entry.Name)/task.json" 'TASK' $identity $repositories
             if (-not $task) { $taskArtifact.status='INVALID'; $taskArtifact.diagnostics=$item.diagnostics; continue }
             $active=$task.status -in @('ACTIVE','PAUSED')
             if (-not $active) { $item.localState=@{owner='NOT_APPLICABLE';session='NOT_APPLICABLE';runs=@()} }
@@ -182,7 +183,7 @@ function Get-AiSopHandoffPreflight {
             foreach ($reference in $references) {
                 $record=$reference.record
                 if (-not $record.inputsRef) { continue }
-                $relative=".ai-workspace/specs/.artifacts/inputs/$($record.inputsRef).json"
+                $relative="$specsRel/.artifacts/inputs/$($record.inputsRef).json"
                 $artifact=Add-AiSopPreflightArtifact $artifacts $WorkspacePath $relative 'INPUT_MANIFEST' $identity $repositories
                 if (-not $inputChecks.ContainsKey($record.inputsRef)) {
                     try { $inputChecks[$record.inputsRef]=@{snapshot=(Read-AiSopInputManifest $record.inputsRef $WorkspacePath $context)} }
@@ -202,7 +203,7 @@ function Get-AiSopHandoffPreflight {
             }
             if ($task.impactReview.changeSetDigest) {
                 $ref=$task.impactReview.changeSetDigest
-                $artifact=Add-AiSopPreflightArtifact $artifacts $WorkspacePath ".ai-workspace/specs/.artifacts/changes/$ref.json" 'CHANGE_MANIFEST' $identity $repositories
+                $artifact=Add-AiSopPreflightArtifact $artifacts $WorkspacePath "$specsRel/.artifacts/changes/$ref.json" 'CHANGE_MANIFEST' $identity $repositories
                 $change=$null
                 try {
                     $raw=[IO.File]::ReadAllText((Resolve-AiSopWorkspaceChild $WorkspacePath $artifact.path))
@@ -281,7 +282,7 @@ function Get-AiSopHandoffPreflight {
         if ($selected) {
             $selectedFeatures.Add($dir.Name) | Out-Null
             foreach ($file in @(Get-ChildItem -LiteralPath $spec -File | Sort-Object Name)) {
-                Add-AiSopPreflightArtifact $artifacts $WorkspacePath ".ai-workspace/specs/features/$($dir.Name)/$($file.Name)" 'FEATURE_SPEC' $dir.Name $repositories | Out-Null
+                Add-AiSopPreflightArtifact $artifacts $WorkspacePath "$specsRel/features/$($dir.Name)/$($file.Name)" 'FEATURE_SPEC' $dir.Name $repositories | Out-Null
             }
         }
     }
@@ -307,8 +308,8 @@ function Get-AiSopHandoffPreflight {
         schemaVersion='1.0';readOnly=$true;workspace=$WorkspacePath;status=$(if ($issues.Count) { 'NEEDS_ATTENTION' } else { 'NO_ISSUES_DETECTED' })
         engine=@{inspector=$currentEngine;target=$target;repository=$engineRepository;capabilities=$capabilities;expectedInputAlgorithm=$targetAlgorithm}
         tasks=$tasks.ToArray();legacyFeatures=$legacyFeatures.ToArray();artifacts=@($artifacts.Values | Sort-Object path);issues=$issues.ToArray()
-        syncRoots=@('.ai-workspace/context/')+@($selectedFeatures | Sort-Object | ForEach-Object { ".ai-workspace/specs/features/$_/" })+@(
-            if (@($artifacts.Values | Where-Object { $_.kind -in @('INPUT_MANIFEST','CHANGE_MANIFEST') }).Count) { '.ai-workspace/specs/.artifacts/' }
+        syncRoots=@('.ai-workspace/context/')+@($selectedFeatures | Sort-Object | ForEach-Object { "$specsRel/features/$_/" })+@(
+            if (@($artifacts.Values | Where-Object { $_.kind -in @('INPUT_MANIFEST','CHANGE_MANIFEST') }).Count) { "$specsRel/.artifacts/" }
         )
         notes=@('Advisory preflight, not a completion gate. No business-input hashes, tests, locks or transaction recovery were run. Recheck after stopping edits; this is not an atomic snapshot.',
             'Sync the feature specifications and task records, referenced specs/.artifacts manifests, project context and matching source revision. The repository column identifies nested Git owners; tracked files may still need commit/push/fetch. Remote reachability and target source equality are not checked.',

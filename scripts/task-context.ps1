@@ -1,6 +1,7 @@
 #requires -Version 7.0
 # Shared task identity and validation inputs. No project-domain assumptions.
 . (Join-Path $PSScriptRoot 'workflow-transaction.ps1')
+. (Join-Path $PSScriptRoot 'project-policy.ps1')
 . (Join-Path $PSScriptRoot 'task-policy.ps1')
 . (Join-Path $PSScriptRoot 'verification-evidence.ps1')
 . (Join-Path $PSScriptRoot 'verification-inputs.ps1')
@@ -145,7 +146,7 @@ function Get-AiSopSpecSyncWarning {
     param([string]$WorkspacePath)
     $git=@(Get-Command git -CommandType Application -ErrorAction SilentlyContinue)[0]
     if (-not $git) { return }
-    $specRoot = Resolve-PhysicalPathIdentity -Path (Join-Path $WorkspacePath '.ai-workspace/specs')
+    $specRoot = Resolve-AiSopSpecsRoot -WorkspaceRoot $WorkspacePath
     $existing = $specRoot
     while (-not (Test-Path -LiteralPath $existing -PathType Container)) {
         $parent = Split-Path -Parent $existing
@@ -301,6 +302,63 @@ function Get-AiSopVerificationCommandsConfig {
     return $res
 }
 
+function Get-AiSopT4MappedProfilesForBatch {
+    param(
+        [Parameter(Mandatory)]$ConfigResult,
+        [Parameter(Mandatory)][string]$Batch,
+        [Parameter(Mandatory)][string]$Kind
+    )
+    if ($null -eq $ConfigResult -or $ConfigResult.status -ne 'OK' -or $null -eq $ConfigResult.config) {
+        return @()
+    }
+    if ($Batch -cnotin @($ConfigResult.requiredBatches)) {
+        return @()
+    }
+    $commands = $ConfigResult.config.commands
+    if ($commands -isnot [Collections.IDictionary]) {
+        return @()
+    }
+    $matched = [Collections.Generic.List[string]]::new()
+    foreach ($profileName in @($commands.Keys)) {
+        $cmd = $commands[$profileName]
+        if ($cmd -isnot [Collections.IDictionary]) { continue }
+        $cmdBatch = if (-not [string]::IsNullOrWhiteSpace([string]$cmd.batch)) { [string]$cmd.batch } else { [string]$profileName }
+        $cmdKind = [string]$cmd.kind
+        if ($cmdBatch -ceq $Batch -and $cmdKind -ceq $Kind) {
+            $matched.Add([string]$profileName)
+        }
+    }
+    return @($matched | Sort-Object -CaseSensitive -Unique)
+}
+
+function Get-AiSopT4MappedKindsForBatch {
+    param(
+        [Parameter(Mandatory)]$ConfigResult,
+        [Parameter(Mandatory)][string]$Batch
+    )
+    if ($null -eq $ConfigResult -or $ConfigResult.status -ne 'OK' -or $null -eq $ConfigResult.config) {
+        return @()
+    }
+    if ($Batch -cnotin @($ConfigResult.requiredBatches)) {
+        return @()
+    }
+    $commands = $ConfigResult.config.commands
+    if ($commands -isnot [Collections.IDictionary]) {
+        return @()
+    }
+    $kinds = [Collections.Generic.List[string]]::new()
+    foreach ($profileName in @($commands.Keys)) {
+        $cmd = $commands[$profileName]
+        if ($cmd -isnot [Collections.IDictionary]) { continue }
+        $cmdBatch = if (-not [string]::IsNullOrWhiteSpace([string]$cmd.batch)) { [string]$cmd.batch } else { [string]$profileName }
+        $cmdKind = [string]$cmd.kind
+        if ($cmdBatch -ceq $Batch -and -not [string]::IsNullOrWhiteSpace($cmdKind) -and -not $kinds.Contains($cmdKind)) {
+            $kinds.Add($cmdKind)
+        }
+    }
+    return $kinds.ToArray()
+}
+
 function Get-AiSopT4HostGateEvaluation {
     # Note on return contract: Failures contains T4 host-gate violations (T4_* / specDigest).
     # Per-record definition/JUnit/input-manifest errors ($extraProblems, which Get-AiSopTaskProblems
@@ -360,8 +418,17 @@ function Get-AiSopT4HostGateEvaluation {
         }
         $batchFailures = [Collections.Generic.List[string]]::new()
         $extraProblems = [Collections.Generic.List[string]]::new()
+        $observedKinds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($group in @($matching | Group-Object kind)) {
             $latest = @($group.Group)[-1]
+            [void]$observedKinds.Add([string]$latest.kind)
+            $mappedProfiles = @(Get-AiSopT4MappedProfilesForBatch -ConfigResult $cfg -Batch $batchKey -Kind ([string]$latest.kind))
+            if ($mappedProfiles.Count -gt 0) {
+                $recordedProfile = if ($latest.context -is [Collections.IDictionary]) { [string]$latest.context['profile'] } else { '' }
+                if ([string]::IsNullOrWhiteSpace($recordedProfile) -or $recordedProfile -cnotin $mappedProfiles) {
+                    $batchFailures.Add("T4_REQUIRED_BATCH_PROFILE_BYPASS: required batch '$batchKey' ($($latest.kind)) must be executed via mapped profile [" + ($mappedProfiles -join ', ') + "] (got profile='$recordedProfile')")
+                }
+            }
             if ([string]$latest.outcome -cne 'PASSED' -or $latest.exitCode -ne 0) {
                 $batchFailures.Add("T4_REQUIRED_BATCH_FAILED: required batch '$batchKey' ($($latest.kind)) latest run must have outcome=PASSED and exitCode=0 (got outcome='$($latest.outcome)', exitCode=$($latest.exitCode))")
             }
@@ -377,6 +444,12 @@ function Get-AiSopT4HostGateEvaluation {
             foreach ($p in @(Get-AiSopRunDefinitionProblems $latest $WorkspacePath $ValidationContext)) { $extraProblems.Add($p) }
             try { Assert-AiSopJUnitResult $latest } catch { $extraProblems.Add($_.Exception.Message) }
             try { Read-AiSopVerificationInputs $latest $WorkspacePath $ValidationContext | Out-Null } catch { $extraProblems.Add($_.Exception.Message) }
+        }
+        foreach ($expectedKind in @(Get-AiSopT4MappedKindsForBatch -ConfigResult $cfg -Batch $batchKey)) {
+            if (-not $observedKinds.Contains($expectedKind)) {
+                $mappedProfiles = @(Get-AiSopT4MappedProfilesForBatch -ConfigResult $cfg -Batch $batchKey -Kind $expectedKind)
+                $batchFailures.Add("T4_REQUIRED_BATCH_PROFILE_BYPASS: required batch '$batchKey' ($expectedKind) has no run via mapped profile [" + ($mappedProfiles -join ', ') + "]")
+            }
         }
         if ($batchFailures.Count -eq 0 -and $extraProblems.Count -eq 0) {
             $checks.Add("[v] T4 宿主必过批次 '$batchKey': 最新记录 PASSED (exitCode=0, inputsStable=true, inputDigest=CURRENT)")

@@ -100,7 +100,7 @@ Agent-SOP 不是一组简单的 Markdown 提示词，而是一套**深度介入�
 
 Agent-SOP 在操作系统与 IDE 工具层之间插入了 **`hook-dispatcher.ps1` 调用检查器**：
 1. **调用识别与路径检查**：对已支持的载荷检查参数、写入意图和物理路径；未知工具、任意 shell 与客户端未启用 Hook 的情况不能宣称受完整保护。
-2. **生产目录白名单扫描**：一旦命中生产代码目录（如 `src/**`、`config/**`、`WebRoot/**`），立即触发归属判定。
+2. **生产目录白名单扫描**：按有效策略（`project-policy.json` > `.ai-stack/stack-policy.json` > L1 默认，如 `src/**`、`<module>/src/**`、`pkg/**`、`config/**`）识别生产代码目录，并拦截 `.ai-sop/**` 与 `.ai-stack/**` 只读治理层写入。
 3. **拒绝调用（Exit Code 2）**：已接线且识别成功的调用不满足归属条件时，Hook 拒绝该调用。它不是操作系统沙箱，不能防御同权限进程直接改写文件。
 
 ---
@@ -204,7 +204,7 @@ Agent-SOP 预置了高度分工的领域专家智能体（Subagents），在不�
 | 🔍 **契约合规审计官** | `implementation-auditor` | 逐行比对代码与设计契约，检查编码规范与异常处理。 | Task 内审守门员 |
 | 🧠 **高风险逻辑审计官** | `logic-auditor` | 专门审查能编译运行但语义错误的方法级、分支级隐蔽逻辑漏洞。 | 高风险逻辑专项内审 |
 | 🧪 **资深测试开发 (SDET)**| `quality-assurance` | 自动化测试用例设计、断言有效性与全量回归保障。 | TDD 阶段与交付前校验 |
-| 📋 **需求预处理专家** | `requirement-analyst` | 将策划 Docx/需求草案提炼为结构化 BR/EX/AC 规范条款。 | 可选前置工具 |
+| 📋 **需求预处理专家** | `requirement-analyst` | 将产品需求文档（如 Docx）/草案提炼为结构化 BR/EX/AC 规范条款。 | 可选前置工具 |
 
 ---
 

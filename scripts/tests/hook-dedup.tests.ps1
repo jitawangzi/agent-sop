@@ -144,8 +144,8 @@ $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
 )
 $Workspace = Join-Path $TestRoot "workspace"
 $Transcript = Join-Path $TestRoot "transcript.jsonl"
-$PreviousDedupRegistry = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
-$env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup-registry"
+$PreviousDedupRegistry = $env:AI_SOP_HOOK_DEDUP_REGISTRY
+$env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup-registry"
 $AcceptedAt = [DateTimeOffset]::Parse("2026-08-17T08:00:05.000Z")
 $AuthorizationHash = ("a" * 64) -join ""
 $IntentHash = ("b" * 64) -join ""
@@ -232,10 +232,10 @@ try {
         -Name "copilot-github-pre-tool-read.json" `
         -EventHint "PRE_TOOL_USE" -Workspace $Workspace `
         -Transcript $Transcript -AcceptedAt $AcceptedAt
-    $validDedupRegistry = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
+    $validDedupRegistry = $env:AI_SOP_HOOK_DEDUP_REGISTRY
     $dedupRegistryFile = Join-Path $TestRoot "dedup-registry-file"
     [System.IO.File]::WriteAllText($dedupRegistryFile, "not-a-directory")
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $dedupRegistryFile
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = $dedupRegistryFile
     try {
         Assert-ThrowsCode -Code "REGISTRY_IO_ERROR" `
             -Message "Dedup registry root I/O leaked a raw exception." `
@@ -247,7 +247,7 @@ try {
                     -AcceptedAt $AcceptedAt
             }
     } finally {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $validDedupRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $validDedupRegistry
     }
 
     foreach ($pair in $pairs) {
@@ -381,8 +381,8 @@ try {
         $script:DedupSideEffectCount $pairs.Count `
         "Semantic pairs did not apply exactly one side effect each."
 
-    $forwardRegistry = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "reverse-registry"
+    $forwardRegistry = $env:AI_SOP_HOOK_DEDUP_REGISTRY
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "reverse-registry"
     $script:ReverseSideEffectCount = 0
     foreach ($pair in $pairs) {
         $nativeFirst = Convert-Fixture `
@@ -421,7 +421,7 @@ try {
     Assert-Equal `
         $script:ReverseSideEffectCount $pairs.Count `
         "Native-to-compat pairs did not apply exactly one side effect each."
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $forwardRegistry
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = $forwardRegistry
 
     # A fixed dedup key from a native timestamp/occurrence survives the
     # separate five-second lifecycle correlation window and replays the first
@@ -501,7 +501,7 @@ try {
         }
     $preparedSession = Get-AiSopHookSessionKey -HookEvent $preparedEvent
     $preparedPath = Join-Path (
-        Join-Path $env:SERVER_NEW_HOOK_DEDUP_REGISTRY $preparedSession
+        Join-Path $env:AI_SOP_HOOK_DEDUP_REGISTRY $preparedSession
     ) "$($preparedEvent.dedupKey).json"
     $preparedRecord = Get-Content -LiteralPath $preparedPath -Raw |
         ConvertFrom-Json
@@ -550,7 +550,7 @@ try {
         }
     $deadlineSession = Get-AiSopHookSessionKey -HookEvent $deadlineEvent
     $deadlineRecordPath = Join-Path (
-        Join-Path $env:SERVER_NEW_HOOK_DEDUP_REGISTRY $deadlineSession
+        Join-Path $env:AI_SOP_HOOK_DEDUP_REGISTRY $deadlineSession
     ) "$($deadlineEvent.dedupKey).json"
     $deadlineMarker = Join-Path $TestRoot "reconcile-deadline-marker"
     $script:ReconcileDeadlineArgument = $null
@@ -653,7 +653,7 @@ try {
         -HookEvent $notAppliedDeadlineEvent
     $sideEffectDeadlinePath = Join-Path (
         Join-Path `
-            $env:SERVER_NEW_HOOK_DEDUP_REGISTRY `
+            $env:AI_SOP_HOOK_DEDUP_REGISTRY `
             $sideEffectDeadlineSession
     ) "$($notAppliedDeadlineEvent.dedupKey).json"
     $sideEffectDeadlineMarker = Join-Path $TestRoot "side-effect-deadline-marker"
@@ -731,7 +731,7 @@ try {
             $Marker
         )
         $ErrorActionPreference = "Stop"
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $Registry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $Registry
         . $NormalizerPath
         . $DedupPath
         $acceptedAt = [DateTimeOffset]::Parse($Clock)
@@ -756,7 +756,7 @@ try {
         $DedupScript,
         $killRaw,
         $Workspace,
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY,
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY,
         $AcceptedAt.ToString("o"),
         $killMarker
     )
@@ -778,7 +778,7 @@ try {
             -AcceptedAt $AcceptedAt
         $killSession = Get-AiSopHookSessionKey -HookEvent $killEvent
         $killRecordPath = Join-Path (
-            Join-Path $env:SERVER_NEW_HOOK_DEDUP_REGISTRY $killSession
+            Join-Path $env:AI_SOP_HOOK_DEDUP_REGISTRY $killSession
         ) "$($killEvent.dedupKey).json"
         $killRecord = Get-Content -LiteralPath $killRecordPath -Raw |
             ConvertFrom-Json
@@ -887,7 +887,7 @@ try {
         -AcceptedAt $AcceptedAt
     $truncatedSession = Get-AiSopHookSessionKey -HookEvent $truncatedEvent
     $truncatedDirectory = Join-Path `
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY $truncatedSession
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY $truncatedSession
     [System.IO.Directory]::CreateDirectory($truncatedDirectory) | Out-Null
     $truncatedPath = Join-Path `
         $truncatedDirectory "$($truncatedEvent.dedupKey).json"
@@ -909,7 +909,7 @@ try {
 
     # Parseable current records must be schema/identity validated while their
     # own dedup lock is held, before a past expiry can make them replaceable.
-    $dedupRegistryBeforeCorruptCases = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
+    $dedupRegistryBeforeCorruptCases = $env:AI_SOP_HOOK_DEDUP_REGISTRY
     try {
         $dedupCorruptCases = @(
             [pscustomobject]@{
@@ -937,7 +937,7 @@ try {
         foreach ($corruptCase in $dedupCorruptCases) {
             $caseRegistry = Join-Path `
                 $TestRoot "dedup-corrupt-$($corruptCase.Name)"
-            $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $caseRegistry
+            $env:AI_SOP_HOOK_DEDUP_REGISTRY = $caseRegistry
             $casePayload = Get-FixtureRaw `
                 -Name "copilot-github-pre-tool-read.json" `
                 -Workspace $Workspace -Transcript $Transcript |
@@ -995,7 +995,7 @@ try {
         # A corrupt non-current record in the same session directory must also
         # stop lazy scavenging before the current event's callback can run.
         $foreignRegistry = Join-Path $TestRoot "dedup-corrupt-foreign"
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $foreignRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $foreignRegistry
         $foreignPayload = Get-FixtureRaw `
             -Name "copilot-github-pre-tool-read.json" `
             -Workspace $Workspace -Transcript $Transcript |
@@ -1050,7 +1050,7 @@ try {
             $foreignRecordJson `
             "Dedup scavenger deleted or replaced a corrupt record."
     } finally {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $dedupRegistryBeforeCorruptCases
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $dedupRegistryBeforeCorruptCases
     }
 
     $writeFailurePayload = Get-FixtureRaw `
@@ -1065,7 +1065,7 @@ try {
         -AcceptedAt $AcceptedAt
     $writeFailureSession = Get-AiSopHookSessionKey -HookEvent $writeFailureEvent
     $writeFailureDirectory = Join-Path `
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY $writeFailureSession
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY $writeFailureSession
     [System.IO.Directory]::CreateDirectory($writeFailureDirectory) | Out-Null
     $writeFailureRecordPath = Join-Path `
         $writeFailureDirectory "$($writeFailureEvent.dedupKey).json"
@@ -1180,13 +1180,13 @@ try {
     )
     $correlationKey = Get-AiSopSha256Hex $correlationBasis
     $correlationDirectory = Join-Path `
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY "correlations"
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY "correlations"
     $correlationRecordPath = Join-Path $correlationDirectory "$correlationKey.json"
     $correlationLockPath = Join-Path $correlationDirectory "$correlationKey.lock"
     [System.IO.File]::Delete($correlationRecordPath)
     $deadlineSession = Get-AiSopHookSessionKey -HookEvent $deadlineSeedEvent
     $deadlineDedupDirectory = Join-Path `
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY $deadlineSession
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY $deadlineSession
     [System.IO.Directory]::CreateDirectory($deadlineDedupDirectory) | Out-Null
     $deadlineDedupLockPath = Join-Path `
         $deadlineDedupDirectory "$($deadlineSeedEvent.dedupKey).lock"
@@ -1311,7 +1311,7 @@ try {
                 )
 
                 $ErrorActionPreference = "Stop"
-                $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $Registry
+                $env:AI_SOP_HOOK_DEDUP_REGISTRY = $Registry
                 . $NormalizerPath
                 . $DedupPath
                 $acceptedAt = [DateTimeOffset]::Parse($Clock)
@@ -1390,9 +1390,9 @@ try {
     Write-Output "All hook dedup tests passed."
 } finally {
     if ($null -eq $PreviousDedupRegistry) {
-        Remove-Item Env:SERVER_NEW_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
+        Remove-Item Env:AI_SOP_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
     } else {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $PreviousDedupRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $PreviousDedupRegistry
     }
     if (Test-Path -LiteralPath $TestRoot) {
         [System.IO.Directory]::Delete($TestRoot, $true)

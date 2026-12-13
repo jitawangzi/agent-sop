@@ -1,6 +1,6 @@
 ---
 name: requirement-analyst
-description: 需求预处理专家。将策划 docx 等原始资料提炼为服务端需求草案 00_server_rules_draft.md。当需要预处理复杂 docx 资料时手动调用。
+description: 需求预处理专家。将产品需求 docx 等原始资料提炼为服务端需求草案 00_server_rules_draft.md。当需要预处理复杂 docx 资料时手动调用。
 model: sonnet
 skills:
   - requirement-analyst

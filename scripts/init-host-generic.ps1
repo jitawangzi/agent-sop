@@ -1,0 +1,260 @@
+#requires -Version 7.0
+
+# Idempotent generic host initializer for AI SOP 3-layer flat architecture.
+# Generates:
+#   - .ai-specs/features/
+#   - .ai-workspace/context/<requiredContextFiles>
+#   - .ai-workspace/context/project-policy.json
+#   - .gitignore entries appropriate for Team or Solo collaboration mode
+
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string]$WorkspaceRoot,
+
+    [ValidateSet("Team", "Solo")]
+    [string]$CollaborationMode = "Team",
+
+    [switch]$Force
+)
+
+$ErrorActionPreference = "Stop"
+
+. (Join-Path $PSScriptRoot "path-identity.ps1")
+. (Join-Path $PSScriptRoot "workspace-identity.ps1")
+. (Join-Path $PSScriptRoot "project-policy.ps1")
+
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$ws = Resolve-PhysicalPathIdentity -Path $WorkspaceRoot
+if (-not (Test-Path -LiteralPath $ws -PathType Container)) {
+    throw "INIT_HOST_WORKSPACE_MISSING: workspace directory does not exist: $ws"
+}
+
+function Write-AiSopUtf8LfFile {
+    param(
+        [string]$Path,
+        [string]$Content,
+        [switch]$Overwrite
+    )
+    if ((Test-Path -LiteralPath $Path -PathType Leaf) -and -not $Overwrite) {
+        return $false
+    }
+    $dir = Split-Path -Parent $Path
+    if (-not [string]::IsNullOrWhiteSpace($dir) -and -not (Test-Path -LiteralPath $dir -PathType Container)) {
+        [System.IO.Directory]::CreateDirectory($dir) | Out-Null
+    }
+    $lf = ($Content -replace "`r`n", "`n")
+    if (-not $lf.EndsWith("`n")) { $lf += "`n" }
+    [System.IO.File]::WriteAllBytes($Path, $utf8NoBom.GetBytes($lf))
+    return $true
+}
+
+# 1. Create .ai-specs/features/ and .ai-workspace/context/
+$specsFeaturesDir = Join-Path $ws ".ai-specs/features"
+$contextDir = Join-Path $ws ".ai-workspace/context"
+[System.IO.Directory]::CreateDirectory($specsFeaturesDir) | Out-Null
+[System.IO.Directory]::CreateDirectory($contextDir) | Out-Null
+
+# 2. Generate .ai-workspace/context/project-policy.json (idempotent unless -Force)
+$policyPath = Join-Path $contextDir "project-policy.json"
+$vcsDeliveryPolicy = if ($CollaborationMode -eq "Solo") {
+    [ordered]@{
+        collaborationMode = "solo-unreviewed"
+        hostCode = "auto-push"
+        aiWorkspace = "shared-repo"
+        aiSpecs = "shared-repo"
+    }
+} else {
+    [ordered]@{
+        collaborationMode = "team-reviewed"
+        hostCode = "manual"
+        aiWorkspace = "auto-push"
+        aiSpecs = "auto-push"
+    }
+}
+$policyDoc = [ordered]@{
+    schemaVersion = "1.0"
+    additionalProductionPatterns = @()
+    vcsDeliveryPolicy = $vcsDeliveryPolicy
+}
+$policyJson = $policyDoc | ConvertTo-Json -Depth 10
+$policyCreated = Write-AiSopUtf8LfFile -Path $policyPath -Content $policyJson -Overwrite:$Force
+
+# 3. Resolve effective policy (includes L2 .ai-stack/stack-policy.json if present)
+$effectivePolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $ws
+$expiresAt = ([DateTimeOffset]::UtcNow.AddMonths(6)).ToString("yyyy-MM")
+$projectName = Split-Path -Leaf $ws
+
+function Get-DefaultContextTemplate {
+    param([string]$FileName)
+    $meta = "<!-- context-meta: expiresAt: $expiresAt -->"
+    switch ($FileName.ToLowerInvariant()) {
+        "readme.md" {
+            return @"
+$meta
+# Project AI Context ($projectName)
+
+This directory holds project-specific engineering context consumed by AI SOP roles on demand.
+
+## Index
+- [project-summary.md](./project-summary.md) — architecture, module layout, and key entry points
+- [coding-style.md](./coding-style.md) — coding standards and hard engineering constraints
+- [project-tooling.md](./project-tooling.md) — build, test, lint, and local verification commands
+- [project-policy.json](./project-policy.json) — production path patterns, risk patterns, and VCS delivery policy
+"@
+        }
+        "project-summary.md" {
+            return @"
+$meta
+# Project Summary ($projectName)
+
+## Overview
+Describe the system responsibilities, top-level modules, and primary runtime entry points.
+
+## Module Layout
+- Document key source directories, boundaries, and data stores here.
+"@
+        }
+        "coding-style.md" {
+            return @"
+$meta
+# Coding Style & Engineering Constraints ($projectName)
+
+## Core Conventions
+- Document language-specific conventions, error handling, concurrency, and logging rules here.
+
+## Review Checkpoints
+- List non-negotiable invariants that design and implementation audits must enforce.
+"@
+        }
+        "project-tooling.md" {
+            return @"
+$meta
+# Project Tooling & Verification ($projectName)
+
+## Build & Compile
+- Document local build commands and required SDK/runtime versions here.
+
+## Automated Tests
+- Document unit, integration, and acceptance test commands here.
+"@
+        }
+        default {
+            $title = [System.IO.Path]::GetFileNameWithoutExtension($FileName)
+            return @"
+$meta
+# $title ($projectName)
+
+Document project-specific guidance for ``$FileName`` here.
+"@
+        }
+    }
+}
+
+$createdFiles = [System.Collections.Generic.List[string]]::new()
+if ($policyCreated) { $createdFiles.Add(".ai-workspace/context/project-policy.json") }
+
+foreach ($cf in @($effectivePolicy.requiredContextFiles)) {
+    if ([string]::IsNullOrWhiteSpace($cf)) { continue }
+    $cfPath = Join-Path $contextDir $cf
+    $resolvedCf = Resolve-PhysicalPathIdentity -Path $cfPath
+    $ctxPrefix = $contextDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $cmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if (-not $resolvedCf.StartsWith($ctxPrefix, $cmp)) {
+        throw "INIT_HOST_CONTEXT_PATH_ESCAPE: $cf"
+    }
+    if (Write-AiSopUtf8LfFile -Path $resolvedCf -Content (Get-DefaultContextTemplate -FileName $cf) -Overwrite:$Force) {
+        $createdFiles.Add(".ai-workspace/context/$cf")
+    }
+}
+
+# 4. Update .gitignore idempotently with required rules for CollaborationMode
+$gitignorePath = Join-Path $ws ".gitignore"
+$gitmodulesPath = Join-Path $ws ".gitmodules"
+$hasAiSopSubmodule = $false
+if (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) {
+    $gmText = [System.IO.File]::ReadAllText($gitmodulesPath)
+    if ($gmText -match '(?m)^\s*path\s*=\s*\.ai-sop\s*$') {
+        $hasAiSopSubmodule = $true
+    }
+}
+
+$requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
+    @(
+        ".ai-workspace/.runtime/",
+        ".ai-specs/.runtime/",
+        ".ai-sop/",
+        ".ai-stack/",
+        ".ai-sop-staging/",
+        ".agents/",
+        ".claude/",
+        ".codex/",
+        ".cursor/",
+        ".github/hooks/ai-sop.json",
+        ".pi/"
+    )
+} else {
+    $teamEntries = [System.Collections.Generic.List[string]]::new()
+    if (-not $hasAiSopSubmodule) {
+        $teamEntries.Add(".ai-sop/")
+    }
+    foreach ($e in @(
+        ".ai-workspace/",
+        ".ai-workspace/.runtime/",
+        ".ai-specs/",
+        ".ai-specs/.runtime/",
+        ".ai-stack/",
+        ".ai-sop-staging/",
+        ".agents/",
+        ".claude/",
+        ".codex/",
+        ".cursor/",
+        ".github/hooks/ai-sop.json",
+        ".pi/"
+    )) {
+        $teamEntries.Add($e)
+    }
+    $teamEntries.ToArray()
+}
+
+$existingLines = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
+    @([System.IO.File]::ReadAllText($gitignorePath) -replace "`r`n", "`n" -split "`n")
+} else {
+    @()
+}
+$existingSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($line in $existingLines) {
+    [void]$existingSet.Add($line.Trim())
+}
+$missingEntries = [System.Collections.Generic.List[string]]::new()
+foreach ($entry in $requiredIgnoreEntries) {
+    if (-not $existingSet.Contains($entry)) {
+        $missingEntries.Add($entry)
+    }
+}
+$gitignoreUpdated = $false
+if ($missingEntries.Count -gt 0) {
+    $baseContent = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
+        ([System.IO.File]::ReadAllText($gitignorePath) -replace "`r`n", "`n").TrimEnd("`n")
+    } else {
+        ""
+    }
+    $appendBlock = @("# AI SOP ($CollaborationMode mode)") + $missingEntries.ToArray()
+    $newContent = if ([string]::IsNullOrEmpty($baseContent)) {
+        ($appendBlock -join "`n") + "`n"
+    } else {
+        $baseContent + "`n`n" + ($appendBlock -join "`n") + "`n"
+    }
+    [System.IO.File]::WriteAllBytes($gitignorePath, $utf8NoBom.GetBytes($newContent))
+    $gitignoreUpdated = $true
+}
+
+Write-Output ([ordered]@{
+    status = "OK"
+    workspaceRoot = $ws
+    collaborationMode = $CollaborationMode
+    specsDirectory = $specsFeaturesDir
+    createdFiles = $createdFiles.ToArray()
+    gitignoreUpdated = $gitignoreUpdated
+    gitignoreAddedCount = $missingEntries.Count
+} | ConvertTo-Json -Depth 6)

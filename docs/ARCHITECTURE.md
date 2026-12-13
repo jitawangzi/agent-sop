@@ -45,7 +45,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - 全进根 Git 不用子模块：标准流程无法跨项目共享真源——否决。
 - 两者都做子模块：项目领域知识没必要跨项目共享，徒增复杂——否决。
 
-**价值**：标准流程 git log 只含流程演进，不含"这个游戏的某功能需求"噪音；核心资产可干净复用。
+**价值**：标准流程 git log 只含流程演进，不含具体业务项目的功能需求噪音；核心资产可干净复用。
 
 ### 决策2：单一真源 + 投影（为什么不复制多份）
 
@@ -80,7 +80,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 **为什么这么设计**：
 - **Owner 1.1**：功能开发先 Claim 归属（`SUPERPOWERS/工具/ownerId`），绑定一个 session。Validate/Complete 消耗 AST 校验的 command grant（one-use）。
-- **生产编辑 guard**：编辑 `src/com|WebRoot|config` 要求 session-bound owner；非生产路径放行。
+- **生产编辑 guard**：按有效策略 `productionPatterns`（默认支持 `src/**`、`<module>/src/**`、`pkg/**`、`config/**` 等）识别生产路径，要求 session-bound owner；同时以 `GOVERNANCE_LAYER_READONLY` 拦截宿主 `.ai-sop/**` 与 `.ai-stack/**` 写入。
 - **双人工批准**：需求(01)+设计(06)必须人工确认 + SHA 锁定，篡改检测。
 
 **为什么用 grant 而非简单 owner 字段**：grant 绑定 AST 校验的 canonical 命令文本（不含变量/管道/重定向），one-use，10 秒过期——防止伪造归属、重放、命令注入。比"owner 字段存在就放行"安全得多。
@@ -138,7 +138,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 ### 决策8：Git submodule + SVN 共存（为什么不用单一 VCS）
 
-**问题**：游戏代码是 SVN 团队共享正式版本控制；SOP 是个人持续优化的核心资产，要 Git 跟踪 + push 到私有远程。两者不能合并（SVN 是团队正式、Git 是个人资产），且 SOP 不能进 SVN（每人 SOP 不同，会污染团队仓库）。
+**问题**：部分团队业务代码使用 SVN 作为共享正式版本控制；SOP 则是持续优化的工程治理资产，需要用 Git 跟踪并推送到远程。两者不能合并（SVN 是团队正式业务代码、Git 是治理资产），且 SOP 不应直接混入业务 SVN 仓库。
 
 **为什么这么设计**：
 - 根目录：SVN 工作副本（业务代码）+ 根 Git（跟踪 SOP 相关 + `.ai-workspace` + gitlink + lock）。
@@ -150,10 +150,10 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 **考虑过的替代**：
 - 全迁 SVN：SOP 是个人 Git 资产，迁 SVN 失去 Git 演进能力——否决。
-- 全迁 Git（游戏代码也 Git）：游戏代码是团队 SVN 正式版本控制，不能擅改——否决。
+- 全迁 Git（业务代码也 Git）：已有团队以 SVN 为业务代码正式版本控制时，不能擅改——否决。
 - SOP vendor 进 SVN：每人不同，污染团队——否决。
 
-**价值**：游戏代码（SVN 团队）和 SOP（Git 个人资产）各自用合适 VCS，互不污染；根 Git 只管 SOP，ignore 游戏；fresh clone 可复现。
+**价值**：业务代码（SVN 团队）和 SOP（Git 治理资产）各自用合适 VCS，互不污染；根 Git 只管 SOP，ignore 业务代码；fresh clone 可复现。
 
 ### 决策9：测试串行默认 + 弹窗抑制（为什么不一味追求并行快）
 
@@ -162,7 +162,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 **为什么这么设计**：
 - `run-all-tests.ps1` 默认串行（时序测试安全），`-Parallel` 可选（快但可能 flake）。
 - 所有测试子进程用 `CreateNoWindow`（不要用 `Start-Process -WindowStyle Hidden`：一旦重定向 stdout，该参数会被忽略，Windows 仍会弹 pwsh 窗口）。
-- deadline 用 env 可覆盖（`SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS`、`SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS`），strong-kill 子进程设宽值。
+- deadline 用 env 可覆盖（`AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS`、`AI_SOP_WORKFLOW_OWNER_DEADLINE_MS`），strong-kill 子进程设宽值。
 
 **考虑过的替代**：
 - 默认全并行：同时放大调度与资源干扰，不利于失败定位——未采用。
@@ -265,7 +265,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 这些是整个架构必须始终成立的约束，违反就是缺陷：
 
 1. **单一真源**：`.ai-sop` 是唯一可编辑标准流程；`.claude/skills`、`.agents/skills` 是投影，手工改被 hash 校验拒绝。
-2. **生产编辑需归属**：编辑 `src/com|WebRoot|config` 必须有 session-bound owner；无归属则拦截。
+2. **生产编辑需归属**：按有效策略识别的源码/工作区写入必须有 session-bound owner；无归属则拦截，`.ai-sop/**` 与 `.ai-stack/**` 在宿主工作区只读保护。
 3. **独立审查隔离**：design-reviewer 必须独立 subagent 派发（不同 session/run ID），禁止内联自审。T3/T4 Complete 必须能在功能目录读到 `07_design_review.md` 且状态为 PASS / PASS_WITH_WARNINGS，审查对象 sha256 与当前 06 一致。
 4. **已批准产物不可篡改**：01/06 批准后 SHA 锁定，改动触发 ValidateTestCoverage 拦截。
 5. **能力准入不静默降级**：未知能力默认 BLOCKED，明确输出缺口，不偷偷降级跑 T3/T4。
@@ -282,7 +282,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 本 SOP 采用**分层 + 单一真源 + 薄适配**架构，核心目标是换 AI 工具时低成本迁移、SOP 不随工具变。
 
 ```
-项目根 (SVN 工作副本 = 游戏代码正式版本控制)
+项目根 (宿主业务代码仓库，Git 或 SVN)
 │
 ├── .ai-sop/                   【标准流程真源】Git submodule(中立名,持续演进核心资产)
 │   ├── skills/ agents/         10 领域角色 + 9 审查角色(真源)
@@ -362,7 +362,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 ### Guard（.ai-sop/scripts/guard-production-edit.ps1）
 - 已接入 Hook 的工作区 FILE_EDIT 需 session-bound owner、关联的 ACTIVE task 及合法 T1/T2/T3/T4；工作区、功能和任务身份必须一致。历史 owner-only 通过 Resume 收编，安全读取与治理专用入口保留各自路由。
 - 新任务默认 T2；T1/T3/T4 Start 需要 UserRequest 并随任务事务保存选择依据，续做保留原档位，改档保留 tierHistory。首次修改前按登记结果回显档位来源和义务，子 Agent 继承同一任务。人工原话属于自报留痕。
-- 手动停用：`.ai-sop/.guard-disabled`、`AI_SOP_SKIP_OWNER_GUARD`（兼容 `SERVER_NEW_SKIP_OWNER_GUARD`）与一次性 token，仅用于人工明确的紧急维护；输出 GUARD_DISABLED / GUARD_DISABLED_FOR_FEATURE，不再称 T1 逃逸。
+- 手动停用：`.ai-sop/.guard-disabled`、`AI_SOP_SKIP_OWNER_GUARD` 与一次性 token，仅用于人工明确的紧急维护；输出 GUARD_DISABLED / GUARD_DISABLED_FOR_FEATURE，不再称 T1 逃逸。
 - 写前保证限于真实接入且识别到的调用；Codex 通过 .codex/hooks.json、Pi 通过 .pi/extensions/ai-sop.js 接入；支持的客户端必须实际启用或信任适配。Complete 仍按任务档位验证，不增设阻止 Agent 正常结束回复的门禁。
 
 ## 六、日常维护操作
@@ -389,7 +389,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - 根仓库：Git（本地，无 remote）+ SVN 工作副本（业务代码正式版本控制）。
 - `.ai-sop`：Git submodule（远程 agent-sop），根 Git 只跟踪 gitlink + lock。
 - `.claude`/`.agents`/`.ai-workspace`：根 Git 普通目录。
-- `.gitignore`：根 Git 只管 SOP 相关，ignore 全部游戏代码。
+- `.gitignore`：Team 模式下根/辅助 Git 忽略业务代码及本地运行时目录；Solo 模式下统一由宿主仓管理上下文与 `.ai-specs/` 并忽略投影与运行时目录。
 - 分发：fresh clone 经 installer `Action=Install` 复现全套 SOP（projection 自动生成）。
 
 ## 八、已知项

@@ -32,19 +32,20 @@ if($AttachmentsManifest){
     $snapshots[$AttachmentsManifest]=$attachmentBytes
     $expected[$AttachmentsManifest]=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($attachmentBytes)).ToLowerInvariant()
 }
-$taskRelative=".ai-workspace/specs/features/$Feature/tasks/$TaskId/task.json"
+$specsRel=Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+$taskRelative="$specsRel/features/$Feature/tasks/$TaskId/task.json"
 [void]$sources.Add($taskRelative)
 $taskPath=Resolve-AiSopReviewChild $WorkspacePath $taskRelative
 $taskBytes=[IO.File]::ReadAllBytes($taskPath)
 $expected[$taskRelative]=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($taskBytes)).ToLowerInvariant()
 $task=[Text.Encoding]::UTF8.GetString($taskBytes).TrimStart([char]0xFEFF)|ConvertFrom-Json -AsHashtable
-$supplement=".ai-workspace/specs/features/$Feature/tasks/$TaskId/evidence.json"
+$supplement="$specsRel/features/$Feature/tasks/$TaskId/evidence.json"
 [void]$sources.Add($supplement)
-if($task.startInputs.inputsRef){[void]$sources.Add('.ai-workspace/specs/.artifacts/inputs/'+$task.startInputs.inputsRef+'.json')}
+if($task.startInputs.inputsRef){[void]$sources.Add("$specsRel/.artifacts/inputs/"+$task.startInputs.inputsRef+'.json')}
 foreach($run in $task.verifications){
     if($run.context.logPath){[void]$sources.Add($run.context.logPath)}
     foreach($report in $run.reportEvidence.reports){if($report.path){[void]$sources.Add($report.path)}}
-    if($run.inputsRef){[void]$sources.Add('.ai-workspace/specs/.artifacts/inputs/'+$run.inputsRef+'.json')}
+    if($run.inputsRef){[void]$sources.Add("$specsRel/.artifacts/inputs/"+$run.inputsRef+'.json')}
 }
 # 旧任务中的不可用引用仍逐项报告；合法引用统一 ./ 和分隔符写法。
 foreach($source in @($sources)){

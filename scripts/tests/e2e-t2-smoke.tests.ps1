@@ -33,12 +33,12 @@ $SchemaRoot = Join-Path $ClaudeRoot "schemas"
 $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
     "e2e-smoke-" + [guid]::NewGuid().ToString("N")
 )
-$env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
-$env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS = "30000"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS = "30000"
+$env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owners"
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "sessions"
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grants"
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transactions"
+$env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS = "30000"
+$env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS = "30000"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 . $SessionScript
@@ -74,7 +74,7 @@ function Get-TestArtifactHash {
 function Write-OwnerDirect {
     # Write a 1.1 SUPERPOWERS owner directly (bypasses grant mechanics).
     param([string]$Feature, [string]$SpecDir, [string]$OwnerId, [string]$SessionKey, [string]$SessionEpochId)
-    [System.IO.Directory]::CreateDirectory($env:SERVER_NEW_WORKFLOW_REGISTRY) | Out-Null
+    [System.IO.Directory]::CreateDirectory($env:AI_SOP_WORKFLOW_REGISTRY) | Out-Null
     $owner = [ordered]@{
         schemaVersion = "1.1"
         feature = $Feature
@@ -95,7 +95,7 @@ function Write-OwnerDirect {
         baseline = "0"
     }
     [System.IO.File]::WriteAllText(
-        (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY ($Feature.ToLowerInvariant() + ".json")),
+        (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY ($Feature.ToLowerInvariant() + ".json")),
         ($owner | ConvertTo-Json -Depth 30), $Utf8NoBom
     )
 }
@@ -136,7 +136,7 @@ try {
     Write-Host "    boundFeature=$($sr.boundFeature) boundWorkflow=$($sr.boundWorkflow) boundOwnerId=$($sr.boundOwnerId) boundSessionEpochId=$($sr.boundSessionEpochId)"
     Write-Host "    sessionEpochId=$($sr.sessionEpochId) workspacePath=$($sr.workspacePath)"
     Write-Host "    expiresAt=$($sr.expiresAt) now=$([DateTimeOffset]::UtcNow.ToString('o'))"
-    Assert-True (Test-Path -LiteralPath (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY "$($featureName.ToLowerInvariant()).json")) `
+    Assert-True (Test-Path -LiteralPath (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY "$($featureName.ToLowerInvariant()).json")) `
         "Owner file should exist."
 
     Write-Host "Step 2: InitApproval" -ForegroundColor Cyan
@@ -249,11 +249,11 @@ try {
     exit 1
 } finally {
     foreach ($name in @(
-        "SERVER_NEW_WORKFLOW_REGISTRY", "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS"
+        "AI_SOP_WORKFLOW_REGISTRY", "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY",
+        "AI_SOP_WORKFLOW_OWNER_DEADLINE_MS",
+        "AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS"
     )) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }

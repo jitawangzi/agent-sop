@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Discover','Status','FollowUps','Recover','Start','Resume','Checkpoint','Suspend','Cancel','Run','RetryEvidence','ReviewImpact','Verify','Complete','ChangeTier','RecordSync','SetApplicability','AddFollowUp','CloseFollowUp','ReopenFollowUp','Changes','SetBaseline','SetCaseScope','InspectRecovery','Join','Delegate','RevokeDelegation')][string]$Operation,
@@ -58,7 +58,8 @@ if ($PSBoundParameters.ContainsKey('Tier') -and -not (Test-AiSopIsValidTaskTier 
 $WorkspacePath = Resolve-PhysicalPathIdentity -Path $WorkspacePath
 if ($CaptureBaseline -and $Operation -ne 'Start') { throw 'CAPTURE_BASELINE_REQUIRES_START: capture before editing; Resume cannot redefine the original inputs' }
 if ($RecheckHistory -and $Operation -ne 'Status') { throw 'HISTORY_RECHECK_REQUIRES_STATUS: use Status with a TaskId or IncludeHistory to select historical tasks' }
-$featuresRoot = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/specs/features'
+$specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+$featuresRoot = Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features"
 if (-not $Feature -and $SpecDirectory) { $Feature = Split-Path -Leaf $SpecDirectory }
 $Feature = Resolve-AiSopFeatureName $WorkspacePath $Feature
 $deploymentWarnings = @(Get-AiSopDeploymentWarnings $WorkspacePath)
@@ -70,7 +71,7 @@ if ($Operation -eq 'FollowUps') {
 }
 if ($Operation -in @('Discover','Status')) {
     $dirs = @(Get-ChildItem -LiteralPath $featuresRoot -Directory -ErrorAction SilentlyContinue | Where-Object { -not $Feature -or $_.Name -ceq $Feature })
-    if ($SpecDirectory -and (Resolve-PhysicalPathIdentity $SpecDirectory) -cne (Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$Feature")) { throw 'TASK_WORKSPACE_MISMATCH' }
+    if ($SpecDirectory -and -not (Test-AiSopCanonicalSpecDirectory -SpecDirectory (Resolve-PhysicalPathIdentity $SpecDirectory) -Feature $Feature -WorkspaceRoot $WorkspacePath)) { throw 'TASK_WORKSPACE_MISMATCH' }
     $items = [Collections.Generic.List[object]]::new()
     $validationContext = New-AiSopValidationContext
     $staleBoundTasks = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
@@ -90,7 +91,7 @@ if ($Operation -in @('Discover','Status')) {
         }
     }
     foreach ($dir in $dirs) {
-        $canonicalDir = Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$($dir.Name)"
+        $canonicalDir = Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features/$($dir.Name)"
         $featureOwner = $null
         if ($Operation -eq 'Discover' -and -not $IncludeHistory -and -not $TaskId) {
             $fOwnerPath = Join-Path (Get-AiSopWorkflowOwnerRegistryRoot -WorkspacePath $WorkspacePath) ($dir.Name.ToLowerInvariant() + '.json')
@@ -127,10 +128,9 @@ if ($Operation -in @('Discover','Status')) {
 }
 if (-not $Feature -and $SpecDirectory) { $Feature = Split-Path -Leaf $SpecDirectory }
 if ($Feature -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?$') { throw 'FEATURE_REQUIRED' }
-if (-not $SpecDirectory) { $SpecDirectory = Join-Path $featuresRoot $Feature }
+if (-not $SpecDirectory) { $SpecDirectory = Resolve-AiSopFeatureSpecDirectory -WorkspaceRoot $WorkspacePath -Feature $Feature }
 $SpecDirectory = Resolve-PhysicalPathIdentity -Path $SpecDirectory
-$canonicalSpec = Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-workspace/specs/features/$Feature"
-if ($SpecDirectory -cne $canonicalSpec) { throw 'TASK_WORKSPACE_MISMATCH' }
+if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $SpecDirectory -Feature $Feature -WorkspaceRoot $WorkspacePath)) { throw 'TASK_WORKSPACE_MISMATCH' }
 $ownerScript = Join-Path $PSScriptRoot 'workflow-owner.ps1'
 $ownerPath = Join-Path (Get-AiSopWorkflowOwnerRegistryRoot -WorkspacePath $WorkspacePath) ($Feature.ToLowerInvariant() + '.json')
 if ($Operation -eq 'InspectRecovery') { Get-AiSopTaskRecoveryDiagnostics $SpecDirectory $TaskId $WorkspacePath $ownerPath -LogTailLines $LogTailLines | ConvertTo-Json -Depth 12; exit 0 }
@@ -306,6 +306,13 @@ if ($junit) {
     $CaseIds = @($junit.cases.id)
 }
 if ($Batch -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$') { throw 'BATCH_ID_INVALID' }
+if ($task.tier -ceq 'T4' -and [string]::IsNullOrWhiteSpace($Profile)) {
+    $t4RunCfg = Get-AiSopVerificationCommandsConfig $WorkspacePath
+    $mappedProfiles = @(Get-AiSopT4MappedProfilesForBatch -ConfigResult $t4RunCfg -Batch $Batch -Kind $Kind)
+    if ($mappedProfiles.Count -gt 0) {
+        throw ("T4_REQUIRED_BATCH_PROFILE_BYPASS: T4 required batch '$Batch' ($Kind) is mapped to named profile(s) [" + ($mappedProfiles -join ', ') + "] in .ai-workspace/context/verification-commands.json; invoke via -Profile instead of ad-hoc command.")
+    }
+}
 & $ownerScript -Operation Validate @ownerArgs -ExecutionAccess | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'TASK_OWNER_INVALID' }
 $runOwner = Read-AiSopWorkflowText $ownerPath | ConvertFrom-Json -AsHashtable
@@ -457,6 +464,10 @@ $process = [Diagnostics.Process]::new()
 $info = $process.StartInfo
 $info.WorkingDirectory=$WorkspacePath; $info.UseShellExecute=$false; $info.CreateNoWindow=$true
 $info.RedirectStandardOutput=$true; $info.RedirectStandardError=$true
+$info.Environment['AI_SOP_WORKSPACE_ROOT'] = $WorkspacePath
+$info.Environment['AI_SOP_FEATURE'] = $Feature
+$info.Environment['AI_SOP_TASK_ID'] = $TaskId
+$info.Environment['AI_SOP_SPEC_DIR'] = $SpecDirectory
 foreach ($arg in $Arguments) { $info.ArgumentList.Add($arg) }
 $started=$false; $finished=$false; $stopwatch=[Diagnostics.Stopwatch]::StartNew()
 $exitObservedAt=$null; $nextHeartbeatAt=30

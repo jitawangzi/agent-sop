@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param()
@@ -306,8 +306,8 @@ $TestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
 )
 $Workspace = Join-Path $TestRoot "workspace"
 $Transcript = Join-Path $TestRoot "transcript.jsonl"
-$PreviousDedupRegistry = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
-$env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup-registry"
+$PreviousDedupRegistry = $env:AI_SOP_HOOK_DEDUP_REGISTRY
+$env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $TestRoot "dedup-registry"
 $AcceptedAt = [DateTimeOffset]::Parse("2026-08-17T08:00:05.000Z")
 $CreatedJunctions = @()
 
@@ -469,7 +469,7 @@ try {
     $corruptPayload.session_id = "claude-corrupt-correlation"
     $correlationFilesBefore = @(
         Get-ChildItem `
-            -LiteralPath (Join-Path $env:SERVER_NEW_HOOK_DEDUP_REGISTRY "correlations") `
+            -LiteralPath (Join-Path $env:AI_SOP_HOOK_DEDUP_REGISTRY "correlations") `
             -Filter "*.json" `
             -ErrorAction SilentlyContinue |
             ForEach-Object { $_.FullName }
@@ -481,7 +481,7 @@ try {
         -AcceptedAt $AcceptedAt | Out-Null
     $correlationRecord = @(
         Get-ChildItem `
-            -LiteralPath (Join-Path $env:SERVER_NEW_HOOK_DEDUP_REGISTRY "correlations") `
+            -LiteralPath (Join-Path $env:AI_SOP_HOOK_DEDUP_REGISTRY "correlations") `
             -Filter "*.json" |
             Where-Object { $_.FullName -notin $correlationFilesBefore }
     )
@@ -502,7 +502,7 @@ try {
 
     # A current correlation key must be read under its own lock and validated
     # before expiry can make it eligible for replacement.
-    $correlationRegistryBefore = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
+    $correlationRegistryBefore = $env:AI_SOP_HOOK_DEDUP_REGISTRY
     try {
         $correlationCorruptCases = @(
             [pscustomobject]@{
@@ -523,7 +523,7 @@ try {
         foreach ($corruptCase in $correlationCorruptCases) {
             $caseRegistry = Join-Path `
                 $TestRoot "correlation-corrupt-$($corruptCase.Name)"
-            $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $caseRegistry
+            $env:AI_SOP_HOOK_DEDUP_REGISTRY = $caseRegistry
             $casePayload = Get-FixturePayload `
                 -Name "claude-session-start.json" `
                 -Workspace $Workspace -Transcript $Transcript
@@ -573,7 +573,7 @@ try {
         # The lazy scavenger must apply the correlation schema to records that
         # are not the current key as well.
         $foreignRegistry = Join-Path $TestRoot "correlation-corrupt-foreign"
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $foreignRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $foreignRegistry
         $foreignPayload = Get-FixturePayload `
             -Name "claude-session-start.json" `
             -Workspace $Workspace -Transcript $Transcript
@@ -617,12 +617,12 @@ try {
             $foreignRecordJson `
             "Correlation scavenger deleted or replaced a corrupt record."
     } finally {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $correlationRegistryBefore
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $correlationRegistryBefore
     }
-    $workingRegistry = $env:SERVER_NEW_HOOK_DEDUP_REGISTRY
+    $workingRegistry = $env:AI_SOP_HOOK_DEDUP_REGISTRY
     $registryBlocker = Join-Path $TestRoot "registry-io-blocker"
     [System.IO.File]::WriteAllText($registryBlocker, "not-a-directory")
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $registryBlocker
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = $registryBlocker
     try {
         $ioPayload = Get-FixturePayload `
             -Name "claude-session-start.json" `
@@ -638,7 +638,7 @@ try {
                     -AcceptedAt $AcceptedAt
             }
     } finally {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $workingRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $workingRegistry
     }
 
     $lifecycleBoundaryPayload = Get-FixturePayload `
@@ -2483,9 +2483,9 @@ try {
     Write-Output "All hook event normalizer tests passed."
 } finally {
     if ($null -eq $PreviousDedupRegistry) {
-        Remove-Item Env:SERVER_NEW_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
+        Remove-Item Env:AI_SOP_HOOK_DEDUP_REGISTRY -ErrorAction SilentlyContinue
     } else {
-        $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = $PreviousDedupRegistry
+        $env:AI_SOP_HOOK_DEDUP_REGISTRY = $PreviousDedupRegistry
     }
     foreach ($junction in $CreatedJunctions) {
         if (Test-Path -LiteralPath $junction) {

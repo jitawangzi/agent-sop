@@ -6,7 +6,7 @@ $entry=Join-Path $scripts 'workflow-task.ps1'
 . (Join-Path $scripts 'guard-production-edit.ps1')
 $root=Join-Path ([IO.Path]::GetTempPath()) ('sop-parallel-'+[guid]::NewGuid().ToString('N'))
 $saved=@{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','AI_SOP_SKIP_OWNER_GUARD','SERVER_NEW_SKIP_OWNER_GUARD','AI_SOP_GUARD_ROOT')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','AI_SOP_SKIP_OWNER_GUARD','AI_SOP_GUARD_ROOT')) { $saved[$key]=[Environment]::GetEnvironmentVariable($key) }
 function Assert($condition,[string]$message) { if (-not $condition) { throw $message } }
 function Fails([scriptblock]$action,[string]$pattern) {
     $failure=''
@@ -48,7 +48,7 @@ function Guard([string]$ws) {
     }
 }
 try {
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:AI_SOP_SKIP_OWNER_GUARD='0'; $env:SERVER_NEW_SKIP_OWNER_GUARD='0'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'; $env:AI_SOP_SKIP_OWNER_GUARD='0'
     # 两个方向都要检查，不能只允许轻档在 T3 之后启动。
     foreach ($pair in @('T1,T1','T1,T2','T2,T1','T2,T2','T3,T1','T3,T2','T1,T3','T2,T3','T4,T1','T4,T2','T1,T4','T2,T4')) {
         $tiers=$pair.Split(','); $a=New-Workspace ($pair.Replace(',','-')+'-a'); $b=New-Workspace ($pair.Replace(',','-')+'-b')

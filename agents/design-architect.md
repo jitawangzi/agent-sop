@@ -11,7 +11,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 
 被派发时：
 - 使用 skill 的 Infrastructure Audit、Safe Change Gate、5-Step Waterfall（含 Step 4.5 决策树深挖）
-- 加载 skill 指定的 context。开始前用 Read 打开 `.ai-workspace/context/coding-style.md`（默认工程规范；06 不得违反）
+- 按单跳插槽加载 `.ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md`（存在即加载，无栈项目静默跳过）与 `.ai-workspace/context/{coding-style,project-summary,defect-checkpoints}.md`（若存在；`coding-style.md` 为默认工程规范，06 不得违反）
 - 产出 02/03/04 过渡草稿与 06_design_contract.md（含 DC/DR/TW 条款）
 - 支持 `[AUDIT-EXEMPT]` 标注
 - 返回给 Superpowers controller，不自己调 workflow-state（门禁由 controller 调）、不 emit Handoff JSON、不写 `.ai-sop/runtime/`

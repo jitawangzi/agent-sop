@@ -9,7 +9,7 @@ description: 证据驱动的 Bug 分诊与根因调试专家。先只读排雷�
 
 ## Portability Rule
 - 本 Skill 仅定义通用的缺陷分诊、根因溯源、反“修表面”纪律与 SOP 衔接方式，**不硬编码具体项目的业务名词、目录结构、框架 API 或错误码**。
-- 宿主的排雷路径、配置表位置、最小复现夹具、日志入口与高频架构陷阱，优先从 `.ai-workspace/context/debugging-playbook.md`（若存在）及 `.ai-workspace/context/README.md` 按需加载。
+- 规则与上下文按单跳插槽加载：优先读取 `.ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md`（存在即加载，无栈项目静默跳过）与 `.ai-workspace/context/{coding-style,project-summary,defect-checkpoints}.md`（若存在），排雷导航与最小复现夹具优先加载 `.ai-workspace/context/debugging-playbook.md`（若存在）及 `.ai-workspace/context/README.md`。
 
 ## Core Iron Laws [CRITICAL]
 1. **先定因，后动刀（No Fixes Without Root Cause）**：在拿到根因证据并完成反向溯源之前，禁止提出“先改一版试试”或修改业务代码。

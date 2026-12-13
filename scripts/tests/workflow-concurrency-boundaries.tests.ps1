@@ -6,7 +6,7 @@ $scripts=Split-Path -Parent $PSScriptRoot;$engine=Split-Path -Parent $scripts
 $root=Join-Path ([IO.Path]::GetTempPath()) ('workflow-boundaries-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($root)|Out-Null
 Remove-Item Env:AI_SOP_INVOCATION_SESSION_ID -ErrorAction SilentlyContinue
-Remove-Item Env:AI_SOP_WORKFLOW_DEADLINE_MS,Env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS -ErrorAction SilentlyContinue
+Remove-Item Env:AI_SOP_WORKFLOW_DEADLINE_MS,Env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS -ErrorAction SilentlyContinue
 foreach($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')){[Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY",(Join-Path $root $kind))}
 function Assert($ok,$message){if(-not $ok){throw $message}}
 function Run([string]$name,[string[]]$arguments){

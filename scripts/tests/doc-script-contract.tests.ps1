@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # Document-Script Contract Tests
 #
@@ -457,6 +457,62 @@ exit 0
             }
         }
     }
+
+    # --- L1 domain-neutrality blacklist gate (skills, agents, workflows, templates, README, SUPERPOWERS_MANUAL) ---
+    $l1BlacklistDirs = @(
+        (Join-Path $SopRoot "skills"),
+        (Join-Path $SopRoot "agents"),
+        (Join-Path $SopRoot "workflows"),
+        (Join-Path $SopRoot "distribution/templates")
+    )
+    $l1BlacklistFiles = @(
+        (Join-Path $SopRoot "README.md"),
+        (Join-Path $SopRoot "SUPERPOWERS_MANUAL.md")
+    )
+    $l1BannedRules = @(
+        @{ Label = '游戏服务端'; Pattern = [regex]::Escape('游戏服务端') },
+        @{ Label = 'logic-audit-game-server.md'; Pattern = [regex]::Escape('logic-audit-game-server.md') },
+        @{ Label = 'SERVER_NEW_'; Pattern = [regex]::Escape('SERVER_NEW_') },
+        @{ Label = 's_buyTotal'; Pattern = [regex]::Escape('s_buyTotal') },
+        @{ Label = '红点'; Pattern = [regex]::Escape('红点') },
+        @{ Label = '跨服'; Pattern = '跨服(?!务)' },
+        @{ Label = 'GameServer'; Pattern = [regex]::Escape('GameServer') },
+        @{ Label = 'CrossServer'; Pattern = [regex]::Escape('CrossServer') },
+        @{ Label = '礼包'; Pattern = [regex]::Escape('礼包') },
+        @{ Label = '抽卡'; Pattern = [regex]::Escape('抽卡') },
+        @{ Label = '策划'; Pattern = [regex]::Escape('策划') },
+        @{ Label = '玩家串行'; Pattern = [regex]::Escape('玩家串行') },
+        @{ Label = '老玩家'; Pattern = [regex]::Escape('老玩家') }
+    )
+    $allBlacklistTargets = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+    foreach ($bd in $l1BlacklistDirs) {
+        if (-not (Test-Path -LiteralPath $bd)) { continue }
+        foreach ($bf in (Get-ChildItem -LiteralPath $bd -Recurse -File)) {
+            $allBlacklistTargets.Add($bf)
+        }
+    }
+    foreach ($singleFile in $l1BlacklistFiles) {
+        if (Test-Path -LiteralPath $singleFile -PathType Leaf) {
+            $allBlacklistTargets.Add((Get-Item -LiteralPath $singleFile))
+        }
+    }
+    foreach ($bf in $allBlacklistTargets) {
+        $bt = Get-Content -LiteralPath $bf.FullName -Raw -ErrorAction SilentlyContinue
+        if ($null -eq $bt) { continue }
+        foreach ($rule in $l1BannedRules) {
+            if ($bt -match $rule.Pattern) {
+                $rel = [IO.Path]::GetRelativePath($SopRoot, $bf.FullName)
+                Assert-Contract "L1 neutrality blacklist: banned term '$($rule.Label)' must not appear in $rel" $false "remove domain-specific or legacy terms from L1 core skills/agents/workflows/templates/docs"
+            }
+        }
+    }
+
+    # --- Root AGENTS.md template budget & 3-layer/VCS policy contract ---
+    $agentsLineCount = (@(($agentsText -replace "`r`n", "`n").TrimEnd("`n") -split "`n")).Count
+    Assert-Contract "AGENTS.md template must stay <= 160 lines and < 10000 chars (actual: $agentsLineCount lines, $($agentsText.Length) chars)" `
+        ($agentsLineCount -le 160 -and $agentsText.Length -lt 10000)
+    Assert-Contract "AGENTS.md template must document .ai-specs/ and vcsDeliveryPolicy (manual / local-commit-only / auto-push)" `
+        ($agentsText -match '\.ai-specs/' -and $agentsText -match 'vcsDeliveryPolicy' -and $agentsText -match 'manual' -and $agentsText -match 'local-commit-only' -and $agentsText -match 'auto-push')
 
     # --- Semantic drift guards: prevent known contradiction phrases from recurring ---
     # These were real drift bugs (single-point fix not propagated). Lock them out so the

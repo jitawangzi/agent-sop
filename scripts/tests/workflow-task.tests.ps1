@@ -7,7 +7,7 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ('sop-task-tests-' + [guid]::NewGui
 $workspace = Join-Path $root 'workspace'
 $spec = Join-Path $workspace '.ai-workspace/specs/features/Example'
 $saved = @{}
-foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','AI_SESSION_ID')) { $saved[$key] = [Environment]::GetEnvironmentVariable($key) }
+foreach ($key in @('AI_SOP_OWNER_REGISTRY','AI_SOP_SESSION_REGISTRY','AI_SOP_COMMAND_GRANT_REGISTRY','AI_SOP_TRANSACTION_REGISTRY','AI_SOP_WORKFLOW_OWNER_DEADLINE_MS','CODEX_SESSION_ID','AI_SESSION_ID')) { $saved[$key] = [Environment]::GetEnvironmentVariable($key) }
 function Assert($condition, $message) { if (-not $condition) { throw $message } }
 function MustFail([scriptblock]$action, [string]$message) {
     $failed = $false
@@ -22,7 +22,7 @@ function Task([string]$op, [string]$id, [hashtable]$extra=@{}) {
 }
 try {
     foreach ($kind in @('OWNER','SESSION','COMMAND_GRANT','TRANSACTION')) { [Environment]::SetEnvironmentVariable("AI_SOP_${kind}_REGISTRY", (Join-Path $root $kind)) }
-    $env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS='15000'
+    $env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS='15000'
     $env:CODEX_SESSION_ID='task-session-a'
     [IO.Directory]::CreateDirectory($spec) | Out-Null
     [IO.Directory]::CreateDirectory((Join-Path $workspace 'src')) | Out-Null

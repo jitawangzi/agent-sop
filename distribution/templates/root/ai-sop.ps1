@@ -7,6 +7,8 @@
 #   pwsh -NoProfile -File ./ai-sop.ps1 Doctor            # env self-check (runs even if .ai-sop missing)
 #   pwsh -NoProfile -File ./ai-sop.ps1 Update            # same as Install but re-generates projections
 #   pwsh -NoProfile -File ./ai-sop.ps1 Verify            # read-only verification
+#   pwsh -NoProfile -File ./ai-sop.ps1 InitHost [-Stack <urlOrPath>] [-StackRef <ref>] [-CollaborationMode Team|Solo] [-Force]
+#   pwsh -NoProfile -File ./ai-sop.ps1 SyncStack [-StackRef <ref>]
 #   pwsh -NoProfile -File ./ai-sop.ps1 Status -Feature X # feature gate/phase status
 #
 # New users: run 'Doctor' first (works even before .ai-sop submodule is initialized).
@@ -14,8 +16,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Position=0)]
-    [ValidateSet("Install", "Doctor", "Update", "Verify", "Status", "Task", "Inputs", "Preflight", "Help", "")]
+    [ValidateSet("Install", "Doctor", "Update", "Verify", "InitHost", "SyncStack", "Status", "Task", "Inputs", "Preflight", "Help", "")]
     [string]$Action = "Help",
+
+    [string]$Stack = "",
+    [string]$StackRef = "",
+    [ValidateSet("Team", "Solo")]
+    [string]$CollaborationMode = "Team",
+    [switch]$Force,
 
     [string]$Feature = "",
     [string]$SpecDirectory = "",
@@ -210,6 +218,153 @@ function Invoke-Installer {
     exit $code
 }
 
+# --- Refresh 3-layer projections (.ai-sop -> .ai-stack -> .ai-workspace) ---
+function Invoke-RefreshThreeLayerProjections {
+    $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
+    $coreScript = Join-Path $sopRoot "distribution/install-ai-sop-core.ps1"
+    $manifestPath = Join-Path $sopRoot "distribution/project-manifest.json"
+    if (-not (Test-Path -LiteralPath $coreScript -PathType Leaf) -or -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        throw "AI_SOP_ENGINE_INCOMPLETE: .ai-sop/distribution/install-ai-sop-core.ps1 or project-manifest.json missing."
+    }
+    . $coreScript
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $changed = Invoke-AiSopGenerateProjections -WorkspaceRoot $WorkspaceRoot -Manifest $manifest -SopRoot $sopRoot
+    Write-Host ("Refreshed 3-layer projections ({0} item(s))." -f @($changed).Count) -ForegroundColor Cyan
+}
+
+# --- InitHost ---
+function Invoke-InitHost {
+    $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
+    $genericInit = Join-Path $sopRoot "scripts/init-host-generic.ps1"
+    if (-not (Test-Path -LiteralPath $genericInit -PathType Leaf)) {
+        Write-Host "InitHost requires .ai-sop/scripts/init-host-generic.ps1. Run './ai-sop.ps1 Install' first." -ForegroundColor Red
+        exit 1
+    }
+    . (Join-Path $sopRoot "scripts/path-identity.ps1")
+    $wsPhys = Resolve-PhysicalPathIdentity -Path $WorkspaceRoot
+
+    if (-not [string]::IsNullOrWhiteSpace($Stack)) {
+        $stackDir = Join-Path $wsPhys ".ai-stack"
+        if (Test-Path -LiteralPath $stackDir) {
+            if ($Force) {
+                Remove-Item -LiteralPath $stackDir -Recurse -Force
+            }
+        }
+        if (-not (Test-Path -LiteralPath $stackDir)) {
+            Write-Host "Cloning stack layer from '$Stack' into .ai-stack..." -ForegroundColor Cyan
+            & git clone $Stack $stackDir 2>&1 | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "InitHost failed: git clone of stack '$Stack' exited with $LASTEXITCODE." -ForegroundColor Red
+                exit 1
+            }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+            & git -C $stackDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "InitHost failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+                exit 1
+            }
+        }
+    }
+
+    $stackInitCandidates = @(
+        (Join-Path $wsPhys ".ai-stack/scripts/init-host.ps1"),
+        (Join-Path $wsPhys ".ai-stack/scripts/init-host-stack.ps1")
+    )
+    $stackInit = $null
+    foreach ($candidate in $stackInitCandidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            $stackInit = $candidate
+            break
+        }
+    }
+
+    $stackInitRan = $false
+    if (-not [string]::IsNullOrWhiteSpace($stackInit)) {
+        $physStackRoot = Resolve-PhysicalPathIdentity -Path (Join-Path $wsPhys ".ai-stack")
+        $physStackInit = Resolve-PhysicalPathIdentity -Path $stackInit
+        $cmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        $stackPrefix = $physStackRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+        if (-not $physStackInit.StartsWith($stackPrefix, $cmp)) {
+            Write-Host "InitHost failed: STACK_INIT_PATH_ESCAPE ($stackInit resolves outside .ai-stack)." -ForegroundColor Red
+            exit 1
+        }
+        & $physStackInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:$Force
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $stackInitRan = $true
+    }
+
+    # Backfill missing generic files and .gitignore idempotently; do not overwrite stack-generated templates.
+    & $genericInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:($Force -and -not $stackInitRan)
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Invoke-RefreshThreeLayerProjections
+    Write-Host "InitHost completed (CollaborationMode=$CollaborationMode)." -ForegroundColor Green
+    exit 0
+}
+
+# --- SyncStack ---
+function Invoke-SyncStack {
+    $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
+    $stackDir = Join-Path $WorkspaceRoot ".ai-stack"
+    if (-not (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
+        Write-Host "SyncStack failed: .ai-stack is not initialized as a Git repository. Run './ai-sop.ps1 InitHost -Stack <urlOrPath>' first." -ForegroundColor Red
+        exit 1
+    }
+
+    # Verify .ai-stack working tree is clean
+    $porcelain = (& git -C $stackDir status --porcelain 2>&1) | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "SyncStack failed: unable to inspect .ai-stack git status." -ForegroundColor Red
+        exit 1
+    }
+    if (-not [string]::IsNullOrWhiteSpace($porcelain)) {
+        Write-Host "STACK_DIRTY: .ai-stack has uncommitted changes; clean or discard local edits before SyncStack." -ForegroundColor Red
+        exit 1
+    }
+
+    # Fetch from remotes when configured
+    $remotes = (& git -C $stackDir remote 2>&1) | Out-String
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
+        & git -C $stackDir fetch --all --tags --prune 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "SyncStack failed: git fetch in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+            exit 1
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+        & git -C $stackDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "SyncStack failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+            exit 1
+        }
+    }
+
+    # Gracefully handle detached HEAD vs attached branch
+    $null = & git -C $stackDir symbolic-ref -q HEAD 2>&1
+    $isAttached = ($LASTEXITCODE -eq 0)
+    if ($isAttached) {
+        $null = & git -C $stackDir rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            & git -C $stackDir pull --ff-only 2>&1 | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "SyncStack failed: git pull --ff-only in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+                exit 1
+            }
+        } else {
+            Write-Host "SyncStack: .ai-stack branch has no upstream tracking branch; keeping current HEAD." -ForegroundColor Yellow
+        }
+    } else {
+        $headSha = ((& git -C $stackDir rev-parse --short HEAD 2>&1) | Out-String).Trim()
+        Write-Host "SyncStack: .ai-stack is in detached HEAD state ($headSha); skipping git pull and refreshing projections." -ForegroundColor Yellow
+    }
+
+    Invoke-RefreshThreeLayerProjections
+    Write-Host "SyncStack completed." -ForegroundColor Green
+    exit 0
+}
+
 # --- Help ---
 function Show-Help {
     Write-Host @"
@@ -220,6 +375,10 @@ Usage:
 
 Actions:
   Install    Initialize submodule + generate projections + self-check.
+  InitHost   Initialize host workspace (.ai-specs, context, project-policy.json, .gitignore, optional .ai-stack).
+             -Stack <urlOrPath> -StackRef <ref> -CollaborationMode Team|Solo -Force
+  SyncStack  Verify .ai-stack is clean, sync ref/upstream (detached HEAD safe), and refresh 3-layer projections.
+             -StackRef <ref>
   Doctor     Environment self-check (runs even if .ai-sop not initialized).
   Update     Re-generate projections (same as Install).
   Verify     Read-only verification of projections vs lock.
@@ -262,7 +421,7 @@ Options:
   -IncludeHistory         Include completed/cancelled tasks without pending follow-ups.
   -RecheckHistory         Status only: explicitly compare historical evidence with current inputs; never reopen tasks.
   -Feature <Name>         Feature name (for Status).
-  -SpecDirectory <path>   Spec dir (default: .ai-workspace/specs/features/<Feature>).
+  -SpecDirectory <path>   Spec dir (default: .ai-specs/features/<Feature> or .ai-workspace/specs/features/<Feature>).
 
 New users: run 'Doctor' first, then 'Install'.
 "@
@@ -297,6 +456,8 @@ switch ($Action) {
     "Install" { Invoke-Installer -Mode "Install" }
     "Update" { Invoke-Installer -Mode "Update" }
     "Verify" { Invoke-Installer -Mode "Verify" }
+    "InitHost" { Invoke-InitHost }
+    "SyncStack" { Invoke-SyncStack }
     "Status" { Invoke-Status -FeatureName $Feature -SpecDir $SpecDirectory }
     "Help" { Show-Help }
     default { Show-Help }

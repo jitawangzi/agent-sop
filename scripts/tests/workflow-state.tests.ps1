@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param()
 
 $ErrorActionPreference = "Stop"
@@ -18,17 +18,17 @@ $DesignPath = Join-Path $FeatureRoot "06_design_contract.md"
 $TestPlanPath = Join-Path $FeatureRoot "05_test_plan.md"
 $CoveragePath = Join-Path $FeatureRoot "05_test_coverage.json"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-$env:SERVER_NEW_WORKFLOW_REGISTRY = Join-Path $TestRoot "owner-registry"
+$env:AI_SOP_WORKFLOW_REGISTRY = Join-Path $TestRoot "owner-registry"
 [System.IO.Directory]::CreateDirectory((Join-Path $TestRoot "build/classes")) | Out-Null
-$env:SERVER_NEW_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "session-registry"
-$env:SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grant-registry"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transaction-registry"
-$env:SERVER_NEW_WORKFLOW_OWNER_WORKFLOW = "CUSTOM_SKILLS"
-$env:SERVER_NEW_WORKFLOW_OWNER_AGENT = "COPILOT"
-$env:SERVER_NEW_WORKFLOW_OWNER_ID = "feature-run"
+$env:AI_SOP_WORKFLOW_SESSION_REGISTRY = Join-Path $TestRoot "session-registry"
+$env:AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY = Join-Path $TestRoot "grant-registry"
+$env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY = Join-Path $TestRoot "transaction-registry"
+$env:AI_SOP_WORKFLOW_OWNER_WORKFLOW = "CUSTOM_SKILLS"
+$env:AI_SOP_WORKFLOW_OWNER_AGENT = "COPILOT"
+$env:AI_SOP_WORKFLOW_OWNER_ID = "feature-run"
 $env:AI_SOP_WORKFLOW_DEADLINE_MS = "10000"
-$env:SERVER_NEW_WORKFLOW_TRANSACTION_DEADLINE_MS = "10000"
-$env:SERVER_NEW_WORKFLOW_OWNER_DEADLINE_MS = "10000"
+$env:AI_SOP_WORKFLOW_TRANSACTION_DEADLINE_MS = "10000"
+$env:AI_SOP_WORKFLOW_OWNER_DEADLINE_MS = "10000"
 . $SessionScriptPath
 . $GrantScriptPath
 
@@ -300,10 +300,10 @@ function Write-TestLegacyOwner {
     )
 
     [System.IO.Directory]::CreateDirectory($SpecDirectory) | Out-Null
-    [System.IO.Directory]::CreateDirectory($env:SERVER_NEW_WORKFLOW_REGISTRY) |
+    [System.IO.Directory]::CreateDirectory($env:AI_SOP_WORKFLOW_REGISTRY) |
         Out-Null
     Write-TestJson `
-        -Path (Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY (
+        -Path (Join-Path $env:AI_SOP_WORKFLOW_REGISTRY (
             $Feature.ToLowerInvariant() + ".json"
         )) `
         -Value ([ordered]@{
@@ -1278,7 +1278,7 @@ function Assert-ReadEntrypointsRecoverTransactions {
         Out-Null
 
     $corruptJournalPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) "read-corrupt.json"
     [System.IO.File]::WriteAllText(
         $corruptJournalPath,
@@ -1294,7 +1294,7 @@ function Assert-ReadEntrypointsRecoverTransactions {
 
     $indeterminateTargetPath = Join-Path $TestRoot "read-indeterminate-owner.json"
     $currentOwner = Get-Content -LiteralPath (
-        Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY "example.json"
+        Join-Path $env:AI_SOP_WORKFLOW_REGISTRY "example.json"
     ) -Raw | ConvertFrom-Json -AsHashtable -DateKind String
     $afterOwner = $currentOwner |
         ConvertTo-Json -Depth 30 |
@@ -1308,7 +1308,7 @@ function Assert-ReadEntrypointsRecoverTransactions {
         $Utf8NoBom
     )
     $indeterminateJournalPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) "read-indeterminate.json"
     Write-AiSopWorkflowTransactionJournal `
         -JournalPath $indeterminateJournalPath `
@@ -1343,7 +1343,7 @@ function Assert-ReadEntrypointsRecoverTransactions {
     [System.IO.File]::Delete($indeterminateTargetPath)
 
     $timeoutJournalPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) "read-timeout.json"
     [System.IO.File]::WriteAllText(
         $timeoutJournalPath,
@@ -1403,10 +1403,10 @@ try {
         -Agent COPILOT `
         -OwnerId "feature-run"
     [System.IO.Directory]::CreateDirectory(
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) | Out-Null
     $corruptRecoveryPath = Join-Path (
-        $env:SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY
+        $env:AI_SOP_WORKFLOW_TRANSACTION_REGISTRY
     ) "must-recover-first.json"
     [System.IO.File]::WriteAllText(
         $corruptRecoveryPath,
@@ -1420,7 +1420,7 @@ try {
         throw "Recovery failure allowed workflow-state mutation side effects."
     }
     [System.IO.File]::Delete($corruptRecoveryPath)
-    $ownerRegistryPath = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY "example.json"
+    $ownerRegistryPath = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY "example.json"
     $validOwnerJson = [System.IO.File]::ReadAllText($ownerRegistryPath)
     $wrongWorkspaceOwner = $validOwnerJson | ConvertFrom-Json
     $wrongWorkspaceOwner.specDirectory = Join-Path (
@@ -1516,11 +1516,11 @@ try {
     $externalApproval.requirement.artifact = "01_server_rules.md"
     Write-TestJson -Path $ApprovalPath -Value $externalApproval
 
-    $env:SERVER_NEW_WORKFLOW_OWNER_ID = "other-run"
+    $env:AI_SOP_WORKFLOW_OWNER_ID = "other-run"
     Assert-Fails -Message "Runtime mutations require the active workflow owner identity." -Action {
         & $ScriptPath -Operation ResetApproval -Path $ApprovalPath -Gate design
     }
-    $env:SERVER_NEW_WORKFLOW_OWNER_ID = "feature-run"
+    $env:AI_SOP_WORKFLOW_OWNER_ID = "feature-run"
 
     $techRuntimePath = Join-Path $TestRoot "tech-runtime.json"
     & $ScriptPath -Operation InitRuntime -Path $techRuntimePath -Feature "Example" `
@@ -1729,8 +1729,8 @@ try {
     }
 
     $standaloneAuditRuntimePath = Join-Path $TestRoot "standalone-audit-runtime.json"
-    $savedOwnerId = $env:SERVER_NEW_WORKFLOW_OWNER_ID
-    $env:SERVER_NEW_WORKFLOW_OWNER_ID = ""
+    $savedOwnerId = $env:AI_SOP_WORKFLOW_OWNER_ID
+    $env:AI_SOP_WORKFLOW_OWNER_ID = ""
     & $ScriptPath -Operation InitRuntime -Path $standaloneAuditRuntimePath -Feature "StandaloneClassAudit" `
         -SpecDirectory $TestRoot -TaskType AUDIT_ONLY -RunId "standalone-audit-run" `
         -AuditFixPolicy REPORT_ONLY -StandaloneStages IMPLEMENTATION_AUDIT | Out-Null
@@ -1740,7 +1740,7 @@ try {
         New-Handoff -RunId "standalone-audit-run" -Status PASS `
             -Result PASS -RecommendedPhase DONE
     )
-    $env:SERVER_NEW_WORKFLOW_OWNER_ID = $savedOwnerId
+    $env:AI_SOP_WORKFLOW_OWNER_ID = $savedOwnerId
 
     $repairRuntimePath = Join-Path $TestRoot "repair-runtime.json"
     & $ScriptPath -Operation InitRuntime -Path $repairRuntimePath -Feature "Example" `
@@ -2101,7 +2101,7 @@ try {
         catch [IO.IOException]{if(($_.Exception.GetBaseException().HResult -band 0xffff) -in @(11,32,33)){return $true};throw}
         finally{if($probe){$probe.Dispose()}}
     }
-    $ownerLockPath=Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY 'example.json.lock'
+    $ownerLockPath=Join-Path $env:AI_SOP_WORKFLOW_REGISTRY 'example.json.lock'
     $staleLock=[IO.File]::Open($ownerLockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None);$staleLock.Dispose()
     if(Test-OwnerLockBusy $ownerLockPath){throw 'An existing unheld lock was reported busy'}
     $heldProbe=[IO.File]::Open($ownerLockPath,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
@@ -2139,7 +2139,7 @@ try {
             -RedirectStandardError $stateRaceErr `
             -PassThru
 
-        $ownerLockPath = Join-Path $env:SERVER_NEW_WORKFLOW_REGISTRY "example.json.lock"
+        $ownerLockPath = Join-Path $env:AI_SOP_WORKFLOW_REGISTRY "example.json.lock"
         $ownerLockObserved = $false
         for ($attempt = 0; $attempt -lt 100; $attempt++) {
             if ($stateRaceProcess.HasExited) { throw "State mutation exited before acquiring lock: $($stateRaceProcess.ExitCode)" }
@@ -3476,7 +3476,7 @@ try {
     $regTamperFeature = "RegistryTamperFeature"
     $regTamperSpec = Join-Path $TestRoot ".ai-workspace/specs/features/$regTamperFeature"
     [System.IO.Directory]::CreateDirectory($regTamperSpec) | Out-Null
-    $regDir = $env:SERVER_NEW_WORKFLOW_REGISTRY
+    $regDir = $env:AI_SOP_WORKFLOW_REGISTRY
     $regFile = Join-Path $regDir ($regTamperFeature.ToLowerInvariant() + ".json")
     [System.IO.File]::WriteAllText($regFile, '{"schemaVersion":"1.1","feature":"' + $regTamperFeature + '","baseline":"1111111111111111111111111111111111111111","activeOwner":{"workflow":"SUPERPOWERS","agent":"ANTIGRAVITY","ownerId":"ag-1","assignedAt":"2026-08-27T00:00:00Z","deadlineUtc":"2026-08-28T00:00:00Z","sessionKey":"s1","targetPaths":[]},"ownerHistory":[],"auditTrail":[]}', $Utf8NoBom)
     
@@ -4666,10 +4666,10 @@ Then:
     Write-Output "All workflow state tests passed."
 } finally {
     foreach ($name in @(
-        "SERVER_NEW_WORKFLOW_REGISTRY",
-        "SERVER_NEW_WORKFLOW_SESSION_REGISTRY",
-        "SERVER_NEW_WORKFLOW_COMMAND_GRANT_REGISTRY",
-        "SERVER_NEW_WORKFLOW_TRANSACTION_REGISTRY"
+        "AI_SOP_WORKFLOW_REGISTRY",
+        "AI_SOP_WORKFLOW_SESSION_REGISTRY",
+        "AI_SOP_WORKFLOW_COMMAND_GRANT_REGISTRY",
+        "AI_SOP_WORKFLOW_TRANSACTION_REGISTRY"
     )) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }

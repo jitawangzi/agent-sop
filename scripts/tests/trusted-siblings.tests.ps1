@@ -52,10 +52,10 @@ foreach ($name in @(
     "AI_SOP_SESSION_REGISTRY",
     "AI_SOP_COMMAND_GRANT_REGISTRY",
     "AI_SOP_TRANSACTION_REGISTRY",
-    "SERVER_NEW_HOOK_DEDUP_REGISTRY",
-    "SERVER_NEW_HOOK_CORRELATION_REGISTRY",
+    "AI_SOP_HOOK_DEDUP_REGISTRY",
+    "AI_SOP_HOOK_CORRELATION_REGISTRY",
     "AI_SOP_SKIP_OWNER_GUARD",
-    "SERVER_NEW_SKIP_OWNER_GUARD"
+    "AI_SOP_SKIP_OWNER_GUARD"
 )) {
     $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name)
 }
@@ -91,10 +91,10 @@ try {
     $env:AI_SOP_SESSION_REGISTRY = Join-Path $RegistryRoot "sessions"
     $env:AI_SOP_COMMAND_GRANT_REGISTRY = Join-Path $RegistryRoot "grants"
     $env:AI_SOP_TRANSACTION_REGISTRY = Join-Path $RegistryRoot "transactions"
-    $env:SERVER_NEW_HOOK_DEDUP_REGISTRY = Join-Path $RegistryRoot "dedup"
-    $env:SERVER_NEW_HOOK_CORRELATION_REGISTRY = Join-Path $RegistryRoot "correlation"
+    $env:AI_SOP_HOOK_DEDUP_REGISTRY = Join-Path $RegistryRoot "dedup"
+    $env:AI_SOP_HOOK_CORRELATION_REGISTRY = Join-Path $RegistryRoot "correlation"
     $env:AI_SOP_SKIP_OWNER_GUARD = "0"
-    $env:SERVER_NEW_SKIP_OWNER_GUARD = "0"
+    $env:AI_SOP_SKIP_OWNER_GUARD = "0"
 
     $configPath = Join-Path $Workspace ".ai-workspace/trusted-siblings.local.json"
     $now = [DateTimeOffset]::UtcNow

@@ -165,7 +165,7 @@
         },
         "persistenceMethod": {
           "type": "string",
-          "description": "E.g., updateAirData, update(player), saveCommonShop"
+          "description": "E.g., updateRecord, saveEntity, persistOrder"
         },
         "details": {
           "type": "string"

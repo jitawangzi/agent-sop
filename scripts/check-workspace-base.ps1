@@ -11,6 +11,8 @@
 [CmdletBinding()]
 param(
     [string]$WorkspaceRoot = (Get-Location).Path,
+    [ValidateSet("Syntax", "Contract", "All")]
+    [string]$Mode = "All",
     [switch]$SkipVerify
 )
 
@@ -33,6 +35,7 @@ function Add-BaseCheck {
 }
 
 # --- 1. PowerShell AST check ---
+if ($Mode -in @("Syntax", "All")) {
 $psFiles = [System.Collections.Generic.List[string]]::new()
 $rootEntry = Join-Path $ws "ai-sop.ps1"
 if (Test-Path -LiteralPath $rootEntry -PathType Leaf) {
@@ -59,8 +62,10 @@ if ($astFailures.Count -gt 0) {
 } else {
     Add-BaseCheck "PowerShell AST" $true "$($psFiles.Count) script(s) parsed cleanly"
 }
+}
 
 # --- 2. JSON & JSON Schema check ---
+if ($Mode -in @("Contract", "All")) {
 $jsonFailures = [System.Collections.Generic.List[string]]::new()
 $jsonChecked = 0
 $schemaMap = @{
@@ -256,7 +261,7 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
             $metaWarnings.Add("$relCtx missing context-meta expiresAt")
         }
 
-        if ($metaBody -match '\banchors:\s*([^\s]+)') {
+        if ($metaBody -match '\banchors:\s*(.+?)(?=\s+[A-Za-z][A-Za-z0-9_-]*:|$)') {
             $rawAnchors = $Matches[1].Trim()
             foreach ($token in ($rawAnchors -split ',')) {
                 $anchorRel = $token.Trim()
@@ -308,6 +313,7 @@ if (-not $SkipVerify) {
     } else {
         Add-BaseCheck "Installer Verify" $true "WARN: skipped (tools/ai-sop/install-ai-sop.ps1 or lockfile absent)"
     }
+}
 }
 
 # Report

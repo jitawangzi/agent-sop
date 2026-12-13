@@ -50,8 +50,8 @@
     {
       "source": "distribution/templates/root/ai-sop.ps1",
       "target": "ai-sop.ps1",
-      "sourceBlobSha256": "4c4d246cd7c8b0a420b2dbb0bf3f63c341c1090af5737e03d958051d1be82439",
-      "targetSha256": "4c4d246cd7c8b0a420b2dbb0bf3f63c341c1090af5737e03d958051d1be82439",
+      "sourceBlobSha256": "3e4524f3e06e7feeb40620ede2a7c0c38183d84edd88aa4dc3a467d24850c9fd",
+      "targetSha256": "3e4524f3e06e7feeb40620ede2a7c0c38183d84edd88aa4dc3a467d24850c9fd",
       "legacySha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"

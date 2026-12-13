@@ -140,7 +140,7 @@ function Get-AiSopDispatcherDenyReason {
             return "$prefix 本机 .ai-workspace/trusted-siblings.local.json 格式无效、包含文件系统根或与当前 SOP 工作区/注册表重叠，已按 fail-closed 拦截。请由人工修正或移除该配置后重试，禁止 AI 自动修改治理配置。"
         }
         'GOVERNANCE_LAYER_READONLY' {
-            return "$prefix 宿主工作区下的 .ai-sop/ 与 .ai-stack/ 属于只读治理层，禁止在宿主项目中直接修改（即使持有活跃任务锁）。请在上游 agent-sop 或技术栈仓库中修改并通过 ./ai-sop.ps1 SyncStack 或安装器升级；仅人工紧急维护可通过环境变量显式覆盖。"
+            return "$prefix 宿主工作区下的 .ai-sop/ 与 .ai-stack/ 属于只读治理层，禁止在宿主项目中直接修改（即使持有活跃任务锁）。请在上游 agent-sop 或技术栈仓库中修改并通过 ./ai-sop.ps1 SyncStack 或安装器升级；仅人工紧急维护可通过环境变量 AI_SOP_SKIP_OWNER_GUARD=1 显式覆盖。"
         }
         "WORKFLOW_TRANSACTION_INDETERMINATE" {
             $journalPath = ""

@@ -7,6 +7,7 @@
 #   pwsh -NoProfile -File ./ai-sop.ps1 Doctor            # env self-check (runs even if .ai-sop missing)
 #   pwsh -NoProfile -File ./ai-sop.ps1 Update            # same as Install but re-generates projections
 #   pwsh -NoProfile -File ./ai-sop.ps1 Verify            # read-only verification
+#   pwsh -NoProfile -File ./ai-sop.ps1 Check             # workspace syntax/schema/links/context-meta check
 #   pwsh -NoProfile -File ./ai-sop.ps1 InitHost [-Stack <urlOrPath>] [-StackRef <ref>] [-CollaborationMode Team|Solo] [-Force]
 #   pwsh -NoProfile -File ./ai-sop.ps1 SyncStack [-StackRef <ref>]
 #   pwsh -NoProfile -File ./ai-sop.ps1 Status -Feature X # feature gate/phase status
@@ -16,7 +17,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position=0)]
-    [ValidateSet("Install", "Doctor", "Update", "Verify", "InitHost", "SyncStack", "Status", "Task", "Inputs", "Preflight", "Help", "")]
+    [ValidateSet("Install", "Doctor", "Update", "Verify", "Check", "InitHost", "SyncStack", "Status", "Task", "Inputs", "Preflight", "Help", "")]
     [string]$Action = "Help",
 
     [string]$Stack = "",
@@ -24,6 +25,9 @@ param(
     [ValidateSet("Team", "Solo")]
     [string]$CollaborationMode = "Team",
     [switch]$Force,
+    [ValidateSet("Syntax", "Contract", "All")]
+    [string]$Mode = "All",
+    [switch]$SkipVerify,
 
     [string]$Feature = "",
     [string]$SpecDirectory = "",
@@ -245,12 +249,14 @@ function Invoke-InitHost {
 
     if (-not [string]::IsNullOrWhiteSpace($Stack)) {
         $stackDir = Join-Path $wsPhys ".ai-stack"
-        if (Test-Path -LiteralPath $stackDir) {
+        $stackAlreadyExists = Test-Path -LiteralPath $stackDir
+        if ($stackAlreadyExists) {
             if ($Force) {
                 Remove-Item -LiteralPath $stackDir -Recurse -Force
+                $stackAlreadyExists = $false
             }
         }
-        if (-not (Test-Path -LiteralPath $stackDir)) {
+        if (-not $stackAlreadyExists) {
             Write-Host "Cloning stack layer from '$Stack' into .ai-stack..." -ForegroundColor Cyan
             & git clone $Stack $stackDir 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) {
@@ -259,6 +265,25 @@ function Invoke-InitHost {
             }
         }
         if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+            if ($stackAlreadyExists) {
+                $porcelain = (& git -C $stackDir status --porcelain 2>&1) | Out-String
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "InitHost failed: unable to inspect existing .ai-stack git status." -ForegroundColor Red
+                    exit 1
+                }
+                if (-not [string]::IsNullOrWhiteSpace($porcelain)) {
+                    Write-Host "STACK_DIRTY: existing .ai-stack has uncommitted changes; clean local edits or use -Force / SyncStack -StackRef '$StackRef'." -ForegroundColor Red
+                    exit 1
+                }
+                $remotes = (& git -C $stackDir remote 2>&1) | Out-String
+                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
+                    & git -C $stackDir fetch --all --tags --prune 2>&1 | ForEach-Object { Write-Host $_ }
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Host "InitHost failed: git fetch in existing .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+                        exit 1
+                    }
+                }
+            }
             & git -C $stackDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) {
                 Write-Host "InitHost failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
@@ -299,6 +324,20 @@ function Invoke-InitHost {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Invoke-RefreshThreeLayerProjections
+
+    $postDoctor = Join-Path $wsPhys ".ai-sop/scripts/doctor.ps1"
+    $docCode = 0
+    if (Test-Path -LiteralPath $postDoctor -PathType Leaf) {
+        Write-Host ""
+        Write-Host "=== Post-InitHost self-check ===" -ForegroundColor Cyan
+        & $postDoctor
+        $docCode = $LASTEXITCODE
+        if ($null -eq $docCode) { $docCode = 0 }
+    }
+    if ($docCode -ne 0) {
+        Write-Host "InitHost completed scaffolding, but Doctor self-check reported failures (exit $docCode)." -ForegroundColor Red
+        exit $docCode
+    }
     Write-Host "InitHost completed (CollaborationMode=$CollaborationMode)." -ForegroundColor Green
     exit 0
 }
@@ -382,6 +421,8 @@ Actions:
   Doctor     Environment self-check (runs even if .ai-sop not initialized).
   Update     Re-generate projections (same as Install).
   Verify     Read-only verification of projections vs lock.
+  Check      Run generic workspace check (PS AST, JSON Schema, Markdown links/#anchors, context-meta anchors, Verify).
+             -Mode Syntax|Contract|All -SkipVerify
   Status     Show task, ownership, execution evidence and suggested next action.
              -LogTailLines <1..200> optionally reads the last 32 KiB of each unfinished run log.
   Inputs     Read-only scan statistics, large inputs and inclusion/exclusion rules.
@@ -456,6 +497,12 @@ switch ($Action) {
     "Install" { Invoke-Installer -Mode "Install" }
     "Update" { Invoke-Installer -Mode "Update" }
     "Verify" { Invoke-Installer -Mode "Verify" }
+    "Check" {
+        $checkScript = Join-Path $WorkspaceRoot '.ai-sop/scripts/check-workspace-base.ps1'
+        if (-not [IO.File]::Exists($checkScript)) { throw 'CHECK_ENGINE_MISSING: update .ai-sop engine before running Check.' }
+        & $checkScript -WorkspaceRoot $WorkspaceRoot -Mode $Mode -SkipVerify:$SkipVerify
+        exit $LASTEXITCODE
+    }
     "InitHost" { Invoke-InitHost }
     "SyncStack" { Invoke-SyncStack }
     "Status" { Invoke-Status -FeatureName $Feature -SpecDir $SpecDirectory }

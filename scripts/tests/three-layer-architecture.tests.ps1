@@ -181,6 +181,24 @@ try {
     Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsPolicy 'WebRoot/a.jsp') -WorkspaceRoot $wsPolicy) 'L2 WebRoot pattern must apply in Guard'
     Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsPolicy 'proto/msg.proto') -WorkspaceRoot $wsPolicy) 'L3 proto pattern must apply in Guard'
 
+    # 2b. project-policy.json fail-closed on empty/all-invalid productionPatterns + schema minItems: 1
+    $wsEmptyProd = Join-Path $TestRoot 'ws-empty-prod'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsEmptyProd '.ai-workspace/context')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsEmptyProd '.ai-workspace/context/project-policy.json') (@{
+        schemaVersion = '1.0'
+        productionPatterns = @('[unclosed-only-bad')
+    } | ConvertTo-Json -Depth 6)
+    $effAllBad = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsEmptyProd
+    Assert-True ($effAllBad.productionPatterns.Count -ge 1) 'All-invalid productionPatterns must preserve previous baseline instead of fail-open'
+    Assert-True (Test-AiSopGuardProductionPath -Path (Join-Path $wsEmptyProd 'src/app.go') -WorkspaceRoot $wsEmptyProd) 'Guard must still protect src/ when productionPatterns has only invalid regexes'
+    Write-Utf8Lf (Join-Path $wsEmptyProd '.ai-workspace/context/project-policy.json') (@{
+        schemaVersion = '1.0'
+        productionPatterns = @()
+    } | ConvertTo-Json -Depth 6)
+    Assert-True (-not (Test-AiSopProjectPolicySchema -Path (Join-Path $wsEmptyProd '.ai-workspace/context/project-policy.json')).Valid) 'Schema must reject empty productionPatterns (minItems: 1)'
+    $effEmptyArr = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsEmptyProd
+    Assert-True ($effEmptyArr.productionPatterns.Count -ge 1) 'Empty productionPatterns array must preserve previous baseline instead of fail-open'
+
     # 2c. AssessRisk: domain-neutral default vs policy riskPatterns + .ai-specs/.git workspace isolation
     $wsRisk = Join-Path $TestRoot 'ws-risk'
     [System.IO.Directory]::CreateDirectory((Join-Path $wsRisk '.ai-specs/features/RiskDemo')) | Out-Null
@@ -321,11 +339,23 @@ exit 0
         Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $wsSync ".ai-sop/$sub") -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsSync 'ai-sop.ps1')
-    & (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Solo | Out-Null
-    Assert-Equal $LASTEXITCODE 0 'InitHost with -Stack and -StackRef (detached HEAD) must succeed'
+    Write-Utf8Lf (Join-Path $wsSync 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    $initStackOut = (& (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Solo *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "InitHost with -Stack and -StackRef (detached HEAD) must succeed and pass Doctor: $initStackOut"
+    Assert-True ($initStackOut -match 'Post-InitHost self-check' -and $initStackOut -match 'STACK_DOCTOR_OK') "InitHost must automatically run Doctor (including stack doctor): $initStackOut"
     Assert-True (([IO.File]::ReadAllText((Join-Path $wsSync '.claude/skills/s-tool/SKILL.md'))) -match 'v1') 'InitHost must project stack v1 skill'
     Assert-True (([IO.File]::ReadAllText((Join-Path $wsSync '.ai-workspace/context/project-summary.md'))) -match 'STACK_TEMPLATE_FIRST') 'Stack init-host.ps1 must run BEFORE init-host-generic.ps1 so stack templates win'
     Assert-True (Test-Path -LiteralPath (Join-Path $wsSync '.ai-workspace/context/coding-style.md') -PathType Leaf) 'init-host-generic.ps1 must still backfill missing context files after stack init-host.ps1'
+
+    # Existing .ai-stack + -StackRef without -Force: dirty tree must fail STACK_DIRTY, clean tree must fetch & checkout new commit
+    $v2Sha = (& git -C $stackOrigin rev-parse HEAD).Trim()
+    Write-Utf8Lf (Join-Path $wsSync '.ai-stack/dirty-init.txt') 'dirty'
+    $dirtyInitOut = (& (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v2Sha -CollaborationMode Solo *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $dirtyInitOut -match 'STACK_DIRTY') "InitHost -Stack -StackRef on dirty existing .ai-stack must fail STACK_DIRTY: $dirtyInitOut"
+    Remove-Item -LiteralPath (Join-Path $wsSync '.ai-stack/dirty-init.txt') -Force
+    $fetchCheckoutOut = (& (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v2Sha -CollaborationMode Solo *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "InitHost -Stack -StackRef on clean existing .ai-stack must fetch & checkout v2: $fetchCheckoutOut"
+    Assert-True (([IO.File]::ReadAllText((Join-Path $wsSync '.claude/skills/s-tool/SKILL.md'))) -match 'v2') 'InitHost -Stack -StackRef must update projected stack skill to v2'
 
     # Team mode without .gitmodules must add .ai-sop/ to .gitignore
     $wsTeamGi = Join-Path $TestRoot 'ws-team-no-gitmodules'
@@ -367,12 +397,22 @@ exit 0
     Assert-True ($LASTEXITCODE -ne 0 -and $docVcsMismatch -match 'solo-unreviewed.*cannot coexist with standalone \.ai-specs/\.git') "Doctor must FAIL on solo-unreviewed + standalone .ai-specs/.git: $docVcsMismatch"
     Remove-Item -LiteralPath (Join-Path $wsSync '.ai-specs/.git') -Recurse -Force
 
-    # check-workspace-base.ps1: valid passes (including colon-less context-meta + valid anchors), broken #anchor fails, missing/escaping context-meta anchors fail
-    $chkOkOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
-    Assert-True ($LASTEXITCODE -eq 0 -and $chkOkOut -match '1 anchor\(s\) valid') "check-workspace-base.ps1 must PASS with valid colon-less context-meta anchor: $chkOkOut"
-    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/extra-doc.md') "<!-- context-meta owner:ops expiresAt:2030-01 anchors:ai-sop.ps1,missing/anchor-target.ps1 -->`n# Extra`n"
+    # Team mode with shared-repo aiWorkspace must FAIL symmetrically in Doctor
+    $savedPolicyRaw = [IO.File]::ReadAllText((Join-Path $wsSync '.ai-workspace/context/project-policy.json'))
+    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/project-policy.json') (@{
+        schemaVersion = '1.0'
+        vcsDeliveryPolicy = @{ collaborationMode = 'team-reviewed'; hostCode = 'manual'; aiWorkspace = 'shared-repo'; aiSpecs = 'auto-push' }
+    } | ConvertTo-Json -Depth 6)
+    $docTeamWsConflict = (& (Join-Path $wsSync 'ai-sop.ps1') Doctor *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $docTeamWsConflict -match "conflicts with aiWorkspace='shared-repo'") "Doctor must FAIL on Team mode + shared-repo aiWorkspace: $docTeamWsConflict"
+    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/project-policy.json') $savedPolicyRaw
+
+    # check-workspace-base.ps1 & ai-sop.ps1 Check: valid passes (including comma+space anchors), missing/escaping anchors fail
+    $chkViaEntry = (& (Join-Path $wsSync 'ai-sop.ps1') Check -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $chkViaEntry -match '1 anchor\(s\) valid') "ai-sop.ps1 Check must invoke check-workspace-base.ps1 and PASS: $chkViaEntry"
+    Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/extra-doc.md') "<!-- context-meta owner:ops expiresAt:2030-01 anchors: ai-sop.ps1, missing/after-space.ps1 -->`n# Extra`n"
     $chkMissingAnchor = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
-    Assert-True ($LASTEXITCODE -ne 0 -and $chkMissingAnchor -match 'anchor target missing: missing/anchor-target\.ps1') "check-workspace-base.ps1 must FAIL on missing context-meta anchor target: $chkMissingAnchor"
+    Assert-True ($LASTEXITCODE -ne 0 -and $chkMissingAnchor -match 'anchor target missing: missing/after-space\.ps1') "check-workspace-base.ps1 must parse comma+space anchors and FAIL on missing second anchor: $chkMissingAnchor"
     Write-Utf8Lf (Join-Path $wsSync '.ai-workspace/context/extra-doc.md') "<!-- context-meta owner:ops expiresAt:2030-01 anchors:../outside.txt -->`n# Extra`n"
     $chkEscapeAnchor = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSync -SkipVerify 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $chkEscapeAnchor -match 'escapes workspace') "check-workspace-base.ps1 must FAIL on workspace-escaping context-meta anchor: $chkEscapeAnchor"

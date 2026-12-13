@@ -321,6 +321,8 @@ if ($isSoloMode -and $hasStandaloneSpecsGit) {
     Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiWorkspace='$($vcsPolicy.aiWorkspace)' cannot coexist with standalone .ai-workspace/.git"
 } elseif ($isTeamMode -and $isSharedSpecs) {
     Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' conflicts with aiSpecs='$($vcsPolicy.aiSpecs)'"
+} elseif ($isTeamMode -and $isSharedWs) {
+    Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' conflicts with aiWorkspace='$($vcsPolicy.aiWorkspace)'"
 } else {
     Add-Check "VCS delivery policy" $true "mode=$($vcsPolicy.collaborationMode), hostCode=$($vcsPolicy.hostCode), aiWorkspace=$($vcsPolicy.aiWorkspace), aiSpecs=$($vcsPolicy.aiSpecs)"
 }

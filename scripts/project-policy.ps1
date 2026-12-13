@@ -220,13 +220,17 @@ function Get-AiSopEffectiveProjectPolicy {
         if ($null -eq $data) { continue }
         $loadedSources.Add($layer.Path)
 
-        # 1. productionPatterns (replaces baseline when explicitly specified)
+        # 1. productionPatterns (replaces baseline when explicitly specified; fail-closed if empty/all invalid)
         if ($data.Contains("productionPatterns") -and $null -ne $data["productionPatterns"]) {
             $validated = @(Get-AiSopValidatedRegexList -Patterns $data["productionPatterns"] -Source "$($layer.Name):productionPatterns")
-            $effectiveProduction.Clear()
-            foreach ($p in $validated) {
-                if (-not $effectiveProduction.Contains($p)) {
-                    $effectiveProduction.Add($p)
+            if ($validated.Count -eq 0) {
+                [Console]::Error.WriteLine("[WARN] POLICY_PRODUCTION_PATTERNS_EMPTY: $($layer.Name) productionPatterns produced 0 valid pattern(s); preserving previous baseline to avoid fail-open.")
+            } else {
+                $effectiveProduction.Clear()
+                foreach ($p in $validated) {
+                    if (-not $effectiveProduction.Contains($p)) {
+                        $effectiveProduction.Add($p)
+                    }
                 }
             }
         }

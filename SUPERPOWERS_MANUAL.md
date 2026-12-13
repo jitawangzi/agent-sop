@@ -1,6 +1,7 @@
 # Superpowers 自动化开发指南
 
 > **任务模式更新**：新修改优先使用 `ai-sop.ps1 Task`。默认 T2，人工指定优先。T1/T2/T3/T4 属于本次修改，不由风险关键词或历史功能产物自动决定。未带 taskId 的旧命令仍保留兼容语义，下面的旧功能级证据说明不覆盖任务模式。
+> **三层平铺目录约定**：新项目通过 `ai-sop.ps1 InitHost` 初始化后，功能规格默认位于根目录 `.ai-specs/features/<FeatureName>/`；文中历史示例出现的 `.ai-workspace/specs/features/<FeatureName>/` 由底座自动兼容回退，新旧布局共用同一套命令。
 
 ## 日常最短路径
 

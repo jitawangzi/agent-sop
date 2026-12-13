@@ -17,7 +17,7 @@
 ## 待办、同步记录、改档与适用性
 
 - **待同步提醒与 T1 事后补账（FollowUp）**：`AddFollowUp` 在来源任务中记录 `-FollowUpKind`，合法枚举固定为 `documentation`（规格/文档）、`test-cases`（普通测试用例）、`verification`（验证执行或**宿主已有验收资产**，如业务测试台/模块验收套件，并在 `-Scope` 标明具体资产路径），附具体 `Summary` 和 `Scope`。`Start`/`Resume` 自动提醒一次并继续当前任务；不要求确认、不扩大范围、**不因待办升档或阻止完成**。T1 事后单独还账时，因 `CloseFollowUp` 须在 ACTIVE 任务内执行，可开启常规 T2 任务（或在下次同功能迭代中顺带处理），补齐同步后执行 `Task -Operation CloseFollowUp -Feature <Feature> -TaskId <当前任务ID> -SourceTaskId <原T1任务ID> -FollowUpId <ID> -Disposition RESOLVED -Resolution "<依据>"` 销账；人工明确无需处理才记 `NOT_NEEDED` 与 `-UserRequest`。`DONE` 不隐藏待办，新任务完成也不自动清除旧事项。
-- **T2 同步记录与改前探查（`RecordSync`）**：T2 动刀前先做轻量改前探查（盘点既有 `01`/`06`/`05`、普通单测及宿主 `context/` 声明的已有验收资产，并对照五大高危触发器：①新增类型/枚举/配置结构 ②公共分发路由 ③共享状态/持久化/周期重置或资源变更 ④反序列化兼容/多版本混跑/并发重试/跨服拓扑 ⑤公共入口插入新分支；明显超纲时主动建议升 T3/T4，不自行升降档）。`RecordSync` 参数固定为 `-Documentation`（`UPDATED`/`UNCHANGED`）、`-Tests`（`UPDATED`/`UNCHANGED`/`NOT_APPLICABLE`）与 `-Summary`；**宿主已有验收资产的同步统一归入 `-Tests`**（仅更新验收资产如测试页/验收套件而未改普通单测时，`-Tests` 同样填 `UPDATED`），并在 `-Summary` 写明文档、单测与验收资产的核对/同步或“暂无”结论。
+- **T2 同步记录与改前探查（`RecordSync`）**：T2 动刀前先做轻量改前探查（盘点既有 `01`/`06`/`05`、普通单测及宿主 `context/` 声明的已有验收资产，并对照五大高危触发器：①新增类型/枚举/配置结构 ②公共分发路由 ③共享状态/持久化/周期重置或资源变更 ④反序列化兼容/多版本混跑/并发重试/跨服务拓扑 ⑤公共入口插入新分支；明显超纲时主动建议升 T3/T4，不自行升降档）。`RecordSync` 参数固定为 `-Documentation`（`UPDATED`/`UNCHANGED`）、`-Tests`（`UPDATED`/`UNCHANGED`/`NOT_APPLICABLE`）与 `-Summary`；**宿主已有验收资产的同步统一归入 `-Tests`**（仅更新验收资产如测试页/验收套件而未改普通单测时，`-Tests` 同样填 `UPDATED`），并在 `-Summary` 写明文档、单测与验收资产的核对/同步或“暂无”结论。
 - **改档（`ChangeTier`）**：人工改档使用 `Task -Operation ChangeTier`，带 `-Tier`、`-Reason`、`-UserRequest`，保留历史失败与待办。
 - **适用性（`SetApplicability`）**：纯文档仍用 T1/T2；执行豁免须通过 `SetApplicability` 校验本任务起点与 `Start` 前声明的 `nonExecutable` 路径，不能把源码/构建输入伪装成非执行输入。起点未知则正常验证；测试失败或环境故障不是“不适用”。`RecordSync` 的 `Tests=NOT_APPLICABLE` 不豁免测试执行。T3/T4 不使用轻量豁免。
 
@@ -45,8 +45,9 @@
   ```
   以优雅释放写锁并落盘交接信息；接收方执行 `Task Discover` → `Task Resume` 承接，禁止跳过 `Suspend` 直接强行接管。
 
-## 只读诊断工具（Inputs / Preflight）
+## 只读诊断工具（Check / Inputs / Preflight）
 
+- **通用工作区体检**：`pwsh -NoProfile -File ./ai-sop.ps1 Check [-Mode Syntax|Contract|All] [-SkipVerify]` 调用 `.ai-sop/scripts/check-workspace-base.ps1`，校验 `.ai-workspace` 内的 PowerShell AST 语法、JSON Schema、Markdown 相对链接/`#anchor`、`context-meta` 过期与 `anchors` 物理存在性，以及安装器 `Verify`（`-Mode Auto`）。
 - **输入解释**：按需使用 `pwsh -NoProfile -File ./ai-sop.ps1 Inputs -ExplainOnly -InputPath <路径>` 解释输入选择；`-CandidatePolicy` 预览配置。
 - **升级/交接预检**：`pwsh -NoProfile -File ./ai-sop.ps1 Preflight` 用于交接或升级只读排查，可用 `-Feature`、`-TaskId` 限定范围，`-TargetEnginePath` 比较版本兼容。
 - 二者均不增加日常必经步骤，输出不代表验收通过。输入策略不能为消除过期证据而排除真实源码；修改策略前检查存量任务兼容性。缺失清单先同步或重跑，不改写成功摘要。

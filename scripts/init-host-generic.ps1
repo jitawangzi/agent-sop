@@ -180,10 +180,13 @@ if (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) {
 }
 
 $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
-    @(
+    $soloEntries = [System.Collections.Generic.List[string]]::new()
+    if (-not $hasAiSopSubmodule) {
+        $soloEntries.Add(".ai-sop/")
+    }
+    foreach ($e in @(
         ".ai-workspace/.runtime/",
         ".ai-specs/.runtime/",
-        ".ai-sop/",
         ".ai-stack/",
         ".ai-sop-staging/",
         ".agents/",
@@ -192,7 +195,10 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
         ".cursor/",
         ".github/hooks/ai-sop.json",
         ".pi/"
-    )
+    )) {
+        $soloEntries.Add($e)
+    }
+    $soloEntries.ToArray()
 } else {
     $teamEntries = [System.Collections.Generic.List[string]]::new()
     if (-not $hasAiSopSubmodule) {

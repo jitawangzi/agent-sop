@@ -508,6 +508,37 @@ exit 0
     Assert-Equal $exportOut.taskStatus 'DONE' 'export-review must work in Solo .ai-specs layout'
     Assert-Equal $exportOut.repositories[0].status 'AVAILABLE' 'export-review host repo must be AVAILABLE'
 
+    # =========================================================================
+    # 9. Solo .gitmodules symmetry & non-git .ai-stack guard in InitHost
+    # =========================================================================
+    $wsSoloSub = Join-Path $TestRoot 'ws-solo-submodule'
+    [System.IO.Directory]::CreateDirectory($wsSoloSub) | Out-Null
+    Write-Utf8Lf (Join-Path $wsSoloSub '.gitmodules') "[submodule `".ai-sop`"]`n`tpath = .ai-sop`n`turl = https://example.com/agent-sop.git`n"
+    $soloSubOut = (& (Join-Path $RepoRoot 'scripts/init-host-generic.ps1') -WorkspaceRoot $wsSoloSub -CollaborationMode Solo *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "init-host-generic Solo with .ai-sop submodule failed: $soloSubOut"
+    $soloSubGi = [System.IO.File]::ReadAllText((Join-Path $wsSoloSub '.gitignore'))
+    Assert-True ($soloSubGi -notmatch '(?m)^\.ai-sop/$') "Solo .gitignore must omit .ai-sop/ when .gitmodules declares .ai-sop: $soloSubGi"
+    Assert-True ($soloSubGi -match '(?m)^\.ai-stack/$') "Solo .gitignore must still ignore .ai-stack/: $soloSubGi"
+
+    $wsPlainStack = Join-Path $TestRoot 'ws-plain-stack-dir'
+    [System.IO.Directory]::CreateDirectory($wsPlainStack) | Out-Null
+    & git -C $wsPlainStack init -q
+    & git -C $wsPlainStack config user.email 'test@example.com'
+    & git -C $wsPlainStack config user.name 'Test'
+    Write-Utf8Lf (Join-Path $wsPlainStack 'README.md') "# Host`n"
+    & git -C $wsPlainStack add -A
+    & git -C $wsPlainStack commit -qm 'init'
+    $plainSop = Join-Path $wsPlainStack '.ai-sop'
+    [System.IO.Directory]::CreateDirectory($plainSop) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $plainSop $sub) -Recurse
+    }
+    Invoke-AiSopGenerateProjections -WorkspaceRoot $wsPlainStack -Manifest $manifest -SopRoot $plainSop | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsPlainStack '.ai-stack')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsPlainStack '.ai-stack/notes.txt') "plain directory, not a git repo`n"
+    $plainStackOut = (& (Join-Path $wsPlainStack 'ai-sop.ps1') InitHost -Stack 'https://example.invalid/stack.git' -StackRef 'v1.0.0' *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $plainStackOut -match 'STACK_NOT_GIT_REPO') "InitHost -Stack -StackRef must fail safely with STACK_NOT_GIT_REPO when existing .ai-stack lacks .git: $plainStackOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

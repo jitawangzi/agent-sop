@@ -266,6 +266,10 @@ function Invoke-InitHost {
         }
         if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
             if ($stackAlreadyExists) {
+                if (-not (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
+                    Write-Host "STACK_NOT_GIT_REPO: existing .ai-stack is not a git repository; remove it or re-run InitHost with -Force." -ForegroundColor Red
+                    exit 1
+                }
                 $porcelain = (& git -C $stackDir status --porcelain 2>&1) | Out-String
                 if ($LASTEXITCODE -ne 0) {
                     Write-Host "InitHost failed: unable to inspect existing .ai-stack git status." -ForegroundColor Red

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "sourceCommit": "a6f928348071726dbbd262bb1d7b95db8b66328e",
+  "sourceCommit": "8a1a7591847e14ebae0f72a6df37223f299c4048",
   "sourceUrl": "https://github.com/jitawangzi/agent-sop.git",
   "toolPolicy": {
     "path": "config/hook-tool-policy.json",

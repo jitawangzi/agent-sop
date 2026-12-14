@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # Shared task identity and validation inputs. No project-domain assumptions.
 . (Join-Path $PSScriptRoot 'workflow-transaction.ps1')
 . (Join-Path $PSScriptRoot 'project-policy.ps1')
@@ -162,6 +162,27 @@ function Get-AiSopSpecSyncWarning {
         $ignored=Invoke-AiSopMetadataProbe $git.Source @('-C',$repo,'check-ignore','--',$probe)
         if ($ignored.diagnostic) { return "SPECS_SYNC_CHECK_UNAVAILABLE: $($ignored.diagnostic)" }
         if ($ignored.exitCode -eq 0 -and $ignored.output) {
+            $isTeamPendingSpecsRepo = $false
+            if (
+                (Split-Path -Leaf $specRoot) -ceq '.ai-specs' -and
+                -not (Test-Path -LiteralPath (Join-Path $specRoot '.git'))
+            ) {
+                try {
+                    if (-not (Get-Command Get-AiSopEffectiveProjectPolicy -ErrorAction SilentlyContinue)) {
+                        $policyHelper = Join-Path $PSScriptRoot 'project-policy.ps1'
+                        if (Test-Path -LiteralPath $policyHelper -PathType Leaf) { . $policyHelper }
+                    }
+                    if (Get-Command Get-AiSopEffectiveProjectPolicy -ErrorAction SilentlyContinue) {
+                        $effPolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspacePath
+                        if ($effPolicy.vcsDeliveryPolicy.collaborationMode -in @('team-reviewed', 'Team')) {
+                            $isTeamPendingSpecsRepo = $true
+                        }
+                    }
+                } catch {}
+            }
+            if ($isTeamPendingSpecsRepo) {
+                return "SPECS_IGNORED: $relative is ignored by host Git repository '$repo' because Team mode expects '.ai-specs/' to be an independent Git repository (no '.ai-specs/.git' detected yet). Next step: run 'git -C .ai-specs init' or clone your team's specs repository into '.ai-specs/' before handoff."
+            }
             return "SPECS_IGNORED: $relative is ignored by its owning Git repository '$repo'; review feature and input-manifest tracking there before handoff. No ignore rules or tracked files were changed."
         }
     }

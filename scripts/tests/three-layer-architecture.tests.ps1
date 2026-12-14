@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 $ErrorActionPreference = 'Stop'
 
@@ -736,6 +736,84 @@ exit 0
     }
     $guardDecision = Get-AiSopExactOwnerDecision -HookEvent $guardEvent -AcceptedAt ([DateTimeOffset]::UtcNow) -DeadlineUtc ([DateTimeOffset]::UtcNow.AddSeconds(15))
     Assert-Equal $guardDecision.Decision 'ALLOW' "Guard must ALLOW edit after same-agent RebindSession migration (got $($guardDecision.Decision)/$($guardDecision.ReasonCode))"
+
+    # 6k. Same-session Validate after 2->3 migration must also normalize owner.specDirectory (P1-6)
+    $migOwnerVal = Get-Content -Raw -LiteralPath $migOwnerPath | ConvertFrom-Json
+    $migOwnerVal.specDirectory = $legacySpecDir
+    Write-Utf8Lf $migOwnerPath ($migOwnerVal | ConvertTo-Json -Depth 10)
+    $migValOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Resume -Feature PyGoDemo -TaskId mig-rebind-1 -Agent CODEX 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Same-session Resume (Validate) after 2->3 migration failed: $migValOut"
+    $migOwnerValAfter = Get-Content -Raw -LiteralPath $migOwnerPath | ConvertFrom-Json
+    Assert-Equal $migOwnerValAfter.specDirectory $canonicalSpecDir 'Validate must normalize legacy 2-layer specDirectory to canonical .ai-specs path'
+
+    # 6l. workflow-state.ps1 Owner 1.1 mutation under flat .ai-specs/features/<F> (P0-1)
+    Write-Utf8Lf (Join-Path $canonicalSpecDir '01_server_rules.md') "# Rules`n- BR-01: demo rule`n"
+    Write-Utf8Lf (Join-Path $canonicalSpecDir '06_design_contract.md') "# Design`n- DC-01: demo design`n"
+    $wfStatePath = Join-Path $canonicalSpecDir '00_workflow_state.json'
+    $wfStateOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'workflow-state.ps1') `
+        -Operation InitApproval -Path $wfStatePath -Feature PyGoDemo `
+        -OwnerWorkflow SUPERPOWERS -OwnerAgent CODEX -OwnerId ([string]$migOwnerValAfter.ownerId) 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "workflow-state.ps1 InitApproval under .ai-specs/features must succeed with Owner 1.1: $wfStateOut"
+    Assert-True (Test-Path -LiteralPath $wfStatePath -PathType Leaf) 'workflow-state.ps1 must write 00_workflow_state.json under .ai-specs/features'
+
+    # 6m. workflow-command-grant.ps1 Get-AiSopWorkflowGrantIntentFromParameters under flat .ai-specs/features/<F> (P0-2)
+    . (Join-Path $ScriptsRoot 'workflow-command-grant.ps1')
+    $flatIntent = Get-AiSopWorkflowGrantIntentFromParameters `
+        -GrantOperation Validate `
+        -SpecDirectory $canonicalSpecDir `
+        -Feature PyGoDemo `
+        -Workflow SUPERPOWERS `
+        -Agent CODEX `
+        -OwnerId ([string]$migOwnerValAfter.ownerId)
+    Assert-Equal $flatIntent.workspacePath (Resolve-PhysicalPathIdentity -Path $wsE2E) 'CommandGrant parameter intent must resolve flat .ai-specs workspace root accurately'
+
+    # 6n. InitHost in fresh pwsh ($LASTEXITCODE=$null) with no -Stack must still complete generic backfill + projections + Doctor (P0-3)
+    $wsFreshInit = Join-Path $TestRoot 'ws-fresh-init-null-exit'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshInit '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $wsFreshInit ".ai-sop/$sub") -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsFreshInit 'ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsFreshInit 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    $freshInitOut = (& pwsh -NoProfile -File (Join-Path $wsFreshInit 'ai-sop.ps1') InitHost -CollaborationMode Solo 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Fresh-process InitHost (null LASTEXITCODE) must succeed: $freshInitOut"
+    Assert-True ($freshInitOut -match 'Post-InitHost self-check' -and (Test-Path -LiteralPath (Join-Path $wsFreshInit '.claude/skills') -PathType Container)) "Fresh-process InitHost must run projections and Doctor: $freshInitOut"
+
+    # 6o. Verify & Diagnostics detect 3-layer skill projection drift + Doctor surfaces [WARN] from doctor-stack.ps1 (A-1/P1-5/A-6)
+    Write-Utf8Lf (Join-Path $wsFreshInit '.ai-workspace/skills/custom-demo/SKILL.md') "---`nname: custom-demo`n---`nv1`n"
+    $driftsBefore = @(Get-AiSopDirectoryProjectionDrifts -WorkspaceRoot $wsFreshInit -SopRoot (Join-Path $wsFreshInit '.ai-sop'))
+    Assert-True ($driftsBefore.Count -gt 0 -and ($driftsBefore -join ';') -match 'SKILL_PROJECTION_STALE') "3-layer drift check must detect unprojected L3 skill: $($driftsBefore -join ';')"
+    # Binary-safe projection test (P2-4)
+    $binBytes = [byte[]]@(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x0D, 0x0A, 0xFF)
+    [System.IO.File]::WriteAllBytes((Join-Path $wsFreshInit '.ai-workspace/skills/custom-demo/icon.png'), $binBytes)
+    $manifestObj = Get-Content -Raw -LiteralPath (Join-Path $wsFreshInit '.ai-sop/distribution/project-manifest.json') | ConvertFrom-Json
+    $null = Invoke-AiSopGenerateProjections -WorkspaceRoot $wsFreshInit -Manifest $manifestObj -SopRoot (Join-Path $wsFreshInit '.ai-sop')
+    $projBin = [System.IO.File]::ReadAllBytes((Join-Path $wsFreshInit '.claude/skills/custom-demo/icon.png'))
+    Assert-Equal ([Convert]::ToHexString($projBin)) ([Convert]::ToHexString($binBytes)) 'Directory projection must preserve binary file bytes without UTF-8/LF corruption'
+    $driftsAfter = @(Get-AiSopDirectoryProjectionDrifts -WorkspaceRoot $wsFreshInit -SopRoot (Join-Path $wsFreshInit '.ai-sop'))
+    Assert-Equal $driftsAfter.Count 0 "3-layer drift check must pass after projection refresh: $($driftsAfter -join ';')"
+
+    # Doctor surfacing [WARN] from doctor-stack.ps1
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshInit '.ai-stack/scripts')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsFreshInit '.ai-stack/scripts/doctor-stack.ps1') "param([string]`$WorkspaceRoot)`nWrite-Output '[PASS] JDK Toolchain ok'`nWrite-Output '[WARN] JDK Version Match WARN: legacy target'`nexit 0`n"
+    $docWarnOut = (& pwsh -NoProfile -File (Join-Path $wsFreshInit 'ai-sop.ps1') Doctor 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $docWarnOut -match 'Stack Doctor\s+WARN:') "Doctor must surface [WARN] from doctor-stack.ps1 as WARN: $docWarnOut"
+
+    # 6p. InitHost -Stack origin mismatch without -Force must fail STACK_ORIGIN_MISMATCH (A-5)
+    $otherOrigin = Join-Path $TestRoot 'other-stack-origin'
+    [System.IO.Directory]::CreateDirectory($otherOrigin) | Out-Null
+    & git -C $otherOrigin init -q | Out-Null
+    $mismatchOut = (& pwsh -NoProfile -File (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $otherOrigin -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $mismatchOut -match 'STACK_ORIGIN_MISMATCH') "InitHost with different -Stack URL without -Force must fail STACK_ORIGIN_MISMATCH: $mismatchOut"
+
+    # 6q. project-policy.ps1 solo-unreviewed defaults aiWorkspace/aiSpecs to shared-repo & rejects empty requiredContextFiles (P2-6)
+    $wsPolEdge = Join-Path $TestRoot 'ws-policy-edge'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsPolEdge '.ai-workspace/context')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsPolEdge '.ai-workspace/context/project-policy.json') '{"schemaVersion":"1.0","requiredContextFiles":[],"vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed"}}'
+    $edgePol = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsPolEdge
+    Assert-True (@($edgePol.requiredContextFiles).Count -gt 0) 'Empty requiredContextFiles must fail-closed and preserve baseline'
+    Assert-Equal $edgePol.vcsDeliveryPolicy.aiWorkspace 'shared-repo' 'solo-unreviewed without aiWorkspace override must default to shared-repo'
+    Assert-Equal $edgePol.vcsDeliveryPolicy.aiSpecs 'shared-repo' 'solo-unreviewed without aiSpecs override must default to shared-repo'
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -818,6 +818,19 @@ function Invoke-OwnerValidate11 {
             -Grant $lockedGrant `
             -AcceptedAt $AcceptedAt `
             -TransactionId $transactionId
+        $ownerAfter = $lockedOwner
+        if (
+            -not [string]::IsNullOrWhiteSpace($ResolvedSpecDirectory) -and
+            -not ([string]$lockedOwner.specDirectory).Equals(
+                $ResolvedSpecDirectory,
+                [System.StringComparison]::OrdinalIgnoreCase
+            )
+        ) {
+            $ownerAfter = ConvertFrom-AiSopWorkflowJson `
+                -Json (ConvertTo-AiSopWorkflowCanonicalJson $lockedOwner) `
+                -AsHashtable
+            $ownerAfter.specDirectory = $ResolvedSpecDirectory
+        }
         $targets = @(
             New-OwnerTarget `
                 -Path $Session.SessionPath `
@@ -830,7 +843,7 @@ function Invoke-OwnerValidate11 {
                 -Path $OwnerPath `
                 -Kind OWNER `
                 -SchemaId OWNER `
-                -After $lockedOwner `
+                -After $ownerAfter `
                 -BeforeExists $true `
                 -Before $lockedOwner
             New-OwnerTarget `
@@ -1139,28 +1152,32 @@ function Get-VcsBaselineRevision {
     param([string]$StartPath)
     if ([string]::IsNullOrWhiteSpace($StartPath)) { return $null }
     $cur = if (Test-Path -LiteralPath $StartPath -PathType Container) { [System.IO.Path]::GetFullPath($StartPath) } else { Split-Path -Parent ([System.IO.Path]::GetFullPath($StartPath)) }
+    $layerDirNames = @('.ai-specs', '.ai-workspace', '.ai-sop', '.ai-stack')
     while (-not [string]::IsNullOrWhiteSpace($cur)) {
-        if (Test-Path -LiteralPath (Join-Path $cur ".git")) {
-            try {
-                $headSha = (& git -C $cur rev-parse HEAD 2>&1 | Out-String).Trim()
-                if ($LASTEXITCODE -eq 0 -and $headSha -match '^[0-9a-fA-F]{7,64}$') {
-                    return $headSha
-                }
-            } catch {}
-            break
-        }
-        if (Test-Path -LiteralPath (Join-Path $cur ".svn")) {
-            try {
-                $svnRev = (& svn info --show-item revision $cur 2>&1 | Out-String).Trim()
-                if ($LASTEXITCODE -eq 0 -and $svnRev -match '^\d+$') {
-                    return $svnRev
-                }
-                $svnInfo = (& svn info $cur 2>&1 | Out-String)
-                if ($svnInfo -match '(?m)^Revision:\s*(\d+)') {
-                    return $Matches[1]
-                }
-            } catch {}
-            break
+        $leaf = Split-Path -Leaf $cur
+        if ($leaf -notin $layerDirNames) {
+            if (Test-Path -LiteralPath (Join-Path $cur ".git")) {
+                try {
+                    $headSha = (& git -C $cur rev-parse HEAD 2>&1 | Out-String).Trim()
+                    if ($LASTEXITCODE -eq 0 -and $headSha -match '^[0-9a-fA-F]{7,64}$') {
+                        return $headSha
+                    }
+                } catch {}
+                break
+            }
+            if (Test-Path -LiteralPath (Join-Path $cur ".svn")) {
+                try {
+                    $svnRev = (& svn info --show-item revision $cur 2>&1 | Out-String).Trim()
+                    if ($LASTEXITCODE -eq 0 -and $svnRev -match '^\d+$') {
+                        return $svnRev
+                    }
+                    $svnInfo = (& svn info $cur 2>&1 | Out-String)
+                    if ($svnInfo -match '(?m)^Revision:\s*(\d+)') {
+                        return $Matches[1]
+                    }
+                } catch {}
+                break
+            }
         }
         $parent = Split-Path -Parent $cur
         if ($parent -eq $cur) { break }

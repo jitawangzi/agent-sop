@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # External SOP bootstrap entry (distribution/bootstrap/install-ai-sop.ps1).
 # Fixed CLI per DC-014. Dispatches to the installer core library. This file
 # performs no authorization and writes no secrets; it only parses parameters
@@ -116,8 +116,11 @@ $lock = Read-AiSopLock -WorkspaceRoot $WorkspaceRoot
 if ($resolvedMode -eq "Git") {
     $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
     if (Test-Path -LiteralPath (Join-Path $sopRoot ".git")) {
-        Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'fetch','--quiet','origin') -Operation fetch -TimeoutSeconds $GitTimeoutSeconds | Out-Null
-        Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'checkout',$lock.commit) -Operation checkout -TimeoutSeconds $GitTimeoutSeconds | Out-Null
+        $currentHead = try { Get-AiSopGitHead -Path $sopRoot } catch { "" }
+        if ($currentHead -cne $lock.commit) {
+            Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'fetch','--quiet','origin') -Operation fetch -TimeoutSeconds $GitTimeoutSeconds | Out-Null
+            Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'checkout',$lock.commit) -Operation checkout -TimeoutSeconds $GitTimeoutSeconds | Out-Null
+        }
     }
 } else {
     # SVN Install: independent clone + same-volume rename (DC-012).

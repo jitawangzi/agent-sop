@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # AI SOP installer core library (DC-014..DC-019, DC-003..DC-005).
 #
 # Pure library: the root bootstrap (tools/ai-sop/install-ai-sop.ps1) and the
@@ -206,7 +206,8 @@ function Restore-AiSopInstallTransactions {
 }
 
 function Invoke-AiSopVerifyProjections {
-    # DC-015/DC-019: verify each projection target hash matches the manifest.
+    # DC-015/DC-019: verify each projection target hash matches the manifest,
+    # and verify 3-layer directory projections (L1 -> L2 -> L3) for skills/agents.
     param(
         [Parameter(Mandatory)][object]$Manifest,
         [Parameter(Mandatory)][string]$WorkspaceRoot,
@@ -235,6 +236,16 @@ function Invoke-AiSopVerifyProjections {
         if ($hash -cne $p.targetSha256) {
             throw "AI_SOP_PROJECTION_DRIFT"
         }
+    }
+
+    # Verify 3-layer directory projections (skills/agents) whenever source directories exist in SopRoot.
+    $dirDrifts = @(Get-AiSopDirectoryProjectionDrifts -WorkspaceRoot $WorkspaceRoot -SopRoot $ClaudeRoot)
+    if ($dirDrifts.Count -gt 0) {
+        $first = $dirDrifts[0]
+        if ($first -match '^AI_SOP_SKILL_CONFLICT:') {
+            throw $first
+        }
+        throw "AI_SOP_PROJECTION_DRIFT"
     }
     return $changed
 }
@@ -306,12 +317,34 @@ function Invoke-AiSopVerify {
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result "CHECKOUT_MISSING" -ErrorCode "AI_SOP_NO_CLAUDE_CHECKOUT"
     }
-    # Verify manifest exists and its blob hash matches lock.
+    # Verify manifest exists and all locked component blob hashes match lock.
     $manifestPath = Join-Path $claudeRoot $lock.manifest.path
     if (-not (Test-Path -LiteralPath $manifestPath) -or -not (Test-AiSopManifest -Path $manifestPath)) {
         return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result "MANIFEST_MISSING" -ErrorCode "AI_SOP_MANIFEST_INVALID"
+    }
+    foreach ($lockKey in @("manifest", "core", "bootstrap", "certification")) {
+        $entry = $lock.$lockKey
+        if ($null -eq $entry -or [string]::IsNullOrWhiteSpace([string]$entry.path) -or [string]::IsNullOrWhiteSpace([string]$entry.blobSha256)) {
+            continue
+        }
+        $compPath = Join-Path $claudeRoot ([string]$entry.path)
+        if (-not (Test-Path -LiteralPath $compPath -PathType Leaf)) {
+            return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
+                -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+                -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_LOCK_COMPONENT_MISSING" `
+                -ErrorMessage "Missing locked component '$lockKey': $($entry.path)"
+        }
+        $rawSha = Get-AiSopSha256 -Path $compPath
+        $lfSha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData((Get-AiSopNormalizedFileBytes -FilePath $compPath)))).ToLowerInvariant()
+        $expectedSha = ([string]$entry.blobSha256).ToLowerInvariant()
+        if ($rawSha -cne $expectedSha -and $lfSha -cne $expectedSha) {
+            return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
+                -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+                -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_LOCK_HASH_MISMATCH" `
+                -ErrorMessage "Locked component '$lockKey' ($($entry.path)) hash mismatch: actual=$rawSha expected=$expectedSha"
+        }
     }
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
     try {
@@ -442,51 +475,179 @@ function Get-AiSopProjectionBytes {
     return $enc.GetBytes($lf)
 }
 
+function Test-AiSopIsBinaryFile {
+    param([Parameter(Mandatory)][string]$FilePath)
+    $ext = [System.IO.Path]::GetExtension($FilePath).ToLowerInvariant()
+    if ($ext -in @('.png','.jpg','.jpeg','.gif','.webp','.ico','.pdf','.zip','.gz','.tar','.7z','.jar','.war','.class','.xlsx','.xls','.docx','.pptx','.bin','.bytes','.exe','.dll','.so','.dylib','.woff','.woff2','.ttf','.otf','.mp3','.mp4','.ogg','.wav')) {
+        return $true
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($FilePath)
+    $checkLen = [Math]::Min($bytes.Length, 8192)
+    for ($i = 0; $i -lt $checkLen; $i++) {
+        if ($bytes[$i] -eq 0) { return $true }
+    }
+    return $false
+}
+
+function Get-AiSopNormalizedFileBytes {
+    # Binary-safe projection bytes: raw bytes for binary files; UTF-8 no BOM + LF for text files.
+    param([Parameter(Mandatory)][string]$FilePath)
+    if (Test-AiSopIsBinaryFile -FilePath $FilePath) {
+        return [System.IO.File]::ReadAllBytes($FilePath)
+    }
+    $raw = [System.IO.File]::ReadAllText($FilePath)
+    $lf = $raw -replace "`r`n", "`n"
+    $enc = [System.Text.UTF8Encoding]::new($false)
+    return $enc.GetBytes($lf)
+}
+
 function Get-AiSopTreeSha256 {
     # Deterministic recursive hash of a directory: sort files by relative path,
-    # hash each file's LF-normalized bytes, feed "<relpath>\0<hash>\n" into a
-    # running SHA-256. Used for skills/agents directory projections.
+    # hash each file's normalized bytes (raw for binary, LF-normalized UTF-8 for text),
+    # feed "<relpath>\0<hash>\n" into a running SHA-256.
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return "" }
-    $enc = [System.Text.UTF8Encoding]::new($false)
-    $files = Get-ChildItem -LiteralPath $Path -Recurse -File | Sort-Object FullName
+    $fileMap = [System.Collections.Generic.SortedDictionary[string,string]]::new([System.StringComparer]::Ordinal)
+    foreach ($f in (Get-ChildItem -LiteralPath $Path -Recurse -File)) {
+        $rel = $f.FullName.Substring($Path.Length).TrimStart('\','/') -replace '\\','/'
+        $fileMap[$rel] = $f.FullName
+    }
+    return (Get-AiSopFileMapSha256 -FileMap $fileMap)
+}
+
+function Get-AiSopFileMapSha256 {
+    param([Parameter(Mandatory)][System.Collections.Generic.SortedDictionary[string,string]]$FileMap)
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $stream = New-Object System.IO.MemoryStream
-    foreach ($f in $files) {
-        $rel = $f.FullName.Substring($Path.Length).TrimStart('\','/') -replace '\\','/'
-        $bytes = [System.Text.Encoding]::UTF8.GetBytes($rel)
-        $stream.Write($bytes, 0, $bytes.Length)
-        $stream.WriteByte(0)
-        $raw = [System.IO.File]::ReadAllText($f.FullName)
-        $lf = $raw -replace "`r`n", "`n"
-        $content = $enc.GetBytes($lf)
-        $h = $sha.ComputeHash($content)
-        $hex = ($h | ForEach-Object { $_.ToString("x2") }) -join ''
-        $hbytes = [System.Text.Encoding]::UTF8.GetBytes($hex + "`n")
-        $stream.Write($hbytes, 0, $hbytes.Length)
+    try {
+        foreach ($kvp in $FileMap.GetEnumerator()) {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($kvp.Key)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.WriteByte(0)
+            $content = Get-AiSopNormalizedFileBytes -FilePath $kvp.Value
+            $h = $sha.ComputeHash($content)
+            $hex = ($h | ForEach-Object { $_.ToString("x2") }) -join ''
+            $hbytes = [System.Text.Encoding]::UTF8.GetBytes($hex + "`n")
+            $stream.Write($hbytes, 0, $hbytes.Length)
+        }
+        $final = $sha.ComputeHash($stream.ToArray())
+        return (($final | ForEach-Object { $_.ToString("x2") }) -join '')
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
     }
-    $final = $sha.ComputeHash($stream.ToArray())
-    return (($final | ForEach-Object { $_.ToString("x2") }) -join '')
+}
+
+function Get-AiSopExpectedOverlayTreeSha256 {
+    # Read-only computation of the expected 3-layer merged directory tree SHA-256
+    # (L1 Core -> L2 Stack -> L3 Workspace). Throws AI_SOP_SKILL_CONFLICT on L1 collision.
+    param(
+        [Parameter(Mandatory)][string]$CoreSourcePath,
+        [AllowEmptyString()][string]$StackSourcePath = "",
+        [AllowEmptyString()][string]$WorkspaceSourcePath = "",
+        [string]$Kind = "skills"
+    )
+    $fileMap = [System.Collections.Generic.SortedDictionary[string,string]]::new([System.StringComparer]::Ordinal)
+    $coreNames = @{}
+    if (Test-Path -LiteralPath $CoreSourcePath -PathType Container) {
+        Get-ChildItem -LiteralPath $CoreSourcePath | ForEach-Object {
+            $coreNames[$_.Name.ToLowerInvariant()] = $_.Name
+        }
+        foreach ($f in (Get-ChildItem -LiteralPath $CoreSourcePath -Recurse -File)) {
+            $rel = $f.FullName.Substring($CoreSourcePath.Length).TrimStart('\','/') -replace '\\','/'
+            $fileMap[$rel] = $f.FullName
+        }
+    }
+
+    foreach ($overlayPath in @($StackSourcePath, $WorkspaceSourcePath)) {
+        if ([string]::IsNullOrWhiteSpace($overlayPath) -or -not (Test-Path -LiteralPath $overlayPath -PathType Container)) {
+            continue
+        }
+        foreach ($item in (Get-ChildItem -LiteralPath $overlayPath)) {
+            $itemNameLower = $item.Name.ToLowerInvariant()
+            if (-not ($item.PSIsContainer -or ($item -is [System.IO.DirectoryInfo])) -and $itemNameLower -in @("readme.md", ".gitkeep")) {
+                continue
+            }
+            if ($coreNames.ContainsKey($itemNameLower)) {
+                $code = "AI_SOP_SKILL_CONFLICT"
+                $ex = [InvalidOperationException]::new("${code}: Custom $Kind '$($item.Name)' conflicts with core SOP $Kind.")
+                $ex.Data['AiSopCode'] = $code
+                throw $ex
+            }
+            if ($item.PSIsContainer -or ($item -is [System.IO.DirectoryInfo])) {
+                $prefix = "$($item.Name)/"
+                $toRemove = @($fileMap.Keys | Where-Object { $_.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) })
+                foreach ($k in $toRemove) { [void]$fileMap.Remove($k) }
+                foreach ($f in (Get-ChildItem -LiteralPath $item.FullName -Recurse -File)) {
+                    $subRel = $f.FullName.Substring($item.FullName.Length).TrimStart('\','/') -replace '\\','/'
+                    $fileMap["$($item.Name)/$subRel"] = $f.FullName
+                }
+            } else {
+                $fileMap[$item.Name] = $item.FullName
+            }
+        }
+    }
+    return (Get-AiSopFileMapSha256 -FileMap $fileMap)
+}
+
+function Get-AiSopDirectoryProjectionDrifts {
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [Parameter(Mandatory)][string]$SopRoot
+    )
+    $drifts = [System.Collections.Generic.List[string]]::new()
+    $stackRoot = Join-Path $WorkspaceRoot ".ai-stack"
+    $wsDomainRoot = Join-Path $WorkspaceRoot ".ai-workspace"
+    foreach ($kind in @("skills", "agents")) {
+        $coreDir = Join-Path $SopRoot $kind
+        if (-not (Test-Path -LiteralPath $coreDir -PathType Container)) { continue }
+        $stackDir = Join-Path $stackRoot $kind
+        $projDir = Join-Path $wsDomainRoot $kind
+        try {
+            $expectedHash = Get-AiSopExpectedOverlayTreeSha256 `
+                -CoreSourcePath $coreDir `
+                -StackSourcePath $stackDir `
+                -WorkspaceSourcePath $projDir `
+                -Kind $kind
+        } catch {
+            $drifts.Add($_.Exception.Message)
+            continue
+        }
+        $targets = @(
+            [pscustomobject]@{ Label = ".claude/$kind"; Path = (Join-Path $WorkspaceRoot ".claude/$kind") }
+        )
+        if ($kind -eq "skills") {
+            $targets += [pscustomobject]@{ Label = ".agents/skills"; Path = (Join-Path $WorkspaceRoot ".agents/skills") }
+        }
+        foreach ($t in $targets) {
+            if (-not (Test-Path -LiteralPath $t.Path -PathType Container)) {
+                $drifts.Add("SKILL_PROJECTION_STALE: $($t.Label) is missing; refresh 3-layer projections via './ai-sop.ps1 Update' or './ai-sop.ps1 Install'.")
+                continue
+            }
+            $actualHash = Get-AiSopTreeSha256 -Path $t.Path
+            if ($actualHash -cne $expectedHash) {
+                $drifts.Add("SKILL_PROJECTION_STALE: $($t.Label) differs from merged 3-layer (.ai-sop -> .ai-stack -> .ai-workspace) $kind; refresh projections via './ai-sop.ps1 Update' or './ai-sop.ps1 SyncStack'.")
+            }
+        }
+    }
+    return $drifts.ToArray()
 }
 
 function Copy-AiSopDirectoryProjection {
     # Copy a source directory to a target, clearing the target first, preserving
-    # LF by writing via UTF-8 no BOM. Returns the target tree SHA-256.
+    # LF for text files (UTF-8 no BOM) and raw bytes for binary files. Returns the target tree SHA-256.
     param(
         [Parameter(Mandatory)][string]$SourcePath,
         [Parameter(Mandatory)][string]$TargetPath
     )
     if (Test-Path -LiteralPath $TargetPath) { Remove-Item -Recurse -Force -LiteralPath $TargetPath }
     New-Item -ItemType Directory -Path $TargetPath -Force | Out-Null
-    $enc = [System.Text.UTF8Encoding]::new($false)
     Get-ChildItem -LiteralPath $SourcePath -Recurse -File | ForEach-Object {
         $rel = $_.FullName.Substring($SourcePath.Length)
         $dest = Join-Path $TargetPath $rel
         $destDir = Split-Path -Parent $dest
         if (-not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
-        $raw = [System.IO.File]::ReadAllText($_.FullName)
-        $lf = $raw -replace "`r`n", "`n"
-        [System.IO.File]::WriteAllBytes($dest, $enc.GetBytes($lf))
+        [System.IO.File]::WriteAllBytes($dest, (Get-AiSopNormalizedFileBytes -FilePath $_.FullName))
     }
     return (Get-AiSopTreeSha256 -Path $TargetPath)
 }
@@ -502,7 +663,6 @@ function Overlay-AiSopDirectoryProjection {
         [string]$Kind = "skills"
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) { return @() }
-    $enc = [System.Text.UTF8Encoding]::new($false)
     $overlaid = @()
 
     $coreNames = @{}
@@ -542,16 +702,12 @@ function Overlay-AiSopDirectoryProjection {
                 if (-not (Test-Path -LiteralPath $destFileDir)) {
                     New-Item -ItemType Directory -Path $destFileDir -Force | Out-Null
                 }
-                $raw = [System.IO.File]::ReadAllText($_.FullName)
-                $lf = $raw -replace "`r`n", "`n"
-                [System.IO.File]::WriteAllBytes($destFile, $enc.GetBytes($lf))
+                [System.IO.File]::WriteAllBytes($destFile, (Get-AiSopNormalizedFileBytes -FilePath $_.FullName))
             }
             $overlaid += "$Kind/$($item.Name)"
         } else {
             $destFile = Join-Path $TargetPath $item.Name
-            $raw = [System.IO.File]::ReadAllText($item.FullName)
-            $lf = $raw -replace "`r`n", "`n"
-            [System.IO.File]::WriteAllBytes($destFile, $enc.GetBytes($lf))
+            [System.IO.File]::WriteAllBytes($destFile, (Get-AiSopNormalizedFileBytes -FilePath $item.FullName))
             $overlaid += "$Kind/$($item.Name)"
         }
     }

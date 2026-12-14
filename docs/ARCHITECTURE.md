@@ -53,8 +53,8 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 **问题**：各工具的 skills 发现路径不同（Claude Code 认 `.claude/skills`、Pi/Codex 认 `.agents/skills`、Cursor 认 `.cursor/skills`）。若每工具各维护一份 skills 内容，会漂移——改了一处忘同步另一处，行为不一致。
 
-**为什么这么设计**：单一真源（`.ai-sop/skills`）+ installer 生成投影（`.claude/skills`、`.agents/skills`）。投影是生成的、gitignored、有 hash 校验——手工改投影会被 verify 拒绝。
-对于宿主项目特有的紧贴业务自定义 Skill，其真源保存在项目领域层 `.ai-workspace/skills/`（随 `.ai-workspace.git` 独立版本管理）。Installer 执行时先清空并完整投影通用底座 `.ai-sop/skills/`（杜绝底座升级后残留的僵尸 Skill），再自动将 `.ai-workspace/skills/` 安全叠加（Overlay）到 `.claude/skills` 与 `.agents/skills` 中。若项目 Skill 与底座核心门禁 Skill 重名，安装器将立即报错（`AI_SOP_SKILL_CONFLICT`）阻断，杜绝业务技能对核心治理门禁的越权劫持。
+**为什么这么设计**：三层真源叠加（`L1 .ai-sop/skills -> L2 .ai-stack/skills -> L3 .ai-workspace/skills`）+ installer 生成投影（`.claude/skills`、`.agents/skills` 与 `.claude/agents`）。投影是生成的、gitignored、受 `Verify` / `Doctor` / `Check` 一致性校验约束——手工改投影或更新 L2/L3 Skill 后未重投都会被检出。
+Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（杜绝底座升级后残留的僵尸 Skill），再按 `L2 (.ai-stack) -> L3 (.ai-workspace)` 顺序安全叠加（Overlay）到 `.claude/skills` 与 `.agents/skills` 中（L3 可覆盖 L2 同名 Skill）。若 L2/L3 Skill 与 L1 核心门禁 Skill 重名，安装器将立即报错（`AI_SOP_SKILL_CONFLICT`）阻断，杜绝业务技能对核心治理门禁的越权劫持。
 
 **考虑过的替代**：
 - 每工具一份独立维护：漂移、维护成本高——否决。
@@ -125,8 +125,8 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 **为什么这么设计**：
 - **Lock**（`tools/ai-sop/ai-sop.lock.json`）：pin `.ai-sop` 到哪个 commit + manifest/core/bootstrap/certification 的 blob hash。commit 必须是已发布 40 位 SHA（禁 branch/tag/latest）。
-- **Manifest**：声明 7 个单文件投影的 source/target/hash（targetSha256 = 渲染后 LF hash）。
-- **Verify**（只读）：校验 HEAD==lock.commit、manifest blob==lock 声明、各投影 target hash==manifest 声明。报告 PROJECTION_DRIFT 等。
+- **Manifest**：声明全部单文件投影（根指令、`ai-sop.ps1` 及多端 Hook 配置）的 source/target/hash（targetSha256 = 渲染后 LF hash）。
+- **Verify**（只读）：校验 HEAD==lock.commit、lock 中 4 项关键组件 blobSha256、manifest schema、全部单文件投影 hash 及三层目录投影（`.claude/skills` / `.agents/skills` / `.claude/agents`）一致性。报告 `LOCK_HASH_MISMATCH` / `PROJECTION_DRIFT` 等。
 - **Install**：checkout lock commit + 生成投影 + hash 校验。
 
 **为什么 hash 用 git blob bytes 而非工作树文本**：工作树文本受 `core.autocrlf` 影响换行，hash 不稳；git blob bytes 是规范化的，跨机一致（DC-004）。`.gitattributes` 强制 LF 保证渲染目标 hash 可复现。
@@ -322,10 +322,12 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 | 内容 | 归属 | 判据 |
 |---|---|---|
-| skills/agents/workflows-标准/schemas/scripts-门禁/distribution/config | `.ai-sop`(标准流程) | 跨项目长期演进、git 历史要干净 |
-| context/specs/skills-项目专属/tomcat 部署/parallel-development/feature-runtime | `.ai-workspace`(项目领域) | 随项目更换失效、本地漂移 |
+| skills/agents/workflows-标准/schemas/scripts-门禁/distribution/config | `.ai-sop`（L1 通用底座） | 100% 领域中立、跨项目长期演进、git 历史干净 |
+| rules/skills-技术栈/stack-policy/init-host/doctor-stack/通用测试执行器 | `.ai-stack`（L2 技术栈包，可选） | 跨同技术栈多项目复用，零宿主私有符号 |
+| context/scripts-项目定制/skills-项目专属/project-policy/verification-commands | `.ai-workspace`（L3 项目上下文） | 紧贴当前宿主项目架构、目录与业务验收 |
+| features/*/01/05/06/tasks/.artifacts | `.ai-specs`（业务规格与任务状态） | 高频迭代的需求/设计/测试契约与证据（兼容旧 `.ai-workspace/specs/`） |
 
-**核心原则**：`.ai-sop` 是标准流程唯一真源；`.claude/skills`、`.agents/skills` 是 installer 生成的投影（gitignored，手工改会被 hash 校验拒绝）。项目专属技能真源存放于 `.ai-workspace/skills/`，安装时自动安全叠加至投影目录。
+**核心原则**：`.ai-sop` 是标准流程唯一真源；`.claude/skills`、`.agents/skills` 与 `.claude/agents` 是 installer 按 `L1 -> L2 -> L3` 叠加生成的投影（gitignored，手工改或未同步更新都会被 Verify/Doctor 检出）。
 
 ## 三、换工具的适配方式
 
@@ -358,7 +360,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - `Action=Install`：从 lock 指定 commit checkout `.ai-sop`，生成所有投影（根 md + hooks + .claude/skills + .agents/skills），hash 校验。
 - `Action=Verify`：只读校验 lock/commit/manifest/projections 一致性（报告 PROJECTION_DRIFT 等）。
 - Lock（`tools/ai-sop/ai-sop.lock.json`）：pin 子模块 commit + manifest/core/bootstrap/certification blob hash。
-- Manifest（`.ai-sop/distribution/project-manifest.json`）：声明 7 个单文件投影的 source/target/hash。
+- Manifest（`.ai-sop/distribution/project-manifest.json`）：声明全部单文件投影的 source/target/hash；目录级三层投影由 `install-ai-sop-core.ps1` 在 Install/Verify 阶段统一校验。
 
 ### Owner/Session（.ai-sop/scripts/workflow-owner.ps1 等）
 - 功能归属：Claim/Validate/Complete，SUPERPOWERS + 六端（CLAUDE_CODE/COPILOT/ANTIGRAVITY/CURSOR/CODEX/PI）。
@@ -379,7 +381,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - 跑 installer verify 确认投影一致；若改了模板，`Action=Install` 重新生成投影。
 
 ### 改项目领域知识
-- 编辑 `.ai-workspace/context/`（根 Git），根仓库 commit。
+- 编辑 `.ai-workspace/context/`（Team 模式为独立 `.ai-workspace` 仓；Solo 模式随宿主仓管理），改动后运行 `./ai-sop.ps1 Check`。
 
 ### 加新功能 spec
 - `.ai-specs/features/<Feature>/`（00_workflow_state + 01/06 + 05，历史两层仓库兼容 `.ai-workspace/specs/features/<Feature>/`）。
@@ -388,23 +390,22 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 ### 测试
 - `run-all-tests.ps1`：默认串行（时序敏感测试安全），`-Parallel` 可并行，失败仍需定位，不能预先归为 flake。
 - 单套件：`run-all-tests.ps1 -Suite <name>`。
-- feature-runtime 环境敏感（需 clean Tomcat）、workflow-transaction 曾在负载下失败——定向复现用于定位，不替代完整范围验收。
+- `workflow-transaction` 在高负载下对锁超时较为敏感——定向复现用于定位，不替代完整范围验收。
 
 ## 七、Git/SVN 拓扑
 
-- 根仓库：Git（本地，无 remote）+ SVN 工作副本（业务代码正式版本控制）。
-- `.ai-sop`：Git submodule（远程 agent-sop），根 Git 只跟踪 gitlink + lock。
-- `.claude`/`.agents`/`.ai-workspace`：根 Git 普通目录。
-- `.gitignore`：Team 模式下根/辅助 Git 忽略业务代码及本地运行时目录；Solo 模式下统一由宿主仓管理上下文与 `.ai-specs/` 并忽略投影与运行时目录。
-- 分发：fresh clone 经 installer `Action=Install` 复现全套 SOP（projection 自动生成）。
+- 宿主业务仓：支持纯 Git 仓、Monorepo 或 SVN 工作副本（由 `vcsDeliveryPolicy` 声明交付策略）。
+- `.ai-sop`：Git submodule（或 SVN 宿主下的独立受控 clone），通过 `tools/ai-sop/ai-sop.lock.json` 锁定 commit 与组件哈希。
+- `.ai-stack`（可选）：L2 技术栈规则包（由 `InitHost -Stack` / `SyncStack` 管理，宿主侧只读）。
+- `.ai-workspace` 与 `.ai-specs`：Team 模式下为独立 Git 仓（宿主 `.gitignore` 忽略）；Solo 模式下统一由宿主仓跟踪（仅忽略 `.runtime/` 等本地状态）。
+- `.agents`/`.claude`/`.codex`/`.cursor`/`.github/hooks/ai-sop.json`/`.pi`：由 installer 投影生成，默认 gitignored。
+- 分发：fresh clone 经 `./ai-sop.ps1 Install`（及新项目 `./ai-sop.ps1 InitHost`）复现全套 SOP 与三层投影。
 
 ## 八、已知项
 
-- feature-runtime 聚合跑环境敏感（Tomcat JSP 500 + 负载），单独跑 PASS——既有特性。
-- workflow-transaction 负载下曾有 deadline 失败——既有观察，尚不能仅凭此排除真实缺陷。
-- `.claude` nested checkout（非 absorbed submodule），功能正常，absorbgitdirs 待 worktree 清理后。
-- harness-certification.json BLOCKED 占位，待 P3 真机认证。
-- lock commit 需在 SOP 改动后重新 finalize（installer finalize 循环）。
+- `workflow-transaction` 负载下曾有 deadline 失败——既有观察，尚不能仅凭此排除真实缺陷。
+- `harness-certification.json` BLOCKED 占位，待真机认证校准。
+- SOP 模板改动后需同步更新 `distribution/project-manifest.json` 并推送，再在宿主更新 lock 与投影。
 
 ## 九、阶段演进记录
 

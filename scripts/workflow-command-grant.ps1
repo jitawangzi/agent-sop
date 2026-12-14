@@ -260,13 +260,15 @@ function Get-AiSopWorkflowCommandGrantPath {
     param(
         [string]$GrantId,
         [AllowEmptyString()]
-        [string]$IntentSha256 = ""
+        [string]$IntentSha256 = "",
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     if ($GrantId -notmatch "^[0-9a-f]{64}$") {
         throw "COMMAND_GRANT_ID_INVALID"
     }
-    $root = Get-AiSopWorkflowCommandGrantRegistryRoot
+    $root = Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
     if (-not [string]::IsNullOrEmpty($IntentSha256)) {
         if ($IntentSha256 -notmatch "^[0-9a-f]{64}$") {
             throw "COMMAND_GRANT_ARGUMENT_INVALID"
@@ -300,29 +302,37 @@ function Get-AiSopWorkflowCommandGrantMarkerPath {
         [string]$IntentSha256,
         [string]$GrantId,
         [ValidateSet("active", "issued")]
-        [string]$MarkerKind
+        [string]$MarkerKind,
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     return Join-Path (
-        Get-AiSopWorkflowCommandGrantRegistryRoot
+        Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
     ) "$IntentSha256\$MarkerKind\$GrantId.ref"
 }
 
 function Get-AiSopWorkflowCommandGrantActiveIndexPath {
-    param([string]$IntentSha256)
+    param(
+        [string]$IntentSha256,
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
+    )
 
     if ($IntentSha256 -notmatch "^[0-9a-f]{64}$") {
         throw "COMMAND_GRANT_ARGUMENT_INVALID"
     }
     return Join-Path (
-        Get-AiSopWorkflowCommandGrantRegistryRoot
+        Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
     ) "$IntentSha256\active-index.json"
 }
 
 function Get-AiSopWorkflowCommandGrantSessionIndexPath {
     param(
         [string]$SessionKey,
-        [string]$SessionEpochId
+        [string]$SessionEpochId,
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     if (
@@ -332,7 +342,7 @@ function Get-AiSopWorkflowCommandGrantSessionIndexPath {
         throw "COMMAND_GRANT_ARGUMENT_INVALID"
     }
     return Join-Path (
-        Get-AiSopWorkflowCommandGrantRegistryRoot
+        Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
     ) "sessions\$SessionKey\$SessionEpochId.json"
 }
 
@@ -540,15 +550,17 @@ function Set-AiSopWorkflowCommandGrantActiveIndexEntry {
     $intentSha256 = [string]$Grant.intentSha256
     $sessionKey = [string]$Grant.sessionKey
     $sessionEpochId = [string]$Grant.sessionEpochId
+    $grantWs = [string]$Grant.workspacePath
     $descriptors = @(
         [pscustomobject]@{
-            Path = Get-AiSopWorkflowCommandGrantActiveIndexPath $intentSha256
+            Path = Get-AiSopWorkflowCommandGrantActiveIndexPath -IntentSha256 $intentSha256 -WorkspacePath $grantWs
             Kind = "INTENT"
         },
         [pscustomobject]@{
             Path = Get-AiSopWorkflowCommandGrantSessionIndexPath `
                 -SessionKey $sessionKey `
-                -SessionEpochId $sessionEpochId
+                -SessionEpochId $sessionEpochId `
+                -WorkspacePath $grantWs
             Kind = "SESSION"
         }
     ) | Sort-Object Path
@@ -607,15 +619,17 @@ function Get-AiSopWorkflowCommandGrantIndexTransitions {
     $intentSha256 = [string]$Grant.intentSha256
     $sessionKey = [string]$Grant.sessionKey
     $sessionEpochId = [string]$Grant.sessionEpochId
+    $grantWs = [string]$Grant.workspacePath
     $descriptors = @(
         [pscustomobject]@{
-            Path = Get-AiSopWorkflowCommandGrantActiveIndexPath $intentSha256
+            Path = Get-AiSopWorkflowCommandGrantActiveIndexPath -IntentSha256 $intentSha256 -WorkspacePath $grantWs
             Kind = "INTENT"
         },
         [pscustomobject]@{
             Path = Get-AiSopWorkflowCommandGrantSessionIndexPath `
                 -SessionKey $sessionKey `
-                -SessionEpochId $sessionEpochId
+                -SessionEpochId $sessionEpochId `
+                -WorkspacePath $grantWs
             Kind = "SESSION"
         }
     )
@@ -679,7 +693,8 @@ function Remove-AiSopWorkflowCommandGrantActiveMarker {
     $path = Get-AiSopWorkflowCommandGrantMarkerPath `
         -IntentSha256 ([string]$Grant.intentSha256) `
         -GrantId ([string]$Grant.grantId) `
-        -MarkerKind active
+        -MarkerKind active `
+        -WorkspacePath ([string]$Grant.workspacePath)
     try {
         [System.IO.File]::Delete($path)
     } catch {
@@ -784,7 +799,9 @@ function Get-AiSopWorkflowGrantIntentFromParameters {
         [string]$Feature,
         [string]$Workflow,
         [string]$Agent,
-        [string]$OwnerId
+        [string]$OwnerId,
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     try {
@@ -792,10 +809,14 @@ function Get-AiSopWorkflowGrantIntentFromParameters {
     } catch {
         throw "COMMAND_GRANT_NOT_FOUND"
     }
-    $features = Split-Path -Parent $resolvedSpec
-    $specs = Split-Path -Parent $features
-    $claude = Split-Path -Parent $specs
-    $workspace = Split-Path -Parent $claude
+    $workspace = if (-not [string]::IsNullOrWhiteSpace($WorkspacePath)) {
+        try { Resolve-PhysicalPathIdentity -Path $WorkspacePath } catch { $null }
+    } else {
+        Resolve-AiSopWorkspaceFromSpecDirectory -SpecDirectory $resolvedSpec
+    }
+    if ([string]::IsNullOrWhiteSpace($workspace)) {
+        throw "COMMAND_GRANT_NOT_FOUND"
+    }
     try {
         return Resolve-AiSopWorkflowOwnerTuple `
             -GrantOperation $GrantOperation `
@@ -869,7 +890,8 @@ function Find-AiSopWorkflowCommandGrant {
     if ($SessionKey -and $SessionKey -notmatch '^[0-9a-f]{64}$') { throw 'SESSION_IDENTITY_MISMATCH' }
 
     $intentSha256 = Get-AiSopOwnerIntentSha256 $Intent
-    $indexPath = Get-AiSopWorkflowCommandGrantActiveIndexPath $intentSha256
+    $intentWs = [string]$Intent.workspacePath
+    $indexPath = Get-AiSopWorkflowCommandGrantActiveIndexPath -IntentSha256 $intentSha256 -WorkspacePath $intentWs
     $indexLockPath = "$indexPath.lock"
     $indexLock = Enter-AiSopWorkflowFileLock `
         -LockPath $indexLockPath `
@@ -922,9 +944,9 @@ function Find-AiSopWorkflowCommandGrant {
             [string]$entry.operation
         )
         if (-not $sessionValidity.ContainsKey($sessionIdentity)) {
-            $sessionPath = Get-AiSopWorkflowSessionPath (
-                [string]$entry.sessionKey
-            )
+            $sessionPath = Get-AiSopWorkflowSessionPath `
+                -SessionKey ([string]$entry.sessionKey) `
+                -WorkspacePath $intentWs
             $sessionLockPath = "$sessionPath.lock"
             $sessionLock = Enter-AiSopWorkflowFileLock `
                 -LockPath $sessionLockPath `
@@ -936,7 +958,8 @@ function Find-AiSopWorkflowCommandGrant {
                 $sessionIndexPath =
                     Get-AiSopWorkflowCommandGrantSessionIndexPath `
                         -SessionKey ([string]$entry.sessionKey) `
-                        -SessionEpochId ([string]$entry.sessionEpochId)
+                        -SessionEpochId ([string]$entry.sessionEpochId) `
+                        -WorkspacePath $intentWs
                 $sessionIndexLock = Enter-AiSopWorkflowFileLock `
                     -LockPath ($sessionIndexPath + ".lock") `
                     -DeadlineUtc $DeadlineUtc
@@ -1002,7 +1025,8 @@ function Find-AiSopWorkflowCommandGrant {
         $grantId = [string]$entry.grantId
         $grantPath = Get-AiSopWorkflowCommandGrantPath `
             -GrantId $grantId `
-            -IntentSha256 $intentSha256
+            -IntentSha256 $intentSha256 `
+            -WorkspacePath $intentWs
         $lockPath = "$grantPath.lock"
         $lock = Enter-AiSopWorkflowFileLock `
             -LockPath $lockPath `
@@ -1039,7 +1063,8 @@ function Find-AiSopWorkflowCommandGrant {
     Invoke-AiSopWorkflowCommandGrantScavenge `
         -IntentSha256 $intentSha256 `
         -AcceptedAt $AcceptedAt `
-        -DeadlineUtc $DeadlineUtc
+        -DeadlineUtc $DeadlineUtc `
+        -WorkspacePath $intentWs
     if ($candidates.Count -eq 0) {
         throw "COMMAND_GRANT_NOT_FOUND"
     }
@@ -1054,11 +1079,13 @@ function Invoke-AiSopWorkflowCommandGrantScavenge {
         [string]$IntentSha256,
         [DateTimeOffset]$AcceptedAt,
         [Nullable[DateTimeOffset]]$DeadlineUtc,
-        [int]$Limit = 16
+        [int]$Limit = 16,
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     $recordsRoot = Join-Path (
-        Get-AiSopWorkflowCommandGrantRegistryRoot
+        Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
     ) "$IntentSha256\records"
     if (-not [System.IO.Directory]::Exists($recordsRoot)) {
         return
@@ -1234,10 +1261,11 @@ function Assert-AiSopWorkflowCommandGrantIssueGate {
         [string]$Owner.workflow -ceq [string]$Intent.workflow -and
         [string]$Owner.agent -ceq [string]$Intent.agent -and
         [string]$Owner.ownerId -ceq [string]$Intent.ownerId -and
-        ([string]$Owner.specDirectory).Equals(
-            [string]$Intent.specDirectory,
-            [System.StringComparison]::OrdinalIgnoreCase
-        )
+        (Test-AiSopOwnerSpecDirectoryCompatible `
+            -OwnerSpecDirectory ([string]$Owner.specDirectory) `
+            -ResolvedSpecDirectory ([string]$Intent.specDirectory) `
+            -Feature ([string]$Intent.feature) `
+            -WorkspaceRoot ([string]$Intent.workspacePath))
     )
     switch ([string]$Intent.operation) {
         "Claim" {
@@ -1494,7 +1522,8 @@ function Invoke-AiSopWorkflowCommandGrant {
             }
             $grantPath = Get-AiSopWorkflowCommandGrantPath `
                 -GrantId $initialPlan.GrantId `
-                -IntentSha256 $intentSha256
+                -IntentSha256 $intentSha256 `
+                -WorkspacePath $effectiveWs
             $lockResult = Enter-AiSopWorkflowTransactionLocks `
                 -SessionKeys $sessionKeys `
                 -OwnerPath $ownerPath `
@@ -1550,11 +1579,13 @@ function Invoke-AiSopWorkflowCommandGrant {
                 $issuedMarkerPath = Get-AiSopWorkflowCommandGrantMarkerPath `
                     -IntentSha256 $intentSha256 `
                     -GrantId $computedGrantId `
-                    -MarkerKind issued
+                    -MarkerKind issued `
+                    -WorkspacePath $effectiveWs
                 $activeMarkerPath = Get-AiSopWorkflowCommandGrantMarkerPath `
                     -IntentSha256 $intentSha256 `
                     -GrantId $computedGrantId `
-                    -MarkerKind active
+                    -MarkerKind active `
+                    -WorkspacePath $effectiveWs
                 if ([System.IO.File]::Exists($grantPath)) {
                         $existing = Read-AiSopWorkflowCommandGrantRecord `
                             -GrantPath $grantPath `
@@ -1665,7 +1696,8 @@ function Invoke-AiSopWorkflowCommandGrant {
                 -Feature $Feature `
                 -Workflow $Workflow `
                 -Agent $Agent `
-                -OwnerId $OwnerId
+                -OwnerId $OwnerId `
+                -WorkspacePath $WorkspacePath
             return Find-AiSopWorkflowCommandGrant `
                 -Intent $intent `
                 -AcceptedAt $AcceptedAt `
@@ -1679,7 +1711,7 @@ function Invoke-AiSopWorkflowCommandGrant {
             ) {
                 throw "COMMAND_GRANT_ARGUMENT_INVALID"
             }
-            $grantPath = Get-AiSopWorkflowCommandGrantPath $GrantId
+            $grantPath = Get-AiSopWorkflowCommandGrantPath -GrantId $GrantId -WorkspacePath $WorkspacePath
             $lockPath = "$grantPath.lock"
             $lock = Enter-AiSopWorkflowFileLock `
                 -LockPath $lockPath `
@@ -1730,7 +1762,7 @@ function Invoke-AiSopWorkflowCommandGrant {
             if ($GrantId -notmatch "^[0-9a-f]{64}$") {
                 throw "COMMAND_GRANT_ARGUMENT_INVALID"
             }
-            $grantPath = Get-AiSopWorkflowCommandGrantPath $GrantId
+            $grantPath = Get-AiSopWorkflowCommandGrantPath -GrantId $GrantId -WorkspacePath $WorkspacePath
             $lockPath = "$grantPath.lock"
             $lock = Enter-AiSopWorkflowFileLock `
                 -LockPath $lockPath `
@@ -1773,12 +1805,16 @@ function Expire-AiSopWorkflowCommandGrantsForSession {
         [Parameter(Mandatory)]
         [DateTimeOffset]$AcceptedAt,
 
-        [Nullable[DateTimeOffset]]$DeadlineUtc
+        [Nullable[DateTimeOffset]]$DeadlineUtc,
+
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     $sessionIndexPath = Get-AiSopWorkflowCommandGrantSessionIndexPath `
         -SessionKey $SessionKey `
-        -SessionEpochId $SessionEpochId
+        -SessionEpochId $SessionEpochId `
+        -WorkspacePath $WorkspacePath
     if (-not [System.IO.File]::Exists($sessionIndexPath)) {
         return @()
     }
@@ -1805,7 +1841,7 @@ function Expire-AiSopWorkflowCommandGrantsForSession {
     $paths = @(
         $sessionIndexPath
         foreach ($intentHash in $intentHashes) {
-            Get-AiSopWorkflowCommandGrantActiveIndexPath $intentHash
+            Get-AiSopWorkflowCommandGrantActiveIndexPath -IntentSha256 $intentHash -WorkspacePath $WorkspacePath
         }
     ) | Sort-Object -Unique
     $locks = @()
@@ -1831,9 +1867,9 @@ function Expire-AiSopWorkflowCommandGrantsForSession {
                 Sort-Object -Unique
         )) {
             Assert-AiSopWorkflowDeadline $DeadlineUtc
-            $intentPath = Get-AiSopWorkflowCommandGrantActiveIndexPath (
-                $intentHash
-            )
+            $intentPath = Get-AiSopWorkflowCommandGrantActiveIndexPath `
+                -IntentSha256 $intentHash `
+                -WorkspacePath $WorkspacePath
             $intentIndex = Read-AiSopWorkflowCommandGrantIndex `
                 -IndexPath $intentPath `
                 -ExpectedKind INTENT `
@@ -1882,11 +1918,12 @@ function Expire-AiSopWorkflowCommandGrantsForSession {
 function Test-AiSopWorkflowCommandGrantIndexedIssuance {
     param([object]$Grant)
 
+    $grantWs = [string]$Grant.workspacePath
     $intentIndex = Read-AiSopWorkflowCommandGrantIndex `
         -IndexPath (
-            Get-AiSopWorkflowCommandGrantActiveIndexPath (
-                [string]$Grant.intentSha256
-            )
+            Get-AiSopWorkflowCommandGrantActiveIndexPath `
+                -IntentSha256 ([string]$Grant.intentSha256) `
+                -WorkspacePath $grantWs
         ) `
         -ExpectedKind INTENT `
         -ExpectedIntentSha256 ([string]$Grant.intentSha256)
@@ -1894,7 +1931,8 @@ function Test-AiSopWorkflowCommandGrantIndexedIssuance {
         -IndexPath (
             Get-AiSopWorkflowCommandGrantSessionIndexPath `
                 -SessionKey ([string]$Grant.sessionKey) `
-                -SessionEpochId ([string]$Grant.sessionEpochId)
+                -SessionEpochId ([string]$Grant.sessionEpochId) `
+                -WorkspacePath $grantWs
         ) `
         -ExpectedKind SESSION `
         -ExpectedSessionKey ([string]$Grant.sessionKey) `
@@ -1934,7 +1972,10 @@ function Get-AiSopWorkflowCommandGrantProofState {
 
         [Nullable[DateTimeOffset]]$DeadlineUtc,
 
-        [int64]$RemainingMilliseconds = -1
+        [int64]$RemainingMilliseconds = -1,
+
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     if ($RemainingMilliseconds -eq 0) {
@@ -1942,7 +1983,7 @@ function Get-AiSopWorkflowCommandGrantProofState {
     }
     try {
         Assert-AiSopWorkflowDeadline $DeadlineUtc
-        $root = Get-AiSopWorkflowCommandGrantRegistryRoot
+        $root = Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
         if (-not [System.IO.Directory]::Exists($root)) {
             return "NOT_APPLIED"
         }
@@ -1960,7 +2001,7 @@ function Get-AiSopWorkflowCommandGrantProofState {
                     }
             )
         } else {
-            @(Get-AiSopWorkflowCommandGrantPath $GrantId)
+            @(Get-AiSopWorkflowCommandGrantPath -GrantId $GrantId -WorkspacePath $WorkspacePath)
         }
         $matches = @()
         foreach ($path in $paths) {
@@ -1983,7 +2024,8 @@ function Get-AiSopWorkflowCommandGrantProofState {
                 $issuedMarker = Get-AiSopWorkflowCommandGrantMarkerPath `
                     -IntentSha256 ([string]$grant.intentSha256) `
                     -GrantId ([string]$grant.grantId) `
-                    -MarkerKind issued
+                    -MarkerKind issued `
+                    -WorkspacePath ([string]$grant.workspacePath)
                 if (
                     -not [System.IO.File]::Exists($issuedMarker) -or
                     [System.IO.File]::ReadAllText($issuedMarker) -cne
@@ -2030,7 +2072,10 @@ function Test-AiSopWorkflowCommandGrantProof {
 
         [Nullable[DateTimeOffset]]$DeadlineUtc,
 
-        [int64]$RemainingMilliseconds = -1
+        [int64]$RemainingMilliseconds = -1,
+
+        [AllowEmptyString()]
+        [string]$WorkspacePath = ""
     )
 
     if (
@@ -2039,7 +2084,7 @@ function Test-AiSopWorkflowCommandGrantProof {
     ) {
         try {
             Assert-AiSopWorkflowDeadline $DeadlineUtc
-            $grantPath = Get-AiSopWorkflowCommandGrantPath $GrantId
+            $grantPath = Get-AiSopWorkflowCommandGrantPath -GrantId $GrantId -WorkspacePath $WorkspacePath
             $grant = Read-AiSopWorkflowCommandGrantRecord `
                 -GrantPath $grantPath `
                 -ExpectedGrantId $GrantId
@@ -2057,7 +2102,8 @@ function Test-AiSopWorkflowCommandGrantProof {
                 -TransactionId $TransactionId `
                 -GrantId $GrantId `
                 -DeadlineUtc $DeadlineUtc `
-                -RemainingMilliseconds $RemainingMilliseconds
+                -RemainingMilliseconds $RemainingMilliseconds `
+                -WorkspacePath $WorkspacePath
         ) -cne "APPLIED"
     ) {
         return $false
@@ -2066,7 +2112,7 @@ function Test-AiSopWorkflowCommandGrantProof {
         return $true
     }
     try {
-        $grantPath = Get-AiSopWorkflowCommandGrantPath $GrantId
+        $grantPath = Get-AiSopWorkflowCommandGrantPath -GrantId $GrantId -WorkspacePath $WorkspacePath
         $grant = Read-AiSopWorkflowCommandGrantRecord `
             -GrantPath $grantPath `
             -ExpectedGrantId $GrantId

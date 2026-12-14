@@ -263,21 +263,21 @@ Preflight 将清单文件损坏与任务引用不匹配分开：文件有效但�
 
 | 原规则主题 | 现行位置 |
 |---|---|
-| 任务入口、T 档、证据、起点、待同步提醒 | [入口模板](distribution/templates/root/AGENTS.md)「执行强度」「开始、执行、完成」；命令细节见本手册开头的 Task 使用说明 |
-| 暂停、跨 Agent 接管、损坏恢复、有限并行 | 入口模板「暂停、接管与异常」；[并行范围与双 T3/T4 恢复](docs/PARALLEL_TASKS.md)；本手册的 Preflight 与事务恢复说明 |
+| 任务入口、T 档、证据、起点、待同步提醒 | [入口模板](distribution/templates/root/AGENTS.md)「执行强度：默认 T2，人工显式选择优先」「开始、执行、完成」；命令细节见本手册开头的 Task 使用说明 |
+| 暂停、跨 Agent 接管、损坏恢复、有限并行 | 入口模板「按需加载参考」；[并行范围与双 T3/T4 恢复](docs/PARALLEL_TASKS.md)；本手册的 Preflight 与事务恢复说明 |
 | T3/T4 工作流、影响与覆盖、独立审查、人工确认及例外 | [T3/T4 执行参考](workflows/agent-t3.md)，编排顺序见 [适配器](workflows/superpowers-adapter.md) |
 | 全新功能与旧系统扩展、全功能审计、AUDIT-EXEMPT | T3/T4 执行参考中的对应章节；全功能审计仍为人工按需触发 |
-| 共享项目知识、规范优先级、已批准文档修改 | 入口模板「项目知识与文档一致性」与本手册「项目上下文与能力诊断」 |
+| 共享项目知识、规范优先级、已批准文档修改 | 入口模板「首屏路由与红线」「按需加载参考」与本手册「项目上下文与能力诊断」 |
 | 规范产物、ID 缩写、专家职责与派发约束 | T3/T4 执行参考「规范功能产物」「领域专家 Skills」；[共享产物契约](workflows/shared-artifacts.md) |
 | 完成定义、验证范围与机检/自报边界 | 入口模板的档位表；T3/T4 执行参考「完成验收」；[质量门禁](docs/QUALITY_GATES.md) |
 | Claim / Transfer / ForceRelease、feature-state、旧诊断与 FAST_TRACK | [旧流程兼容与诊断](workflows/agent-legacy.md)；不用于创建新任务 |
-| SVN 与本地 Git、VCS 增删移动、运行时隔离 | 入口模板「项目知识与文档一致性」；适配器「宿主版本控制与并行」保留 SVN 宿主条件示例；具体工具由宿主 context 指定 |
+| SVN 与本地 Git、VCS 增删移动、运行时隔离 | 入口模板「汇报与版本控制」；适配器「宿主版本控制与并行」保留 SVN 宿主条件示例；具体工具由宿主 context 与 `vcsDeliveryPolicy` 指定 |
 | 工具能力、Superpowers 缺失、术语释义 | 本手册下一节、[能力矩阵](scripts/harness-capability.ps1)、[架构说明](docs/ARCHITECTURE.md)；Superpowers 是 T3/T4 流程技能包，harness 指 AI 编码工具 |
-| 进度、SOP 拦截与交接汇报 | 入口模板「汇报」；T3/T4 人工澄清与批准的详细规则见 T3/T4 执行参考「人工 review 阶段」 |
+| 进度、SOP 拦截与交接汇报 | 入口模板「汇报与版本控制」；T3/T4 人工澄清与批准的详细规则见 T3/T4 执行参考「人工 review 阶段」 |
 
 ## 项目上下文与能力诊断
 
-项目知识以 `.ai-workspace/context/README.md` 为导航。存在时须读取 `project-summary.md`、`coding-style.md`、`business-logic-pattern.md`、`project-tooling.md`；配置、协议和业务验证按需读 `config-rules.md`、`proto-rules.md`、项目测试及领域模式文件。设计、实现和审查角色必须读实际规范原文，不能以 06 或 Skill 摘要替代。缺失文件记 INFO，先从现有代码及基础组件核实惯例，不停工、不臆造规则；完成时提示可根据项目代码补全缺失 context。
+项目知识遵循三层单跳加载：L2 技术栈规则（若已挂载 `.ai-stack/`，按需/默认读取 `.ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md`，无栈项目静默跳过）与 L3 项目上下文（以 `.ai-workspace/context/README.md` 为导航，存在时须读取 `project-summary.md`、`coding-style.md`、`business-logic-pattern.md`、`project-tooling.md`）；配置、协议和业务验证按需读 `config-rules.md`、`proto-rules.md`、项目测试及领域模式文件。设计、实现和审查角色必须读实际规范原文，不能以 06 或 Skill 摘要替代。缺失文件记 INFO，先从现有代码及基础组件核实惯例，不停工、不臆造规则；完成时提示可根据项目代码补全缺失 context。
 
 context 的 `<!-- context-meta owner:X reviewedAt:YYYY-MM expiresAt:YYYY-MM -->` 标记用于过期提醒。Doctor 提示 WARN 后，Agent 仍须说明过期文件并核实现行代码/配置，不能根据旧 context 改坏正确实现。强制工程规范与功能 06 冲突时，以强制规范为准，记设计缺陷并 ResetApproval -Gate design；经人工确认的 AUDIT-EXEMPT 除外。项目存储字段、协议命名等具体规则留在 context，不写入通用引擎。
 
@@ -442,7 +442,7 @@ ChangeTier 只改变活动任务的交付要求，保留原 taskId、ownerId、�
 
 ```powershell
 pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Claim `
-  -SpecDirectory ".ai-workspace\specs\features/<FeatureName>" `
+  -SpecDirectory ".ai-specs/features/<FeatureName>" `
   -Feature "<FeatureName>" `
   -Workflow SUPERPOWERS `
   -Agent "<CLAUDE_CODE|COPILOT|ANTIGRAVITY|CURSOR|CODEX|PI>" `
@@ -455,12 +455,12 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Claim `
 
 ```powershell
 pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Validate `
-  -SpecDirectory ".ai-workspace\specs\features/<FeatureName>" `
+  -SpecDirectory ".ai-specs/features/<FeatureName>" `
   -Feature "<FeatureName>" -Workflow SUPERPOWERS `
   -Agent "<CLAUDE_CODE|COPILOT|ANTIGRAVITY|CURSOR|CODEX|PI>" -OwnerId "<superpowers-run-id>"
 
 pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Complete `
-  -SpecDirectory ".ai-workspace\specs\features/<FeatureName>" `
+  -SpecDirectory ".ai-specs/features/<FeatureName>" `
   -Feature "<FeatureName>" -Workflow SUPERPOWERS `
   -Agent "<CLAUDE_CODE|COPILOT|ANTIGRAVITY|CURSOR|CODEX|PI>" -OwnerId "<superpowers-run-id>"
 ```
@@ -836,7 +836,7 @@ TC 在 TDD 中随实现产出。实现后运行覆盖校验，确认需求/设�
 
 ```powershell
 pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTestCoverage `
-  -Path ".ai-workspace\specs\features/<FeatureName>/05_test_coverage.json"
+  -Path ".ai-specs/features/<FeatureName>/05_test_coverage.json"
 ```
 
 覆盖校验发现都自动修复。需求/设计缺口返回对应的人工确认阶段。

@@ -250,10 +250,48 @@ function Invoke-InitHost {
     if (-not [string]::IsNullOrWhiteSpace($Stack)) {
         $stackDir = Join-Path $wsPhys ".ai-stack"
         $stackAlreadyExists = Test-Path -LiteralPath $stackDir
+        $hasAiStackSubmodule = $false
+        $gitmodulesPath = Join-Path $wsPhys ".gitmodules"
+        if (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) {
+            $gmText = [System.IO.File]::ReadAllText($gitmodulesPath)
+            if ($gmText -match '(?m)^\s*path\s*=\s*\.ai-stack\s*$') {
+                $hasAiStackSubmodule = $true
+            }
+        }
         if ($stackAlreadyExists) {
             if ($Force) {
+                if ($hasAiStackSubmodule) {
+                    Write-Host "STACK_SUBMODULE_PROTECTED: .ai-stack is registered as a Git submodule in .gitmodules; refuse to delete it with -Force. Update the submodule via git instead." -ForegroundColor Red
+                    exit 1
+                }
                 Remove-Item -LiteralPath $stackDir -Recurse -Force
                 $stackAlreadyExists = $false
+            } else {
+                # Verify existing .ai-stack origin URL matches requested -Stack to prevent silent mismatch.
+                if (Test-Path -LiteralPath (Join-Path $stackDir ".git")) {
+                    $existingOrigin = (& git -C $stackDir remote get-url origin 2>$null | Out-String).Trim()
+                    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingOrigin)) {
+                        $normUrl = {
+                            param([string]$u)
+                            $t = $u.Trim()
+                            if (Test-Path -LiteralPath $t) {
+                                try { $t = Resolve-PhysicalPathIdentity -Path $t } catch { $t = [System.IO.Path]::GetFullPath($t) }
+                            }
+                            $t = ($t -replace '\\', '/').TrimEnd('/')
+                            if ($t.EndsWith('.git', [System.StringComparison]::OrdinalIgnoreCase)) {
+                                $t = $t.Substring(0, $t.Length - 4)
+                            }
+                            return $t
+                        }
+                        $normExisting = & $normUrl $existingOrigin
+                        $normRequested = & $normUrl $Stack
+                        $urlCmp = if ([System.OperatingSystem]::IsWindows()) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+                        if (-not $normExisting.Equals($normRequested, $urlCmp)) {
+                            Write-Host "STACK_ORIGIN_MISMATCH: existing .ai-stack origin '$existingOrigin' differs from requested -Stack '$Stack'. Pass -Force to replace .ai-stack." -ForegroundColor Red
+                            exit 1
+                        }
+                    }
+                }
             }
         }
         if (-not $stackAlreadyExists) {
@@ -318,14 +356,16 @@ function Invoke-InitHost {
             Write-Host "InitHost failed: STACK_INIT_PATH_ESCAPE ($stackInit resolves outside .ai-stack)." -ForegroundColor Red
             exit 1
         }
+        $global:LASTEXITCODE = 0
         & $physStackInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:$Force
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $stackInitRan = $true
     }
 
     # Backfill missing generic files and .gitignore idempotently; do not overwrite stack-generated templates.
+    $global:LASTEXITCODE = 0
     & $genericInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:($Force -and -not $stackInitRan)
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Invoke-RefreshThreeLayerProjections
 

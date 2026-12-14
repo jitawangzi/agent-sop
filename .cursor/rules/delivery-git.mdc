@@ -1,5 +1,5 @@
 ---
-description: Default git commit+push for SOP and host .ai-workspace; never svn commit the host.
+description: Default git commit+push for SOP and follow host vcsDeliveryPolicy for host repos.
 alwaysApply: true
 ---
 
@@ -8,5 +8,5 @@ alwaysApply: true
 After finishing work in this conversation:
 
 - **SOP repo** (`agent-sop`): `git commit` then `git push origin` for the changes you made. Do not wait for a second ask.
-- **Host SVN**: never `svn commit` production / `src` / `WebRoot`. Humans commit the team source.
-- **Host `.ai-workspace/`**: this is a nested git remote (`ai-workspace.git`). Commit and push only that nested repo. Do not stage host-root git noise (`.ai-sop` submodule, `ai-sop.ps1`, unrelated context, logs).
+- **Host code repo**: follow `.ai-workspace/context/project-policy.json` (`vcsDeliveryPolicy.hostCode`: `manual` / `local-commit-only` / `auto-push`). For SVN hosts, never run `svn commit`; humans commit team source.
+- **Host `.ai-workspace/` & `.ai-specs/`**: in Team mode they are independent Git repos—commit and push each repo separately per `vcsDeliveryPolicy`, and never modify read-only `.ai-sop/` or `.ai-stack/` in host workspaces.

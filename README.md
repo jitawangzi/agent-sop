@@ -228,12 +228,22 @@ git clone https://github.com/jitawangzi/agent-sop.git .ai-sop
 pwsh -NoProfile -File ./.ai-sop/distribution/bootstrap/install-ai-sop.ps1 -Mode Auto -Action Install
 ```
 
-> **自动生成**：安装器会在项目根目录自动生成统一入口脚本 `ai-sop.ps1`、IDE 挂载配置（`.agents/`、`.claude/`、`.cursor/`、`.github/`）以及版本锁定文件 `tools/ai-sop/ai-sop.lock.json`。
+> **自动生成**：安装器会在项目根目录自动生成统一入口脚本 `ai-sop.ps1`、多端 IDE/CLI 挂载配置（`.agents/`、`.claude/`、`.codex/`、`.cursor/`、`.github/`、`.pi/`）以及版本锁定文件 `tools/ai-sop/ai-sop.lock.json`。
 
-### 2. 环境一键自检（Doctor）
+### 2. 初始化三层项目骨架与日常运维
 
 ```powershell
+# 新项目初始化（可选挂载 L2 技术栈规则包，CollaborationMode 支持 Team / Solo）：
+pwsh -NoProfile -File ./ai-sop.ps1 InitHost -Stack <L2技术栈仓库URL> -CollaborationMode Team
+
+# 环境一键自检（含三层策略、部署投影与可选 L2 Stack Doctor）：
 pwsh -NoProfile -File ./ai-sop.ps1 Doctor
+
+# 仓库完整性基线巡检（JSON Schema / 跨文档链接 / context-meta 锚点 / Verify）：
+pwsh -NoProfile -File ./ai-sop.ps1 Check
+
+# 更新 L2 技术栈规则包并刷新三层 Skill/Agent 投影：
+pwsh -NoProfile -File ./ai-sop.ps1 SyncStack
 ```
 
 ```text

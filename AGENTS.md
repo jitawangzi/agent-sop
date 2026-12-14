@@ -73,5 +73,5 @@ pwsh -NoProfile -File ./scripts/run-all-tests.ps1 -Parallel -MaxParallel 4
 ## 五、提交与推送约定
 
 - **本仓库（agent-sop）**：改动完成后默认 `git commit` 并 `git push` 到 `origin`。
-- **宿主 SVN**：生产代码 / `WebRoot` / `src` **不要** `svn commit`（仍由人工提交团队真源）。
-- **宿主 `.ai-workspace/`**：该目录是独立 git（`ai-workspace.git`）。其中的修改默认在该嵌套仓库里 `git commit` 并 `git push`。不要把宿主根目录 git 里的 `.ai-sop`、生产文件或未相关 context 一并提交。
+- **宿主代码仓**：严格遵循宿主 `.ai-workspace/context/project-policy.json` 的 `vcsDeliveryPolicy`（`hostCode`：`manual` / `local-commit-only` / `auto-push`；SVN 宿主禁止 AI 自动 `svn commit`，仍由人工提交团队真源）。
+- **宿主三层独立目录（Team 模式）**：`.ai-workspace/` 与 `.ai-specs/` 为独立 Git 仓库时，各自仅提交本仓库改动并按策略推送；`.ai-sop/` 与 `.ai-stack/` 在宿主侧为只读治理层，不要在宿主仓混入无关元数据或运行时产物。

@@ -115,7 +115,7 @@ function Invoke-AiSopInputTraversal {
     $rootPrefix=$root.TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
     $pathComparison=if([OperatingSystem]::IsWindows()){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
     $policy = Get-AiSopInputPolicy $root -PolicyPath $PolicyPath
-    $excludedDirectories = @('.git', '.svn', '.ai-sop', '.ai-stack', '.ai-specs', '.ai-workspace', '.claude', '.agents', '.agent', '.gemini', '.cursor', '.idea', '.vscode', '.superpowers', 'node_modules', '.gradle', '__pycache__')
+    $excludedDirectories = @('.git', '.svn', '.ai-sop', '.ai-stack', '.ai-specs', '.ai-workspace', '.claude', '.agents', '.agent', '.gemini', '.cursor', '.codex', '.pi', '.idea', '.vscode', '.superpowers', 'node_modules', '.gradle', '__pycache__')
     $outputDirectories = @('build', 'target', 'bin', 'obj', 'out', 'classes')
     $excludedFiles = @('.git', 'AGENTS.md', 'CLAUDE.md', 'ANTIGRAVITY.md', 'GEMINI.md', 'compile-evidence.json', 'test-evidence.json', '.guard-token.json')
     $files = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
@@ -241,7 +241,9 @@ function Save-AiSopInputManifest {
     param($Snapshot, [string]$WorkspacePath)
     $raw = ConvertTo-AiSopWorkflowCanonicalJson $Snapshot
     $reference = Get-AiSopWorkflowSha256 $raw
-    $path = Get-AiSopInputManifestPath $WorkspacePath $reference
+    # Always persist new manifests under the primary specs root (avoid silently relying on legacy .ai-workspace/specs fallback).
+    $specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+    $path = Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/.artifacts/inputs/$reference.json"
     if ([IO.File]::Exists($path)) {
         if ((Get-AiSopWorkflowSha256 ((Read-AiSopWorkflowText $path))) -cne $reference) { throw "INPUT_MANIFEST_CORRUPT: $path" }
     } else { Write-AiSopWorkflowTextAtomic -Path $path -Text $raw }

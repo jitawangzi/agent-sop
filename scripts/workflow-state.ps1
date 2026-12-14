@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -818,12 +818,11 @@ function Invoke-WithMutationOwnership {
     # Every workflow-state entry shares one absolute deadline and resolves
     # outstanding authority transactions before dispatch or state reads.
     Assert-AiSopWorkflowDeadline $MutationDeadlineUtc
-    Invoke-AiSopWorkflowTransactionRecovery `
-        -DeadlineUtc $MutationDeadlineUtc |
-        Out-Null
-
     $context = Get-MutationOwnershipContext
     if ($null -eq $context) {
+        Invoke-AiSopWorkflowTransactionRecovery `
+            -DeadlineUtc $MutationDeadlineUtc |
+            Out-Null
         & $Action
         return
     }
@@ -832,6 +831,14 @@ function Invoke-WithMutationOwnership {
     Assert-Argument -Name "OwnerAgent" -Value $OwnerAgent
     Assert-Argument -Name "OwnerId" -Value $OwnerId
     Assert-CanonicalOwnershipContext -Context $context
+    $workspacePath = Resolve-AiSopWorkspaceFromSpecDirectory -SpecDirectory $context.specDirectory
+    if ([string]::IsNullOrWhiteSpace($workspacePath)) {
+        throw "Workflow mutation must use the canonical specs layout (.ai-specs\features\<Feature> or .ai-workspace\specs\features\<Feature>)."
+    }
+    Invoke-AiSopWorkflowTransactionRecovery `
+        -DeadlineUtc $MutationDeadlineUtc `
+        -WorkspacePath $workspacePath |
+        Out-Null
     if (
         (
             $OwnerWorkflow -ceq "SUPERPOWERS" -and
@@ -846,7 +853,7 @@ function Invoke-WithMutationOwnership {
         throw "Workflow '$OwnerWorkflow' cannot be owned by agent '$OwnerAgent'."
     }
 
-    $registryRoot = Get-AiSopWorkflowOwnerRegistryRoot
+    $registryRoot = Get-AiSopWorkflowOwnerRegistryRoot -WorkspacePath $workspacePath
     $ownerPath = Join-Path $registryRoot ($context.feature.ToLowerInvariant() + ".json")
     [System.IO.Directory]::CreateDirectory($registryRoot) | Out-Null
     $ownerSchema = Join-Path $SchemaRoot "workflow-owner.schema.json"
@@ -857,7 +864,7 @@ function Invoke-WithMutationOwnership {
     if ([string]$initialOwner.schemaVersion -ceq "1.1") {
         $sessionKeys += [string]$initialOwner.sessionBinding.sessionKey
     }
-    $mutWs = [string]$initialOwner.workspacePath
+    $mutWs = if (-not [string]::IsNullOrWhiteSpace([string]$initialOwner.workspacePath)) { [string]$initialOwner.workspacePath } else { $workspacePath }
     $lockResult = Enter-AiSopWorkflowTransactionLocks `
         -SessionKeys $sessionKeys `
         -OwnerPath $ownerPath `
@@ -875,10 +882,11 @@ function Invoke-WithMutationOwnership {
             [string]$owner.workflow -cne $OwnerWorkflow -or
             [string]$owner.agent -cne $OwnerAgent -or
             [string]$owner.ownerId -cne $OwnerId -or
-            -not ([System.IO.Path]::GetFullPath($owner.specDirectory)).Equals(
-                [System.IO.Path]::GetFullPath($context.specDirectory),
-                [System.StringComparison]::OrdinalIgnoreCase
-            )
+            -not (Test-AiSopOwnerSpecDirectoryCompatible `
+                -OwnerSpecDirectory ([string]$owner.specDirectory) `
+                -ResolvedSpecDirectory ([string]$context.specDirectory) `
+                -Feature ([string]$context.feature) `
+                -WorkspaceRoot $workspacePath)
         ) {
             throw "Workflow owner identity does not match the active claim."
         }
@@ -889,7 +897,9 @@ function Invoke-WithMutationOwnership {
             ) {
                 throw "Workflow owner session binding changed during mutation authorization."
             }
-            $sessionPath = Get-AiSopWorkflowSessionPath $sessionKeys[0]
+            $sessionPath = Get-AiSopWorkflowSessionPath `
+                -SessionKey $sessionKeys[0] `
+                -WorkspacePath $workspacePath
             $session = Read-AiSopWorkflowSessionRecord `
                 -SessionPath $sessionPath `
                 -ExpectedSessionKey $sessionKeys[0]
@@ -898,17 +908,12 @@ function Invoke-WithMutationOwnership {
                 [string]$session.expiresAt,
                 [System.Globalization.CultureInfo]::InvariantCulture
             )
-            $specPath = [System.IO.Path]::GetFullPath($context.specDirectory)
-            $featuresPath = Split-Path -Parent $specPath
-            $specsPath = Split-Path -Parent $featuresPath
-            $claudePath = Split-Path -Parent $specsPath
-            $workspacePath = [System.IO.Path]::GetFullPath(
-                (Split-Path -Parent $claudePath)
-            )
+            $ownerWsNorm = try { Resolve-PhysicalPathIdentity -Path ([string]$owner.workspacePath) } catch { [System.IO.Path]::GetFullPath([string]$owner.workspacePath) }
+            $sessionWsNorm = try { Resolve-PhysicalPathIdentity -Path ([string]$session.workspacePath) } catch { [System.IO.Path]::GetFullPath([string]$session.workspacePath) }
             if (
                 [string]$owner.workflow -cne "SUPERPOWERS" -or
                 [string]$owner.status -cne "ACTIVE" -or
-                -not ([string]$owner.workspacePath).Equals(
+                -not $ownerWsNorm.Equals(
                     $workspacePath,
                     [System.StringComparison]::OrdinalIgnoreCase
                 ) -or
@@ -917,7 +922,7 @@ function Invoke-WithMutationOwnership {
                 -not [string]::IsNullOrEmpty([string]$session.endedAt) -or
                 $now -ge $expiresAt -or
                 [string]$session.agent -cne $OwnerAgent -or
-                -not ([string]$session.workspacePath).Equals(
+                -not $sessionWsNorm.Equals(
                     $workspacePath,
                     [System.StringComparison]::OrdinalIgnoreCase
                 ) -or

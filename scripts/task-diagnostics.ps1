@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 function Get-AiSopRunProgress {
     param($Record, [string]$WorkspacePath, [string]$SpecDirectory, [string]$TaskId, [ValidateRange(0,200)][int]$LogTailLines=0)
@@ -49,16 +49,48 @@ function Resolve-AiSopFeatureName {
     return $Feature
 }
 
+function Get-AiSopNormalizedTextSha256 {
+    param([string]$FilePath)
+    $raw = [System.IO.File]::ReadAllText($FilePath)
+    $lf = $raw -replace "`r`n", "`n"
+    $enc = [System.Text.UTF8Encoding]::new($false)
+    return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($enc.GetBytes($lf)))).ToLowerInvariant()
+}
+
 function Get-AiSopDeploymentWarnings {
     param([string]$WorkspacePath)
     $engine = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-sop'
     if (-not [IO.File]::Exists((Join-Path $engine 'scripts/workflow-task.ps1'))) { return }
-    foreach ($name in @('ai-sop.ps1','AGENTS.md')) {
+    foreach ($name in @('ai-sop.ps1','AGENTS.md','CLAUDE.md','ANTIGRAVITY.md','GEMINI.md')) {
         $template = Resolve-AiSopWorkspaceChild $WorkspacePath ".ai-sop/distribution/templates/root/$name"
         if (-not [IO.File]::Exists($template)) { continue }
         $target = Resolve-AiSopWorkspaceChild $WorkspacePath $name
-        if (-not [IO.File]::Exists($target) -or (Get-FileHash -LiteralPath $template).Hash -cne (Get-FileHash -LiteralPath $target).Hash) {
+        if (-not [IO.File]::Exists($target)) {
+            if ($name -in @('ai-sop.ps1', 'AGENTS.md')) {
+                "DEPLOYMENT_PROJECTION_STALE: $name differs from the installed engine; run the installed tools/ai-sop/install-ai-sop.ps1 installer (-Action Install -Mode Auto) to refresh projections, then Doctor."
+            }
+            continue
+        }
+        if ((Get-AiSopNormalizedTextSha256 $template) -cne (Get-AiSopNormalizedTextSha256 $target)) {
             "DEPLOYMENT_PROJECTION_STALE: $name differs from the installed engine; run the installed tools/ai-sop/install-ai-sop.ps1 installer (-Action Install -Mode Auto) to refresh projections, then Doctor."
+        }
+    }
+    $coreInstaller = Join-Path $engine 'distribution/install-ai-sop-core.ps1'
+    $hasInstalledProjections = [IO.File]::Exists((Resolve-AiSopWorkspaceChild $WorkspacePath 'AGENTS.md')) -or
+        [IO.Directory]::Exists((Resolve-AiSopWorkspaceChild $WorkspacePath '.claude/skills')) -or
+        [IO.Directory]::Exists((Resolve-AiSopWorkspaceChild $WorkspacePath '.agents/skills'))
+    if ($hasInstalledProjections -and [IO.File]::Exists($coreInstaller)) {
+        try {
+            if (-not (Get-Command Get-AiSopDirectoryProjectionDrifts -ErrorAction SilentlyContinue)) {
+                . $coreInstaller
+            }
+            if (Get-Command Get-AiSopDirectoryProjectionDrifts -ErrorAction SilentlyContinue) {
+                foreach ($drift in @(Get-AiSopDirectoryProjectionDrifts -WorkspaceRoot $WorkspacePath -SopRoot $engine)) {
+                    $drift
+                }
+            }
+        } catch {
+            "DEPLOYMENT_CHECK_UNAVAILABLE: directory projection check failed: $($_.Exception.Message)"
         }
     }
     $lockPath = Resolve-AiSopWorkspaceChild $WorkspacePath 'tools/ai-sop/ai-sop.lock.json'

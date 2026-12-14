@@ -114,7 +114,7 @@ implementation-engine（一次只做一个 Task）
 
 以下需求、设计确认与 SDD 编排适用于 T3/T4；T1/T2 只澄清影响当前实现的必要信息，不新增批准阶段。
 
-- 每轮最多 3 个聚焦问题，每个聚焦单一决策点，允许用户一句话给齐（统一口径见 AGENTS.md「汇报」与 `.ai-sop/workflows/agent-t3.md`「人工 review 阶段」）。
+- 每轮最多 3 个聚焦问题，每个聚焦单一决策点，允许用户一句话给齐（统一口径见宿主 `AGENTS.md`「汇报与版本控制」与 `.ai-sop/workflows/agent-t3.md`「人工 review 阶段」）。
 - 对有意义的备选方案进行比较并推荐其一。
 - 需求与设计可在同一 brainstorming 内多轮澄清与分段确认。
 - 只有完整的 `01_server_rules.md` 与 `06_design_contract.md` 需要最终确认。
@@ -229,7 +229,7 @@ T2 更新已批准规格语义需 ResetApproval，避免旧批准继续代表新
 
 ```powershell
 pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTestCoverage `
-  -Path ".ai-workspace\specs\features\<FeatureName>\05_test_coverage.json"
+  -Path ".ai-specs\features\<FeatureName>\05_test_coverage.json"
 ```
 
 覆盖校验在**实现后**进行：TDD 产出 TC 后，校验需求/设计到用例的追溯是否完整。校验发现都自动修复。需求/设计缺口返回对应的人工确认阶段。
@@ -244,7 +244,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTe
 
 ## 宿主版本控制与并行
 
-先读取宿主 context 的版本控制与并行约定，确认代码、`.ai-workspace`、`specs` 各自所属仓库；它们可能使用不同 VCS。公共规则见宿主 `AGENTS.md`「项目知识与文档一致性」及「暂停、接管与异常」。同功能有限并行使用独立工作副本和 TaskId，允许 T1/T2 互相并行以及 T3/T4 与 T1/T2 并行，合并后重新验证；不增加测试数据隔离服务或跨工作区串行队列。共享外部环境的使用遵循宿主已有约定。
+先读取宿主 context 的版本控制与并行约定，确认代码、`.ai-workspace`、`.ai-specs` 各自所属仓库；它们可能使用不同 VCS。公共规则见宿主 `AGENTS.md`「汇报与版本控制」「按需加载参考」与 `.ai-sop/docs/PARALLEL_TASKS.md`。同功能有限并行使用独立工作副本和 TaskId，允许 T1/T2 互相并行以及 T3/T4 与 T1/T2 并行，合并后重新验证；不增加测试数据隔离服务或跨工作区串行队列。共享外部环境的使用遵循宿主已有约定。
 
 以下仅适用于明确采用 **SVN + 本地 Git 检查点** 的宿主：SVN 是团队源码真源与代码隔离手段，本地 Git 仅作 SDD 的 commit 检查点 / review diff / 回滚。项目如提供运行时隔离工具，按项目 context 使用，通用流程不假定存在 Tomcat 或特定脚本。
 

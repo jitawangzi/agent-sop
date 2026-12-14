@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 # Idempotent generic host initializer for AI SOP 3-layer flat architecture.
 # Generates:
@@ -172,10 +172,14 @@ foreach ($cf in @($effectivePolicy.requiredContextFiles)) {
 $gitignorePath = Join-Path $ws ".gitignore"
 $gitmodulesPath = Join-Path $ws ".gitmodules"
 $hasAiSopSubmodule = $false
+$hasAiStackSubmodule = $false
 if (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) {
     $gmText = [System.IO.File]::ReadAllText($gitmodulesPath)
     if ($gmText -match '(?m)^\s*path\s*=\s*\.ai-sop\s*$') {
         $hasAiSopSubmodule = $true
+    }
+    if ($gmText -match '(?m)^\s*path\s*=\s*\.ai-stack\s*$') {
+        $hasAiStackSubmodule = $true
     }
 }
 
@@ -183,6 +187,9 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
     $soloEntries = [System.Collections.Generic.List[string]]::new()
     if (-not $hasAiSopSubmodule) {
         $soloEntries.Add(".ai-sop/")
+    }
+    if (-not $hasAiStackSubmodule) {
+        $soloEntries.Add(".ai-stack/")
     }
     foreach ($e in @(
         ".ai-workspace/.runtime/",
@@ -192,7 +199,6 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
         ".ai-workspace/trusted-siblings.local.json",
         ".ai-workspace/studio-whole-review/",
         ".ai-specs/.runtime/",
-        ".ai-stack/",
         ".ai-sop-staging/",
         ".agents/",
         ".claude/",
@@ -210,12 +216,14 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
     if (-not $hasAiSopSubmodule) {
         $teamEntries.Add(".ai-sop/")
     }
+    if (-not $hasAiStackSubmodule) {
+        $teamEntries.Add(".ai-stack/")
+    }
     foreach ($e in @(
         ".ai-workspace/",
         ".ai-workspace/.runtime/",
         ".ai-specs/",
         ".ai-specs/.runtime/",
-        ".ai-stack/",
         ".ai-sop-staging/",
         ".agents/",
         ".claude/",
@@ -266,6 +274,25 @@ $existingLines = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
 } else {
     @()
 }
+$gitignoreUpdated = $false
+if ($Force -and $CollaborationMode -eq "Solo" -and $existingLines.Count -gt 0) {
+    # When switching Team -> Solo with -Force, remove whole-dir .ai-workspace/.ai-specs ignores so Solo can commit them.
+    $filtered = [System.Collections.Generic.List[string]]::new()
+    $removedAny = $false
+    foreach ($line in $existingLines) {
+        $normLine = $line.Trim().TrimEnd('/')
+        if ($normLine -in @('.ai-workspace', '.ai-specs')) {
+            $removedAny = $true
+            continue
+        }
+        $filtered.Add($line)
+    }
+    if ($removedAny) {
+        $existingLines = $filtered.ToArray()
+        [System.IO.File]::WriteAllBytes($gitignorePath, $utf8NoBom.GetBytes((($existingLines -join "`n").TrimEnd("`n") + "`n")))
+        $gitignoreUpdated = $true
+    }
+}
 $existingSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 foreach ($line in $existingLines) {
     $trimmed = $line.Trim()
@@ -279,7 +306,6 @@ foreach ($entry in $requiredIgnoreEntries) {
         $missingEntries.Add($entry)
     }
 }
-$gitignoreUpdated = $false
 if ($missingEntries.Count -gt 0) {
     $baseContent = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
         ([System.IO.File]::ReadAllText($gitignorePath) -replace "`r`n", "`n").TrimEnd("`n")
@@ -305,3 +331,4 @@ Write-Output ([ordered]@{
     gitignoreUpdated = $gitignoreUpdated
     gitignoreAddedCount = $missingEntries.Count
 } | ConvertTo-Json -Depth 6)
+exit 0

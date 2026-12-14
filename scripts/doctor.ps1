@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 # AI SOP environment self-check ("doctor").
 # Run after install-ai-sop.ps1 to verify the local environment is ready:
@@ -420,11 +420,21 @@ if (Test-Path -LiteralPath $stackDoctor -PathType Leaf) {
         if (-not $physStackDoctor.StartsWith($stackPrefix, $stackCmp)) {
             Add-Check "Stack Doctor" $false "STACK_DOCTOR_PATH_ESCAPE: $stackDoctor resolves outside .ai-stack"
         } else {
+            $global:LASTEXITCODE = 0
             $stackDocOut = (& $physStackDoctor -WorkspaceRoot $WorkspaceRoot 2>&1) | Out-String
-            $stackDocOk = ($LASTEXITCODE -eq 0)
-            $stackSummary = ($stackDocOut.Trim() -replace "\s+", " ")
+            $stackDocCode = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+            $stackDocOk = ($stackDocCode -eq 0)
+            $stackLines = @(($stackDocOut -replace "`r`n", "`n") -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            $failLines = @($stackLines | Where-Object { $_ -match '^\[FAIL\]' })
+            $warnLines = @($stackLines | Where-Object { $_ -match '^\[WARN\]' })
+            $otherLines = @($stackLines | Where-Object { $_ -notmatch '^\[(FAIL|WARN)\]' })
+            $orderedLines = @($failLines + $warnLines + $otherLines)
+            $stackSummary = ($orderedLines -join " " -replace "\s+", " ").Trim()
             if ($stackSummary.Length -gt 240) { $stackSummary = $stackSummary.Substring(0, 240) + "..." }
-            if ([string]::IsNullOrWhiteSpace($stackSummary)) { $stackSummary = if ($stackDocOk) { "PASS" } else { "exit code $LASTEXITCODE" } }
+            if ([string]::IsNullOrWhiteSpace($stackSummary)) { $stackSummary = if ($stackDocOk) { "PASS" } else { "exit code $stackDocCode" } }
+            if ($stackDocOk -and $warnLines.Count -gt 0 -and $stackSummary -notmatch '^WARN\b') {
+                $stackSummary = "WARN: $stackSummary"
+            }
             Add-Check "Stack Doctor" $stackDocOk $stackSummary
         }
     } catch {

@@ -151,7 +151,7 @@ function Get-AiSopMarkdownHeadingAnchors {
 }
 
 $mdFiles = [System.Collections.Generic.List[string]]::new()
-foreach ($sub in @(".ai-workspace/context", ".ai-workspace/skills", ".ai-workspace/agents", ".ai-stack/rules", ".ai-stack/skills")) {
+foreach ($sub in @(".ai-workspace/context", ".ai-workspace/skills", ".ai-workspace/agents", ".ai-stack/rules", ".ai-stack/skills", ".ai-stack/agents")) {
     $subPath = Join-Path $ws $sub
     if (Test-Path -LiteralPath $subPath -PathType Container) {
         Get-ChildItem -LiteralPath $subPath -Recurse -File -Filter "*.md" -ErrorAction SilentlyContinue |
@@ -163,8 +163,9 @@ $linkFailures = [System.Collections.Generic.List[string]]::new()
 foreach ($mdFile in $mdFiles) {
     $raw = [System.IO.File]::ReadAllText($mdFile)
     $relSource = [System.IO.Path]::GetRelativePath($ws, $mdFile).Replace('\', '/')
-    # Strip fenced code blocks before scanning links
+    # Strip fenced code blocks and inline backtick code spans before scanning links
     $stripped = [regex]::Replace(($raw -replace "`r`n", "`n"), '(?ms)^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[ \t]*$', '')
+    $stripped = [regex]::Replace($stripped, '`[^`\r\n]+`', '')
     $matches = [regex]::Matches($stripped, '(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
     $mdDir = Split-Path -Parent $mdFile
     foreach ($m in $matches) {
@@ -308,7 +309,26 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
     Add-BaseCheck "Context metadata" $true "WARN: .ai-workspace/context/ not initialized"
 }
 
-# --- 5. Installer Verify (-Mode Auto) ---
+# --- 5. Installer Verify (-Mode Auto) & 3-layer directory projections ---
+$sopRootForProj = Join-Path $ws ".ai-sop"
+$coreInstForProj = Join-Path $sopRootForProj "distribution/install-ai-sop-core.ps1"
+if (
+    (Test-Path -LiteralPath $coreInstForProj -PathType Leaf) -and
+    ((Test-Path -LiteralPath (Join-Path $ws ".claude/skills") -PathType Container) -or (Test-Path -LiteralPath (Join-Path $ws ".agents/skills") -PathType Container))
+) {
+    try {
+        . $coreInstForProj
+        $projDrifts = @(Get-AiSopDirectoryProjectionDrifts -WorkspaceRoot $ws -SopRoot $sopRootForProj)
+        if ($projDrifts.Count -gt 0) {
+            Add-BaseCheck "3-Layer Projections" $true ("WARN: " + ($projDrifts -join "; "))
+        } else {
+            Add-BaseCheck "3-Layer Projections" $true "skills and agents projections match merged 3-layer sources"
+        }
+    } catch {
+        Add-BaseCheck "3-Layer Projections" $true "WARN: unable to verify directory projections ($($_.Exception.Message))"
+    }
+}
+
 if (-not $SkipVerify) {
     $installer = Join-Path $ws "tools/ai-sop/install-ai-sop.ps1"
     $lockFile = Join-Path $ws "tools/ai-sop/ai-sop.lock.json"

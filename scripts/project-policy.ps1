@@ -289,34 +289,52 @@ function Get-AiSopEffectiveProjectPolicy {
                         }
                     }
                 }
-            } else {
+            } elseif ($rp -is [System.Collections.IList]) {
                 $validated = @(Get-AiSopValidatedRegexList -Patterns $rp -Source "$($layer.Name):riskPatterns")
                 foreach ($p in $validated) {
                     if (-not $effectiveRisk.statePersistenceMutation.Contains($p)) {
                         $effectiveRisk.statePersistenceMutation.Add($p)
                     }
                 }
+            } else {
+                [Console]::Error.WriteLine("[WARN] POLICY_RISK_PATTERNS_INVALID: $($layer.Name) riskPatterns must be an object or array of regex strings; ignoring scalar value.")
             }
         }
 
-        # 4. requiredContextFiles (override when specified)
+        # 4. requiredContextFiles (override when specified; fail-closed if empty to avoid disabling context checks)
         if ($data.Contains("requiredContextFiles") -and $null -ne $data["requiredContextFiles"]) {
-            $effectiveRequiredContext.Clear()
+            $nextRequired = [System.Collections.Generic.List[string]]::new()
             foreach ($item in @($data["requiredContextFiles"])) {
                 if ($item -is [string] -and -not [string]::IsNullOrWhiteSpace($item)) {
-                    if (-not $effectiveRequiredContext.Contains($item)) {
-                        $effectiveRequiredContext.Add($item)
+                    if (-not $nextRequired.Contains($item)) {
+                        $nextRequired.Add($item)
                     }
+                }
+            }
+            if ($nextRequired.Count -eq 0) {
+                [Console]::Error.WriteLine("[WARN] POLICY_REQUIRED_CONTEXT_EMPTY: $($layer.Name) requiredContextFiles produced 0 valid file(s); preserving previous baseline.")
+            } else {
+                $effectiveRequiredContext.Clear()
+                foreach ($item in $nextRequired) {
+                    $effectiveRequiredContext.Add($item)
                 }
             }
         }
 
-        # 5. vcsDeliveryPolicy (key-level deep merge)
+        # 5. vcsDeliveryPolicy (key-level deep merge; solo-unreviewed defaults unspecified aiWorkspace/aiSpecs to shared-repo)
         if ($data.Contains("vcsDeliveryPolicy") -and $data["vcsDeliveryPolicy"] -is [System.Collections.IDictionary]) {
             $v = $data["vcsDeliveryPolicy"]
             foreach ($k in @("collaborationMode", "hostCode", "aiWorkspace", "aiSpecs")) {
                 if ($v.Contains($k) -and -not [string]::IsNullOrWhiteSpace([string]$v[$k])) {
                     $effectiveVcs[$k] = [string]$v[$k]
+                }
+            }
+            if ($v.Contains("collaborationMode") -and ([string]$v["collaborationMode"] -in @("solo-unreviewed", "Solo"))) {
+                if (-not $v.Contains("aiWorkspace") -or [string]::IsNullOrWhiteSpace([string]$v["aiWorkspace"])) {
+                    $effectiveVcs["aiWorkspace"] = "shared-repo"
+                }
+                if (-not $v.Contains("aiSpecs") -or [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"])) {
+                    $effectiveVcs["aiSpecs"] = "shared-repo"
                 }
             }
         }

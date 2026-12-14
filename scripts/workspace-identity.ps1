@@ -2,7 +2,7 @@
 
 # Cross-platform workspace scope identity, cache root resolution, and dual-layout
 # specs directory resolution (L1 core library).
-# Supports both 2-layer (.ai-specs/features/<F>) and legacy 3-layer
+# Supports both 3-layer flat (.ai-specs/features/<F>) and legacy 2-layer
 # (.ai-workspace/specs/features/<F>, .ai-sop/specs/features/<F>) layouts.
 
 if (-not (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue)) {
@@ -75,7 +75,8 @@ function Resolve-AiSopSpecsRoot {
     if (Test-Path -LiteralPath $legacyRoot -PathType Container) {
         return (Resolve-PhysicalPathIdentity -Path $legacyRoot)
     }
-    return (Resolve-PhysicalPathIdentity -Path $legacyRoot)
+    # Default new/uninitialized workspaces to the flat 3-layer .ai-specs layout.
+    return (Resolve-PhysicalPathIdentity -Path $v2Root)
 }
 
 function Get-AiSopSpecsRelativeRoot {
@@ -93,7 +94,10 @@ function Get-AiSopSpecsRelativeRoot {
     if (Test-Path -LiteralPath (Join-Path $ws ".ai-specs") -PathType Container) {
         return ".ai-specs"
     }
-    return ".ai-workspace/specs"
+    if (Test-Path -LiteralPath (Join-Path $ws (Join-Path ".ai-workspace" "specs")) -PathType Container) {
+        return ".ai-workspace/specs"
+    }
+    return ".ai-specs"
 }
 
 function Resolve-AiSopFeatureSpecDirectory {
@@ -228,4 +232,42 @@ function Test-AiSopCanonicalSpecDirectory {
         }
     }
     return $true
+}
+
+function Test-AiSopOwnerSpecDirectoryCompatible {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()]
+        [string]$OwnerSpecDirectory,
+        [AllowEmptyString()]
+        [string]$ResolvedSpecDirectory,
+        [AllowEmptyString()]
+        [string]$Feature = "",
+        [AllowEmptyString()]
+        [string]$WorkspaceRoot = ""
+    )
+
+    if ([string]::IsNullOrWhiteSpace($OwnerSpecDirectory) -or [string]::IsNullOrWhiteSpace($ResolvedSpecDirectory)) {
+        return $false
+    }
+    $comparison = if ([System.OperatingSystem]::IsWindows()) {
+        [System.StringComparison]::OrdinalIgnoreCase
+    } else {
+        [System.StringComparison]::Ordinal
+    }
+    $normOwner = try { Resolve-PhysicalPathIdentity -Path $OwnerSpecDirectory } catch { [System.IO.Path]::GetFullPath($OwnerSpecDirectory) }
+    $normResolved = try { Resolve-PhysicalPathIdentity -Path $ResolvedSpecDirectory } catch { [System.IO.Path]::GetFullPath($ResolvedSpecDirectory) }
+    if ($normOwner.Equals($normResolved, $comparison)) {
+        return $true
+    }
+    if ([string]::IsNullOrWhiteSpace($Feature) -or [string]::IsNullOrWhiteSpace($WorkspaceRoot)) {
+        return $false
+    }
+    # Allow seamless 2-layer (.ai-workspace/specs/features/<F>) <-> 3-layer (.ai-specs/features/<F>)
+    # migration recovery only when both paths are canonical spec directories for the exact same
+    # Feature inside the exact same physical WorkspaceRoot.
+    return (
+        (Test-AiSopCanonicalSpecDirectory -SpecDirectory $normOwner -Feature $Feature -WorkspaceRoot $WorkspaceRoot) -and
+        (Test-AiSopCanonicalSpecDirectory -SpecDirectory $normResolved -Feature $Feature -WorkspaceRoot $WorkspaceRoot)
+    )
 }

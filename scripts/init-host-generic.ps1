@@ -186,6 +186,11 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
     }
     foreach ($e in @(
         ".ai-workspace/.runtime/",
+        ".ai-workspace/.artifacts/",
+        ".ai-workspace/.external/",
+        ".ai-workspace/trusted-siblings.json",
+        ".ai-workspace/trusted-siblings.local.json",
+        ".ai-workspace/studio-whole-review/",
         ".ai-specs/.runtime/",
         ".ai-stack/",
         ".ai-sop-staging/",
@@ -194,6 +199,7 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
         ".codex/",
         ".cursor/",
         ".github/hooks/ai-sop.json",
+        ".github/hook-wrapper.ps1",
         ".pi/"
     )) {
         $soloEntries.Add($e)
@@ -216,11 +222,41 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
         ".codex/",
         ".cursor/",
         ".github/hooks/ai-sop.json",
+        ".github/hook-wrapper.ps1",
         ".pi/"
     )) {
         $teamEntries.Add($e)
     }
     $teamEntries.ToArray()
+}
+
+# 4a. Idempotently scaffold .ai-workspace/.gitignore and .ai-specs/.gitignore (both Team & Solo)
+$wsGitignorePath = Join-Path $ws ".ai-workspace/.gitignore"
+$wsGitignoreContent = @(
+    "# AI SOP workspace runtime & local scratch files",
+    "/.runtime/",
+    "/.artifacts/",
+    "/.external/",
+    "/studio-whole-review/",
+    "/trusted-siblings.json",
+    "*.local.json",
+    "*.log",
+    "*.tmp"
+) -join "`n"
+if (Write-AiSopUtf8LfFile -Path $wsGitignorePath -Content $wsGitignoreContent -Overwrite:$Force) {
+    $createdFiles.Add(".ai-workspace/.gitignore")
+}
+
+$specsGitignorePath = Join-Path $ws ".ai-specs/.gitignore"
+$specsGitignoreContent = @(
+    "# AI SOP specs runtime & lock files",
+    "/.runtime/",
+    "*.lock",
+    ".workflow-mutation.lock",
+    "*.tmp"
+) -join "`n"
+if (Write-AiSopUtf8LfFile -Path $specsGitignorePath -Content $specsGitignoreContent -Overwrite:$Force) {
+    $createdFiles.Add(".ai-specs/.gitignore")
 }
 
 $existingLines = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
@@ -230,11 +266,14 @@ $existingLines = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
 }
 $existingSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 foreach ($line in $existingLines) {
-    [void]$existingSet.Add($line.Trim())
+    $trimmed = $line.Trim()
+    if (-not [string]::IsNullOrEmpty($trimmed)) {
+        [void]$existingSet.Add($trimmed.TrimEnd('/'))
+    }
 }
 $missingEntries = [System.Collections.Generic.List[string]]::new()
 foreach ($entry in $requiredIgnoreEntries) {
-    if (-not $existingSet.Contains($entry)) {
+    if (-not $existingSet.Contains($entry.TrimEnd('/'))) {
         $missingEntries.Add($entry)
     }
 }

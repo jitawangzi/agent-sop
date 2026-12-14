@@ -189,19 +189,21 @@ function Write-OwnerMirror {
 function Assert-OwnerIdentity {
     param([System.Collections.IDictionary]$Owner)
 
+    $ownerWorkspace = Get-OwnerWorkspacePath
     if (
         [string]$Owner.feature -cne $Feature -or
         [string]$Owner.workflow -cne $Workflow -or
         [string]$Owner.agent -cne $Agent -or
         [string]$Owner.ownerId -cne $OwnerId -or
-        -not ([string]$Owner.specDirectory).Equals(
-            $ResolvedSpecDirectory,
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -or
+        -not (Test-AiSopOwnerSpecDirectoryCompatible `
+            -OwnerSpecDirectory ([string]$Owner.specDirectory) `
+            -ResolvedSpecDirectory $ResolvedSpecDirectory `
+            -Feature $Feature `
+            -WorkspaceRoot $ownerWorkspace) -or
         (
             [string]$Owner.schemaVersion -ceq "1.1" -and
             -not ([string]$Owner.workspacePath).Equals(
-                (Get-OwnerWorkspacePath),
+                $ownerWorkspace,
                 [System.StringComparison]::OrdinalIgnoreCase
             )
         )
@@ -927,8 +929,14 @@ if ($Operation -in @('ForceRelease','Recover')) {
         $recoveryOwner = $null
     }
     if ($recoveryOwner) {
+        $ownerSpecCompatible = Test-AiSopOwnerSpecDirectoryCompatible `
+            -OwnerSpecDirectory ([string]$existingOwner.specDirectory) `
+            -ResolvedSpecDirectory $ResolvedSpecDirectory `
+            -Feature $Feature `
+            -WorkspaceRoot $ownerWs
         if ($existingOwner.feature -cne $Feature -or $existingOwner.workflow -cne $Workflow -or
-            $existingOwner.ownerId -cne $OwnerId -or $existingOwner.specDirectory -cne $ResolvedSpecDirectory -or
+            $existingOwner.ownerId -cne $OwnerId -or -not $ownerSpecCompatible -or
+            ($existingOwner.schemaVersion -ceq '1.1' -and -not ([string]$existingOwner.workspacePath).Equals($ownerWs, [System.StringComparison]::OrdinalIgnoreCase)) -or
             ($TaskId -and $existingOwner.taskId -cne $TaskId)) { throw 'WORKFLOW_OWNER_IDENTITY_MISMATCH' }
         if ($isTerminalTask -and $recoveryOwner.status -ne 'ACTIVE') {
             # 终态任务若本机 Owner 已非 ACTIVE（如 COMPLETE/RELEASED），保留原状仅作 CAS 保护，不覆盖历史终态。
@@ -936,6 +944,7 @@ if ($Operation -in @('ForceRelease','Recover')) {
         } else {
             $releasedOwner = Copy-WorkflowRecord $existingOwner
             $releasedOwner.status = 'RELEASED'
+            $releasedOwner.specDirectory = $ResolvedSpecDirectory
             if ($releasedOwner.executionDelegation) { $releasedOwner.executionDelegation.status='REVOKED'; $releasedOwner.executionDelegation.revokedAt=$AcceptedAt.ToString('o') }
             $releasedOwner.completedAt = $AcceptedAt.ToString('o')
             if ($releasedOwner.schemaVersion -eq '1.1') { $releasedOwner.lastTransactionId = $transactionId }
@@ -1586,16 +1595,18 @@ switch ($Operation) {
             throw "WORKFLOW_OWNER_NOT_ACTIVE"
         }
         # Verify identity EXCEPT agent (Transfer intentionally changes agent).
+        $transferWorkspace = Get-OwnerWorkspacePath
         if (
             [string]$existingOwner.feature -cne $Feature -or
             [string]$existingOwner.workflow -cne $Workflow -or
             [string]$existingOwner.ownerId -cne $OwnerId -or
-            -not ([string]$existingOwner.specDirectory).Equals(
-                $ResolvedSpecDirectory,
-                [System.StringComparison]::OrdinalIgnoreCase
-            ) -or
+            -not (Test-AiSopOwnerSpecDirectoryCompatible `
+                -OwnerSpecDirectory ([string]$existingOwner.specDirectory) `
+                -ResolvedSpecDirectory $ResolvedSpecDirectory `
+                -Feature $Feature `
+                -WorkspaceRoot $transferWorkspace) -or
             -not ([string]$existingOwner.workspacePath).Equals(
-                (Get-OwnerWorkspacePath),
+                $transferWorkspace,
                 [System.StringComparison]::OrdinalIgnoreCase
             )
         ) {
@@ -1628,6 +1639,7 @@ switch ($Operation) {
             -TransactionId $transactionId
         $ownerAfter = Copy-WorkflowRecord $existingOwner
         $ownerAfter.agent = $Agent
+        $ownerAfter.specDirectory = $ResolvedSpecDirectory
         if ($TaskId) { $ownerAfter["taskId"] = $TaskId }
         $ownerAfter.sessionBinding.sessionKey =
             [string]$grant.Record.sessionKey

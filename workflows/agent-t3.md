@@ -8,7 +8,7 @@
 
 ## 当前任务范围
 
-**T3/T4 任务范围**：Start 固定修改前内容基线，功能长期批准基线独立保留。用 `Task Changes` 读取本次新增/修改/删除范围；需要 04 时，taskId、baseline、baselineInputDigest、changedFiles、changeSetDigest 必须匹配该范围，ReviewImpact 保存的 `.ai-workspace/specs/.artifacts/changes/` 清单随 specs 同步。用 `SetCaseScope -CaseIds ... -Reason ...` 登记本次必测用例，包含 04 的 requiredRegressionCases；规格变化后重新核对。其他未开发用例不强制本次执行，整体规格覆盖定义仍检查。ChangeTier/SetBaseline 只接受本任务 Start 已记录的起点；缺起点拒绝升级并保留原档位，不能用后续 Run 清单或理由替代。旧 T3 source=START 基线兼容，旧手工 ADOPTED 无起点证明则诊断；历史 DONE 不迁移。T1/T2 不新增上述范围登记。可选 JUnitReports + CaseMap 从本次 JUnit XML 映射结果，不能用旧/跳过/失败报告充当通过。
+**T3/T4 任务范围**：Start 固定修改前内容基线，功能长期批准基线独立保留。用 `Task Changes` 读取本次新增/修改/删除范围；需要 04 时，taskId、baseline、baselineInputDigest、changedFiles、changeSetDigest 必须匹配该范围，ReviewImpact 保存的 `.ai-specs/.artifacts/changes/`（历史仓库兼容 `.ai-workspace/specs/.artifacts/changes/`）清单随 specs 同步。用 `SetCaseScope -CaseIds ... -Reason ...` 登记本次必测用例，包含 04 的 requiredRegressionCases；规格变化后重新核对。其他未开发用例不强制本次执行，整体规格覆盖定义仍检查。ChangeTier/SetBaseline 只接受本任务 Start 已记录的起点；缺起点拒绝升级并保留原档位，不能用后续 Run 清单或理由替代。旧 T3 source=START 基线兼容，旧手工 ADOPTED 无起点证明则诊断；历史 DONE 不迁移。T1/T2 不新增上述范围登记。可选 JUnitReports + CaseMap 从本次 JUnit XML 映射结果，不能用旧/跳过/失败报告充当通过。
 
 ## 工作流归属
 
@@ -146,7 +146,7 @@ AI 可在一次响应内同时呈递 `01_server_rules.md` 与 `06_design_contrac
 
 **05_test_coverage.json 自动生成（SyncCoverage）**：`05_test_plan.md` 的 TC 块用 HTML 注释元数据标记：`<!-- meta: { "id": "TC-XX", "title": "...", "covers": ["BR-XX", "DC-XX"], "priority": "P1", "carrier": "test/Foo.java#testBar" } -->`。也可在 meta 后写 Given/When/Then（或前置/触发/断言）列表与 `载体:` 行，`SyncCoverage` 会填进 setup/trigger/assertions/automationCarrier。运行 `workflow-state.ps1 -Operation SyncCoverage -Path .../05_test_coverage.json` 后看 `INFERRED:` / `MISSING:` 清单；禁止把 `__TODO__` 骨架留到 VERIFY。**禁止手写 coverage JSON**——用 SyncCoverage 生成后再细化。
 
-**原生计划产物双向宽容**：允许 AI 在 IDE 原生 Artifact 区生成计划文件供 UI 交互（如 Antigravity 的 `implementation_plan.md`）；但**持久化阶段**，AI 必须将核心技术契约同步/镜像写入 `.ai-workspace/specs/features/<FeatureName>/06_design_contract.md`。规范路径 `06` 是 `ValidateTestCoverage` 校验的唯一真源；根目录散落的临时计划文件不作为契约，交付前清理。
+**原生计划产物双向宽容**：允许 AI 在 IDE 原生 Artifact 区生成计划文件供 UI 交互（如 Antigravity 的 `implementation_plan.md`）；但**持久化阶段**，AI 必须将核心技术契约同步/镜像写入 `.ai-specs/features/<FeatureName>/06_design_contract.md`（历史仓库兼容 `.ai-workspace/specs/features/<FeatureName>/06_design_contract.md`）。规范路径 `06` 是 `ValidateTestCoverage` 校验的唯一真源；根目录散落的临时计划文件不作为契约，交付前清理。
 
 **产物 ID 缩写含义**（AI 工具必须识别）：
 

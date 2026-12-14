@@ -268,11 +268,24 @@ function Get-AiSopEffectiveProjectPolicy {
                             -not [string]::IsNullOrWhiteSpace([string]$entry["trigger"]) -and
                             (Test-AiSopPolicyRegexValid -Pattern ([string]$entry["pattern"]) -Source "$($layer.Name):riskPatterns.custom.$($entry['trigger'])")
                         ) {
-                            $effectiveRisk.custom.Add([ordered]@{
-                                trigger = [string]$entry["trigger"]
-                                pattern = [string]$entry["pattern"]
-                                detail = if ($entry.Contains("detail") -and -not [string]::IsNullOrWhiteSpace([string]$entry["detail"])) { [string]$entry["detail"] } else { "Policy risk pattern matched: $($entry['trigger'])" }
-                            })
+                            $trig = [string]$entry["trigger"]
+                            $pat = [string]$entry["pattern"]
+                            $det = if ($entry.Contains("detail") -and -not [string]::IsNullOrWhiteSpace([string]$entry["detail"])) { [string]$entry["detail"] } else { "Policy risk pattern matched: $trig" }
+                            $dup = $false
+                            foreach ($existing in $effectiveRisk.custom) {
+                                if ($existing.trigger -ceq $trig -and $existing.pattern -ceq $pat) {
+                                    $existing.detail = $det
+                                    $dup = $true
+                                    break
+                                }
+                            }
+                            if (-not $dup) {
+                                $effectiveRisk.custom.Add([ordered]@{
+                                    trigger = $trig
+                                    pattern = $pat
+                                    detail = $det
+                                })
+                            }
                         }
                     }
                 }

@@ -97,7 +97,7 @@ description: 编排人工请求的独立审计片段，默认只出报告；明�
 ### 全盘审计，只出报告
 ```text
 使用 workflow-orchestrator 对 <FeatureName> 执行全盘审计。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/（历史仓库兼容 .ai-workspace/specs/features/<FeatureName>/）。
 版本管理工具：<SVN 或 Git>。
 提交版本范围：<起始版本/提交> -> <结束版本/提交或 WORKING>。
 依次执行 implementation-auditor 和 logic-auditor。
@@ -108,7 +108,7 @@ audit_fix_policy=REPORT_ONLY。
 ### 全盘审计并自动修复
 ```text
 使用 workflow-orchestrator 对 <FeatureName> 执行全盘审计。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/（历史仓库兼容 .ai-workspace/specs/features/<FeatureName>/）。
 版本管理工具：<SVN 或 Git>。
 提交版本范围：<起始版本/提交> -> <结束版本/提交或 WORKING>。
 依次执行 implementation-auditor 和 logic-auditor。
@@ -121,7 +121,7 @@ audit_fix_policy=AUTO_REPAIR。
 使用 workflow-orchestrator 对指定类/方法执行全盘审计。
 目标类：<完整类名> / 目标方法：<方法名及参数签名>。
 文件路径：<类文件路径>。
-所属功能：<FeatureName>；规格目录：.ai-workspace/specs/features/<FeatureName>/。
+所属功能：<FeatureName>；规格目录：.ai-specs/features/<FeatureName>/（历史仓库兼容 .ai-workspace/specs/features/<FeatureName>/）。
 依次执行 implementation-auditor 和 logic-auditor。
 audit_fix_policy=REPORT_ONLY。
 审计范围仅限目标类/方法及其必要直接调用链，不扩大到整个仓库，不修改代码。

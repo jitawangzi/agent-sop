@@ -3,10 +3,10 @@
 ## 修改任务与执行会话（当前入口）
 
 本文宿主路径均相对于 Agent 运行的项目根目录；AI SOP 引擎安装在 `.ai-sop/`。
-功能规格保存在 `.ai-workspace/specs/features/<Feature>/`；一次独立修改保存为
-`.ai-workspace/specs/features/<Feature>/tasks/<taskId>/task.json`，符合引擎的 `schemas/workflow-task.schema.json`。
+功能规格保存在 `.ai-specs/features/<Feature>/`（历史仓库兼容 `.ai-workspace/specs/features/<Feature>/`）；一次独立修改保存为
+`.ai-specs/features/<Feature>/tasks/<taskId>/task.json`，符合引擎的 `schemas/workflow-task.schema.json`。
 
-`.ai-workspace/` 保存项目级上下文，`.ai-workspace/specs/` 保存业务功能规格；两者可以是各自独立的 Git 仓库。此布局下，前者忽略 `specs/` 是正常的仓库边界：规格及任务记录应在后者提交、同步，不能仅提交前者。验证记录分别保存代码、项目上下文、功能规格实际所属的 Git 根目录及提交号。
+`.ai-workspace/` 保存项目级上下文，`.ai-specs/` 保存业务功能规格（历史两层布局位于 `.ai-workspace/specs/`）；两者可以是各自独立的 Git 仓库（Team 模式下平铺于宿主根目录并由宿主 `.gitignore` 隔离）。验证记录分别保存代码、项目上下文、功能规格实际所属的 Git 根目录及提交号。
 这里的修改任务与 SDD 计划里的 Task/Step 不同，全档位最终都须保持文档、用例与宿主已有验收资产同步不腐烂：T1 允许先急交付后记 `AddFollowUp` 补账，T2 须当次做轻量改前探查并按影响同步相关需求、设计、测试及宿主已有验收资产（已有才同步、无则不强建），不要求额外创建整套规格或计划。
 
 - 功能长期存在；任务有固定目标、独立 T1/T2/T3/T4（默认 T2）、不可变 ownerId；Agent/session 可以更换。
@@ -29,7 +29,7 @@ Status 与 Discover 共用摘要；Status 额外检查执行证据的当前输�
 
 DONE/CANCELLED 默认不参与 Status 的当前输入校验，标为 HISTORICAL_NOT_RECHECKED；任务终态、历史失败及 FollowUp 保留，不把后续任务的代码变动当成旧任务的新义务。Status -RecheckHistory 可显式复核选中的历史记录，verificationScope=CURRENT_INPUTS，仅表示当前证据适用性，不改变终态。Start 在事务成功后读取已有任务记录输出 TASK_START_INPUTS，反馈不会再次扫描、扩大预算或更改起点。
 
-任务执行记录中的 `inputs-v2` 是源码等验证输入的内容快照，不使用 Git status、暂存状态或基线 diff。配置 `.ai-workspace/context/verification-inputs.json` 后使用绑定配置摘要的 `inputs-v4`；include 补充输入、exclude 带理由排除生成文件/目录，更具体路径优先，仍覆盖未被排除的公共输入。可选 nonExecutable 只声明非执行输入，不排除其指纹。新记录用 `inputsRef` 引用 `.ai-workspace/specs/.artifacts/inputs/<sha256>.json` 的去重清单，可定位过期文件；清单与任务都须在 specs 仓库持久化及同步，缺失/损坏不降级为通过。旧内嵌 inputs 继续兼容，旧引擎读取新记录前需要升级。算法版本参与摘要，旧证据不能换哈希继续充当新证据。任务 baseline 与功能长期 baseline 分离：T3/T4 Start 的 inputsRef/inputDigest 固定修改前内容，Changes 生成任务差异清单；ReviewImpact 保存到 `.ai-workspace/specs/.artifacts/changes/<sha256>.json`。inputs/changes 清单均须同步。T1/T2 Start 的默认内容采集受预算约束，只有完整结束才记录为起点。
+任务执行记录中的 `inputs-v2` 是源码等验证输入的内容快照，不使用 Git status、暂存状态或基线 diff。配置 `.ai-workspace/context/verification-inputs.json` 后使用绑定配置摘要的 `inputs-v4`；include 补充输入、exclude 带理由排除生成文件/目录，更具体路径优先，仍覆盖未被排除的公共输入。可选 nonExecutable 只声明非执行输入，不排除其指纹。新记录用 `inputsRef` 引用 `.ai-specs/.artifacts/inputs/<sha256>.json`（历史仓库兼容 `.ai-workspace/specs/.artifacts/inputs/<sha256>.json`）的去重清单，可定位过期文件；清单与任务都须在 specs 仓库持久化及同步，缺失/损坏不降级为通过。旧内嵌 inputs 继续兼容，旧引擎读取新记录前需要升级。算法版本参与摘要，旧证据不能换哈希继续充当新证据。任务 baseline 与功能长期 baseline 分离：T3/T4 Start 的 inputsRef/inputDigest 固定修改前内容，Changes 生成任务差异清单；ReviewImpact 保存到 `.ai-specs/.artifacts/changes/<sha256>.json`。inputs/changes 清单均须同步。T1/T2 Start 的默认内容采集受预算约束，只有完整结束才记录为起点。
 
 `Inputs` 与 `Preflight` 是可选只读报告，不是持久证据。前者在真实扫描上附带路径规则、读取量和候选配置范围比较；后者读取任务及引用清单，按文件所属的嵌套 Git 提示同步，并依据目标引擎的 `config/runtime-compatibility.json`/任务 Schema 检查活动基线口径。兼容性声明与输入算法、可读格式或协议变化应一起维护；未提供声明的目标状态为未知。报告不证明目标工作区源码一致、远端已同步或全部门禁通过，不隐式恢复事务、转移归属或升级档位。
 
@@ -56,7 +56,7 @@ FollowUp 存在来源任务内，PENDING 不参与 Verify/Complete。Start/Resum
 
 各 harness（Claude Code / Copilot / Antigravity / Cursor / Codex / Pi）统一走 Superpowers，共享：
 
-`.ai-workspace/specs/features/<FeatureName>/`
+`.ai-specs/features/<FeatureName>/`（历史仓库兼容 `.ai-workspace/specs/features/<FeatureName>/`）
 
 质量保证分层（哪些产物进 `VerifyCompletion`、哪些仍是自报）见 `docs/QUALITY_GATES.md`。
 

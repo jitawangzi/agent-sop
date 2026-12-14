@@ -5,7 +5,7 @@ $scripts=Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot fixtures/retained-fixture.ps1)
 . (Join-Path $PSScriptRoot fixtures/boundary-cases.ps1)
 $root=Join-Path ([IO.Path]::GetTempPath()) ('pack-evidence-'+[guid]::NewGuid().ToString('N'))
-$ws=Join-Path $root workspace;$taskDir=Join-Path $ws '.ai-workspace/specs/features/Example/tasks/change'
+$ws=Join-Path $root workspace;$taskDir=Join-Path $ws '.ai-specs/features/Example/tasks/change'
 [IO.Directory]::CreateDirectory($taskDir)|Out-Null
 $ok=$false;$failure=''
 function Assert($ok,$message){if(-not $ok){throw $message}}

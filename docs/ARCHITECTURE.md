@@ -29,23 +29,25 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 
 ## 二、核心设计决策与原因
 
-### 决策1：标准流程与项目领域分层（为什么分两层）
+### 决策1：三层静态架构 + 动态规格平铺分层（为什么分四目录）
 
-**问题**：早期所有 SOP 内容混在 `.claude/`——skills（标准流程）和 context（项目业务知识）、specs（需求文档）混在一个 git 历史。导致：
-- 改 skills（值得长期演进）和改 context（随项目失效）混在一起，git 历史不清晰
-- 换项目时，标准流程被项目领域知识"污染"，难以干净复用
-- 想沉淀的核心资产和一次性项目内容没界限
+**问题**：早期所有 SOP 内容混在 `.claude/`——通用流程（skills）、技术栈规则（stack）、项目业务知识（context）和动态规格（specs）混在一个 git 历史。导致：
+- 改通用引擎（值得跨所有语言复用）、改语言技术栈规则和改单项目 context 混在一起，git 历史不清晰
+- 换项目时，标准流程被项目领域知识或特定语言硬编码"污染"，难以干净复用
+- 动态规格嵌套在 `.ai-workspace/specs/` 下，增加嵌套 Git 管理与隔离复杂度
 
-**为什么这么设计**：按"是否值得跨项目长期演进"分层：
-- **标准流程层**（`.ai-sop` 子模块）：skills/agents/schemas/scripts 门禁/distribution——跨项目共享、git 历史要干净、持续演进。
-- **项目领域层**（`.ai-workspace` 根 Git）：context/specs/项目部署脚本——随项目更换失效、本地漂移。
+**为什么这么设计**：按"复用半径与变更频率"将根目录平铺为三层静态资产 + 一层动态规格：
+- **L1 通用流程引擎**（`.ai-sop/` 子模块，只读治理层）：100% 领域与语言无关的门禁/流程/事务/投影底座——跨所有项目共享。
+- **L2 技术栈规则包**（`.ai-stack/` 独立挂载，可选只读治理层）：按语言/领域沉淀的通用编码规则、测试门禁与风险模式（如 `stack-policy.json`）——跨同栈项目共享。
+- **L3 项目领域层**（`.ai-workspace/` 独立 Git 或随主仓）：仅存本项目私有架构地图、验证配置（`project-policy.json` / `verification-commands.json`）与自建 Skill。
+- **动态规格层**（`.ai-specs/` 根目录平铺，历史兼容 `.ai-workspace/specs/`）：存放具体业务功能的需求/设计/测试契约、任务状态与 `.artifacts/` 输入/变更清单。
 
 **考虑过的替代**：
 - 不分层（全混一个仓）：git 历史脏，核心资产被项目噪音淹没——否决。
-- 全进根 Git 不用子模块：标准流程无法跨项目共享真源——否决。
-- 两者都做子模块：项目领域知识没必要跨项目共享，徒增复杂——否决。
+- 仅分两层（引擎直接硬编码特定语言栈）：换 Go/Python/Node 工程时无法干净复用——否决。
+- 将 specs 嵌套在 `.ai-workspace/specs/`：嵌套独立 Git 易引发父仓忽略规则混淆——演进为根平铺 `.ai-specs/`（保留历史兼容）。
 
-**价值**：标准流程 git log 只含流程演进，不含具体业务项目的功能需求噪音；核心资产可干净复用。
+**价值**：通用引擎 100% 领域中立；同技术栈多项目共享 L2 规则；业务规格与静态知识彻底解耦。
 
 ### 决策2：单一真源 + 投影（为什么不复制多份）
 
@@ -284,31 +286,35 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 ```
 项目根 (宿主业务代码仓库，Git 或 SVN)
 │
-├── .ai-sop/                   【标准流程真源】Git submodule(中立名,持续演进核心资产)
-│   ├── skills/ agents/         10 领域角色 + 9 审查角色(真源)
-│   ├── scripts/                门禁/流程/capability/pi-adapter(真源)
-│   ├── schemas/                流程契约 schema(workflow-*/hook-*/harness-capability)
+├── .ai-sop/                   【L1 通用流程引擎】Git submodule (只读治理层，100% 领域中立)
+│   ├── skills/ agents/         通用领域角色 + 审查角色 (真源)
+│   ├── scripts/                门禁/流程/事务/策略合并/Check/InitHost (真源)
+│   ├── schemas/                流程与策略契约 schema
 │   ├── workflows/              标准流程编排
-│   ├── docs/                   ARCHITECTURE / QUALITY_GATES
-│   ├── distribution/           installer + 投影模板 + capability/certification
-│   ├── config/                 流程状态机
-│   └── settings.json           标准模板(hooks 指 .ai-sop/scripts)
+│   ├── docs/                   ARCHITECTURE / QUALITY_GATES 等规范文档
+│   ├── distribution/           installer + 投影模板 + project-manifest.json
+│   └── config/                 流程状态机与兼容性声明
 │
-├── .claude/                   【Claude Code 适配壳】根 Git 普通目录(非 submodule)
-│   ├── settings.json           适配真源(hooks -> ./.ai-sop/scripts)
-│   ├── claude.json commit.cmd Claude Code 专属配置
-│   └── skills/ agents/         投影(installer 生成,gitignored)
+├── .ai-stack/                 【L2 技术栈规则包】(可选独立挂载，只读治理层，SyncStack 更新)
+│   ├── stack.json              技术栈元数据
+│   ├── stack-policy.json       栈级 productionPatterns / riskPatterns / requiredContextFiles
+│   ├── rules/ skills/          栈级编码/架构/验收规则与专家 Skill (投影叠加至 L1 之上)
+│   └── scripts/                init-host.ps1 / doctor-stack.ps1 / 测试门禁脚本
 │
-├── .agents/skills/            【跨工具公共投影】pi/Codex/Antigravity 认(底座+项目叠加)
-├── .cursor/ .github/hooks/    各工具 hooks 投影
-├── CLAUDE.md AGENTS.md ...    根 md 投影(installer 生成)
-├── .ai-workspace/             【项目领域层】根 Git(本地漂移)
-│   ├── context/                项目领域知识
-│   ├── skills/ agents/        项目专属自定义技能/Agent真源(installer叠加到投影)
-│   ├── specs/features/        所有功能需求/设计
-│   ├── scripts/                项目部署(feature-runtime/tomcat-*)
-│   └── workflows/ schemas/
-├── tools/ai-sop/               installer 根入口 + lock
+├── .ai-workspace/             【L3 项目领域层】(Team 模式独立 Git / Solo 模式随主仓)
+│   ├── context/                项目领域知识、project-policy.json、verification-commands.json
+│   ├── skills/ agents/         项目专属自定义技能/Agent (投影叠加，优先级高于 L2)
+│   ├── scripts/                项目级校验与验收脚本
+│   └── workflows/ templates/   项目协作约定与资产模板
+│
+├── .ai-specs/                 【动态规格层】(根目录平铺，历史兼容 .ai-workspace/specs/)
+│   ├── features/<Feature>/     功能需求(01)、影响(04)、测试(05)、设计(06)、任务(tasks/)
+│   └── .artifacts/             不可变输入(inputs/)与变更(changes/)校验清单
+│
+├── .claude/ .agents/          【多工具投影目录】(installer 三层叠加生成，gitignored)
+├── .codex/ .cursor/ .github/ .pi/ 各 AI 工具 Hook/扩展投影 (gitignored)
+├── AGENTS.md CLAUDE.md ...    根指令与 ai-sop.ps1 统一入口 (installer 投影生成)
+├── tools/ai-sop/              installer 根入口 + ai-sop.lock.json
 └── .gitmodules .gitattributes .gitignore
 ```
 

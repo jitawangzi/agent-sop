@@ -26,7 +26,7 @@ try {
     '{"budgetMilliseconds":15000,"maxBytes":16777216}'|Set-Content $config
     $entry=Join-Path (Split-Path $PSScriptRoot) workflow-task.ps1
     & $entry -Operation Start -WorkspacePath $root -Feature Example -TaskId persisted -Agent CODEX -NativeSessionId budget-fixture -Objective 'Budget integration'|Out-Null
-    $path=Join-Path $root '.ai-workspace/specs/features/Example/tasks/persisted/task.json'
+    $path=Join-Path $root '.ai-specs/features/Example/tasks/persisted/task.json'
     $record=Get-Content $path -Raw|ConvertFrom-Json
     Assert ($record.startInputs.status -eq 'CAPTURED' -and $record.startInputs.budget.MaxBytes -eq 16777216) 'Real Start did not persist budget and baseline'
     $original=$record.startInputs.inputsRef

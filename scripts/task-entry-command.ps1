@@ -97,19 +97,21 @@ function Get-AiSopTaskEntryCommand {
             if ($parts[$index] -isnot [Management.Automation.Language.StringConstantExpressionAst]) { return $null }
             $action=$parts[$index++].Value
         }
-        if ($action -notin @('Task','Verify','Doctor','Status','Inputs','Preflight','Help')) { return $null }
+        if ($action -notin @('Task','Verify','Doctor','Check','Status','Inputs','Preflight','Help')) { return $null }
     } elseif (-not $scriptPath.Equals($engineEntry,$comparison)) { return $null }
 
     $switches=@('Json','IncludeHistory','RecheckHistory','CaptureBaseline','ConfirmTakeover','ForceRecovery','QuarantineInvalidEvidence')
     $values=@('Operation','Feature','TaskId','Tier','Objective','Agent','NativeSessionId','WorkspacePath','SpecDirectory','NextAction','Notes','UserRequest','Reason','LogTailLines','OutputFormat','ChildNativeSessionId','DelegationMinutes')
     if ($action -ne 'Task') {
         $switches=switch ($action) {
+            Check { @('SkipVerify') }
             Status { @('Json','IncludeHistory','RecheckHistory') }
             Inputs { @('Json','ExplainOnly') }
             Preflight { @('Json','IncludeHistory') }
             default { @() }
         }
         $values=switch ($action) {
+            Check { @('Mode') }
             Doctor { @('Feature','SpecDirectory') }
             Status { @('Feature','SpecDirectory','TaskId','OutputFormat','LogTailLines') }
             Inputs { @('InputPath','CandidatePolicy') }
@@ -133,6 +135,7 @@ function Get-AiSopTaskEntryCommand {
         $index++
     }
     if ($action -ne 'Task') {
+        if ($action -eq 'Check' -and $parameters.ContainsKey('Mode') -and $parameters.Mode -notin @('Syntax','Contract','All')) { return $null }
         if ($parameters.Feature -and $parameters.Feature -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?$') { return $null }
         if ($parameters.TaskId -and $parameters.TaskId -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$') { return $null }
         foreach ($name in @('SpecDirectory','InputPath','CandidatePolicy','TargetEnginePath')) {

@@ -187,6 +187,10 @@ function Restore-AiSopInstallTransactions {
             # Rollback in reverse: restore each item from backup.
             foreach ($item in ($journal.items | Sort-Object -Descending)) {
                 if (-not $item.applied) { continue }
+                if ([string]$item.kind -eq "svn-directory") {
+                    [void](Invoke-AiSopSvnRollback -WorkspaceRoot $WorkspaceRoot -TransactionId ([string]$journal.transactionId))
+                    continue
+                }
                 $backup = Join-Path $j.FullName $item.backupPath
                 if ([string]::IsNullOrWhiteSpace($item.backupPath) -or -not (Test-Path -LiteralPath $backup)) {
                     continue
@@ -511,6 +515,11 @@ function Overlay-AiSopDirectoryProjection {
     $projectItems = Get-ChildItem -LiteralPath $SourcePath
     foreach ($item in $projectItems) {
         $itemNameLower = $item.Name.ToLowerInvariant()
+        # Skip non-directory repository helper files (e.g. README.md, .gitkeep) so
+        # top-level directory docs in L2/L3 do not collide with core L1 docs.
+        if (-not ($item.PSIsContainer -or ($item -is [System.IO.DirectoryInfo])) -and $itemNameLower -in @("readme.md", ".gitkeep")) {
+            continue
+        }
         if ($coreNames.ContainsKey($itemNameLower)) {
             $code = "AI_SOP_SKILL_CONFLICT"
             $ex = [InvalidOperationException]::new("${code}: Custom $Kind '$($item.Name)' conflicts with core SOP $Kind.")

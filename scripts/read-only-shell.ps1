@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # 只解析字面只读命令，不执行待检查的文本；未知语法返回空，继续走原任务防护。
 function Get-AiSopReadOnlyShellInput {
@@ -150,7 +150,7 @@ function Get-AiSopReadOnlyShellInput {
                 }
                 if ($verb -cin @('diff','log','show')) { $render.Add('--no-ext-diff --no-textconv') }
                 $flags=switch -CaseSensitive ($verb) {
-                    status { @('--short','-s','--branch','-b','--porcelain','--porcelain=v1','--porcelain=v2','--untracked-files=no','--untracked-files=normal','--untracked-files=all','-u','-uno','-unormal','-uall','--ignored') }
+                    status { @('--short','-s','--branch','-b','-sb','-bs','--porcelain','--porcelain=v1','--porcelain=v2','--untracked-files=no','--untracked-files=normal','--untracked-files=all','-u','-uno','-unormal','-uall','--ignored') }
                     diff { @('--stat','--numstat','--shortstat','--name-only','--name-status','--check','--cached','--staged','--summary','--patch','-p','--no-color','--color=never','--no-ext-diff','--no-textconv','--no-renames','--word-diff','--no-prefix') }
                     log { @('--oneline','--stat','--name-only','--name-status','--all','--decorate','--no-decorate','--no-color','--color=never','-p','--patch','--no-ext-diff','--no-textconv') }
                     show { @('--stat','--name-only','--name-status','--oneline','--summary','--no-color','--color=never','--no-ext-diff','--no-textconv') }

@@ -4,7 +4,7 @@
 # Run after install-ai-sop.ps1 to verify the local environment is ready:
 #   pwsh -NoProfile -File ./.ai-sop/scripts/doctor.ps1
 #   pwsh -NoProfile -File ./.ai-sop/scripts/doctor.ps1 -Feature ShopExchange
-# Checks: PowerShell version, Git, SVN, JDK 8, Gradle wrapper, hook injection,
+# Checks: PowerShell version, Git, SVN, JDK, Gradle/Maven wrapper, hook injection,
 # submodule init, current harness capability. Optional -Feature runs LintSpecs.
 # Exits 0 if all pass, 1 if any fail.
 
@@ -70,16 +70,43 @@ if ($isJavaProject) {
     $detectedToolchain = $true
     $javaHome = [string]$env:JAVA_HOME
     $javaOk = $false
-    $javaDetail = "JAVA_HOME not set"
-    if (-not [string]::IsNullOrWhiteSpace($javaHome) -and (Test-Path -LiteralPath $javaHome)) {
-        try {
-            $javaBin = Join-Path (Join-Path $javaHome "bin") "java"
-            if (-not (Test-Path -LiteralPath $javaBin)) { $javaBin = Join-Path (Join-Path $javaHome "bin") "java.exe" }
-            $javaOut = (& $javaBin -version 2>&1) | Out-String
-            $javaOk = $true
-            $javaDetail = "Java runtime at $javaHome"
-        } catch {
-            $javaDetail = "JAVA_HOME set but java not runnable: $_"
+    $javaDetail = "JAVA_HOME not set and java not found on PATH"
+    if (-not [string]::IsNullOrWhiteSpace($javaHome)) {
+        if (-not (Test-Path -LiteralPath $javaHome)) {
+            $javaDetail = "JAVA_HOME set to missing path: $javaHome"
+        } else {
+            try {
+                $javaBin = Join-Path (Join-Path $javaHome "bin") "java"
+                if (-not (Test-Path -LiteralPath $javaBin)) { $javaBin = Join-Path (Join-Path $javaHome "bin") "java.exe" }
+                if (-not (Test-Path -LiteralPath $javaBin)) {
+                    $javaDetail = "JAVA_HOME set but java binary not found under $javaHome/bin"
+                } else {
+                    $javaOut = (& $javaBin -version 2>&1) | Out-String
+                    if ($LASTEXITCODE -eq 0) {
+                        $javaOk = $true
+                        $javaDetail = "Java runtime at $javaHome"
+                    } else {
+                        $javaDetail = "JAVA_HOME set but java exited with $LASTEXITCODE"
+                    }
+                }
+            } catch {
+                $javaDetail = "JAVA_HOME set but java not runnable: $_"
+            }
+        }
+    } else {
+        $javaCmd = Get-Command java -ErrorAction SilentlyContinue
+        if ($null -ne $javaCmd) {
+            try {
+                $javaOut = (& $javaCmd.Source -version 2>&1) | Out-String
+                if ($LASTEXITCODE -eq 0) {
+                    $javaOk = $true
+                    $javaDetail = "WARN: JAVA_HOME not set; falling back to PATH java ($($javaCmd.Source))"
+                } else {
+                    $javaDetail = "JAVA_HOME not set and PATH java exited with $LASTEXITCODE"
+                }
+            } catch {
+                $javaDetail = "JAVA_HOME not set and PATH java not runnable: $_"
+            }
         }
     }
     Add-Check "JDK Toolchain" $javaOk $javaDetail
@@ -197,7 +224,7 @@ foreach ($loc in $spLocations) {
 if ($superpowersFound) {
     Add-Check "Superpowers Suite" $true "Found (T3/T4 enabled)"
 } else {
-    Add-Check "Superpowers Suite" $true "WARN: Not detected (T1/T2 works; T3/T4 needs install per VERIFICATION.md)"
+    Add-Check "Superpowers Suite" $true "WARN: Not detected (T1/T2 works; T3/T4 needs install per SUPERPOWERS_MANUAL.md)"
 }
 
 # 9. Lock file present
@@ -245,8 +272,8 @@ if (-not $contextExists) {
             $missing += $cf
             continue
         }
-        $firstLines = (Get-Content -LiteralPath $cfPath -TotalCount 5 -ErrorAction SilentlyContinue) -join "`n"
-        if ($firstLines -match "expiresAt:\s*(\d{4}-\d{2})") {
+        $firstLines = (Get-Content -LiteralPath $cfPath -TotalCount 10 -ErrorAction SilentlyContinue) -join "`n"
+        if ($firstLines -match "(?s)<!--\s*context-meta:?.*?expiresAt:\s*(\d{4}-\d{2}).*?-->") {
             try {
                 $expiresStr = $Matches[1] + "-01"
                 $expires = [datetime]::ParseExact($expiresStr, "yyyy-MM-dd", $null)
@@ -315,6 +342,10 @@ $isSharedSpecs = $vcsPolicy.aiSpecs -in @("shared-repo", "solo-unreviewed")
 $isSharedWs = $vcsPolicy.aiWorkspace -in @("shared-repo", "solo-unreviewed")
 if ($isSoloMode -and $hasStandaloneSpecsGit) {
     Add-Check "VCS delivery policy" $false "Inconsistent layout: collaborationMode='$($vcsPolicy.collaborationMode)' cannot coexist with standalone .ai-specs/.git"
+} elseif ($isSoloMode -and $hasStandaloneWsGit) {
+    Add-Check "VCS delivery policy" $false "Inconsistent layout: collaborationMode='$($vcsPolicy.collaborationMode)' cannot coexist with standalone .ai-workspace/.git"
+} elseif ($isSoloMode -and (-not $isSharedSpecs -or -not $isSharedWs)) {
+    Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' requires shared-repo/solo-unreviewed for aiWorkspace ('$($vcsPolicy.aiWorkspace)') and aiSpecs ('$($vcsPolicy.aiSpecs)')"
 } elseif ($isSharedSpecs -and $hasStandaloneSpecsGit) {
     Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiSpecs='$($vcsPolicy.aiSpecs)' cannot coexist with standalone .ai-specs/.git"
 } elseif ($isSharedWs -and $hasStandaloneWsGit) {

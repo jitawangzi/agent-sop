@@ -2,7 +2,7 @@
 
 ## 任务模式：按本次修改验证
 
-输入范围可由项目的 `.ai-workspace/context/verification-inputs.json` 配置：默认保守扫描不变，include 补入真实输入，exclude 用明确路径和理由排除输出。更具体路径优先，父目录 include 不解除子目录输出/日志排除；显式 include 可覆盖同路径默认排除，同路径 include/exclude 冲突则拒绝配置。配置摘要参与 inputs-v4，旧 v3 清单可读取但证据过期；无配置保持 inputs-v2，Git/SVN ignore 不是输入真源。活动 T3/T4 的基线口径不可变，应在原引擎完成后升级输入规则，不能用升级理由重写起点。配置的语义正确性仍依赖项目维护者，不允许通过随意排除源码消除失败。新 Run 的完整输入清单按哈希保存于 `.ai-workspace/specs/.artifacts/inputs/`，task.json 引用 inputsRef；验证检查清单存在、内容哈希和输入摘要，缺失/损坏必须补同步或重跑。旧内嵌清单兼容，历史 DONE 不迁移。本地日志不参与完成判定。
+输入范围可由项目的 `.ai-workspace/context/verification-inputs.json` 配置：默认保守扫描不变，include 补入真实输入，exclude 用明确路径和理由排除输出。更具体路径优先，父目录 include 不解除子目录输出/日志排除；显式 include 可覆盖同路径默认排除，同路径 include/exclude 冲突则拒绝配置。配置摘要参与 inputs-v4，旧 v3 清单可读取但证据过期；无配置保持 inputs-v2，Git/SVN ignore 不是输入真源。活动 T3/T4 的基线口径不可变，应在原引擎完成后升级输入规则，不能用升级理由重写起点。配置的语义正确性仍依赖项目维护者，不允许通过随意排除源码消除失败。新 Run 的完整输入清单按哈希保存于 `.ai-specs/.artifacts/inputs/`（历史仓库兼容 `.ai-workspace/specs/.artifacts/inputs/`），task.json 引用 inputsRef；验证检查清单存在、内容哈希和输入摘要，缺失/损坏必须补同步或重跑。旧内嵌清单兼容，历史 DONE 不迁移。本地日志不参与完成判定。
 
 一次 Status/Verify 使用同一调用内的内容快照；后续调用及 Run 的前后快照重新读取。Status 是诊断视图，`-Json` 提供固定结构；部署投影漂移只提醒，损坏规格 JSON 则在实际依赖它的 T3/T4 校验中明确失败。Start 不得复用旧 TaskId 恢复暂停任务，Resume 不得静默丢弃新传入的不同目标。
 
@@ -43,7 +43,7 @@ Start/Resume/ChangeTier 从登记结果回显档位、来源和义务，Agent �
 
 `Run` 在执行前后采集输入，输入变化则保留失败诊断、禁止完成。不能给旧成功结果换一个新哈希。不同测试批次可在相同输入下累计；失败批次必须以同批次的真实成功复跑解决。新记录不因单纯经过 7/30 天而失败，旧格式保留原校验以免静默改变证据含义。
 
-T3/T4 Start 固定任务的修改前内容清单，长期功能批准基线独立保留。所有新任务的 startInputs 与任务创建事务绑定，T1/T2 默认尝试 500ms/8MiB 预算采集，超限或失败记 UNAVAILABLE，部分清单不保存；Start -CaptureBaseline 可显式完整采集而不改变档位。预算不保证底层 IO 或整个 Start 的硬耗时。普通 T1/T2 编译/相关测试不要求起点可用。`Changes` 返回相对任务基线的内容差异；`ReviewImpact` 将 04 的 taskId、baseline、baselineInputDigest、changedFiles、changeSetDigest 与实际差异核对，并保存可交接的 `.ai-workspace/specs/.artifacts/changes/` 清单。Verify 同时检查 04、完整输入和差异清单，不能仅通过重填 inputDigest 复用旧分析。这是显式确认分析的动作，不是自动修复分析。更改已批准需求设计语义应 ResetApproval，T3/T4 重新批准；T2 记录变更依据并同步，不要求当次补完整批准。
+T3/T4 Start 固定任务的修改前内容清单，长期功能批准基线独立保留。所有新任务的 startInputs 与任务创建事务绑定，T1/T2 默认尝试 500ms/8MiB 预算采集，超限或失败记 UNAVAILABLE，部分清单不保存；Start -CaptureBaseline 可显式完整采集而不改变档位。预算不保证底层 IO 或整个 Start 的硬耗时。普通 T1/T2 编译/相关测试不要求起点可用。`Changes` 返回相对任务基线的内容差异；`ReviewImpact` 将 04 的 taskId、baseline、baselineInputDigest、changedFiles、changeSetDigest 与实际差异核对，并保存可交接的 `.ai-specs/.artifacts/changes/`（历史仓库兼容 `.ai-workspace/specs/.artifacts/changes/`）清单。Verify 同时检查 04、完整输入和差异清单，不能仅通过重填 inputDigest 复用旧分析。这是显式确认分析的动作，不是自动修复分析。更改已批准需求设计语义应 ResetApproval，T3/T4 重新批准；T2 记录变更依据并同步，不要求当次补完整批准。
 
 新任务在创建事务中另存 startImpact，用于区分未修改的历史 04 与本任务修改的 04；它独立于源码采集预算，不改变 T1/T2 的完成要求。T3/T4 不允许本任务新增/修改的 04 因缺少或保留旧 taskId 被跳过，已有审核绑定也不能靠删除文件或改归属消除。旧任务缺字段时明确报告来源未知，保持历史兼容，不在接管时补造起点。
 
@@ -245,25 +245,25 @@ T3 完成表第 4 项（`implementation-auditor` / `logic-auditor` PASS）是 **
 ```powershell
 # 中途：当前功能缺 00 / 条款 / 载体 / 07 / 编译证据
 pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation LintSpecs `
-  -Path ".ai-workspace/specs/features/<Feature>" -Phase PLAN
+  -Path ".ai-specs/features/<Feature>" -Phase PLAN
 
 pwsh -NoProfile -File ./.ai-sop/scripts/doctor.ps1 -Feature <Feature>
 
 # 覆盖矩阵（禁止手写 JSON；用 SyncCoverage）
 pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation SyncCoverage `
-  -Path ".ai-workspace/specs/features/<Feature>/05_test_coverage.json"
+  -Path ".ai-specs/features/<Feature>/05_test_coverage.json"
 
 # 诊断清单（exit 0；[v]/[X]/[?]）
 pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation CheckCompletion `
-  -Path ".ai-workspace/specs/features/<Feature>/00_workflow_state.json"
+  -Path ".ai-specs/features/<Feature>/00_workflow_state.json"
 
 # 硬门禁（Complete 内嵌；失败不释放锁）
 pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation VerifyCompletion `
-  -Path ".ai-workspace/specs/features/<Feature>/00_workflow_state.json"
+  -Path ".ai-specs/features/<Feature>/00_workflow_state.json"
 
 # 当前工作区 digest（写入 compile-evidence.workingTreeDigest）
 pwsh -NoProfile -File ./.ai-sop/scripts/workflow-state.ps1 -Operation AssessRisk `
-  -Path ".ai-workspace/specs/features/<Feature>"
+  -Path ".ai-specs/features/<Feature>"
 ```
 
 `compile-evidence.json` 最小字段：`command`、`exitCode`（须 0）、`executedAt`、`workingTreeDigest`（64 位 hex，等于 AssessRisk 的 `changeSetDigest`）。

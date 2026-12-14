@@ -10,7 +10,7 @@ function Assert($ok,$message){if(-not $ok){throw $message}}
 function JsonFile($path,$value){[void][IO.Directory]::CreateDirectory((Split-Path $path));[IO.File]::WriteAllText($path,($value|ConvertTo-Json -Depth 30))}
 function Reject([scriptblock]$action,[string]$code){$caught='';try{& $action|Out-Null}catch{$caught=$_.Exception.Message};Assert ($caught -like "*$code*") "Expected $code; got $caught"}
 $common=@{WorkspacePath=$root;Feature='Example';Id='CHECK-1';Reason='fixture';DraftPath='draft.json'}
-$path=Join-Path $root '.ai-workspace/specs/features/Example/findings/CHECK-1.json'
+$path=Join-Path $root '.ai-specs/features/Example/findings/CHECK-1.json'
 $writer=Join-Path $scripts 'write-finding.ps1'
 $success=$false
 try{
@@ -34,7 +34,7 @@ try{
     Reject {& $writer @common -Operation Update -ExpectedSha256 $original} 'FINDING_EXPECTED_HASH_MISMATCH'
     $record=Get-Content $path -Raw|ConvertFrom-Json
     Assert ($record.history.Count -eq 2 -and $record.history[0].status -eq 'OPEN') 'History overwritten'
-    $taskPath=Join-Path $root '.ai-workspace/specs/features/Example/tasks/repair/task.json'
+    $taskPath=Join-Path $root '.ai-specs/features/Example/tasks/repair/task.json'
     $run=@{kind='test';batch='behavior';command='fixture';exitCode=0;executedAt='2026-01-01T00:00:00Z';inputDigest=('a'*64);inputsRef=('b'*64);inputsStable=$true;caseIds=@();runId=('1'*32);outcome='PASSED';context=@{}}
     $bad=$run.Clone();$bad.runId='2'*32;$bad.outcome='FAILED';$bad.exitCode=1
     $contradictory=$run.Clone();$contradictory.runId='3'*32;$contradictory.exitCode=1

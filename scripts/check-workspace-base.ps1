@@ -47,6 +47,12 @@ if (Test-Path -LiteralPath $wsDomain -PathType Container) {
         Where-Object { $_.FullName -notmatch '[\\/](\.git|\.runtime|\.external)[\\/]' } |
         ForEach-Object { $psFiles.Add($_.FullName) }
 }
+$stackScriptsDir = Join-Path $ws ".ai-stack/scripts"
+if (Test-Path -LiteralPath $stackScriptsDir -PathType Container) {
+    Get-ChildItem -LiteralPath $stackScriptsDir -Recurse -File -Filter "*.ps1" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '[\\/](\.git|\.runtime|tests)[\\/]' } |
+        ForEach-Object { $psFiles.Add($_.FullName) }
+}
 $astFailures = [System.Collections.Generic.List[string]]::new()
 foreach ($psFile in $psFiles) {
     $tokens = $null
@@ -145,7 +151,7 @@ function Get-AiSopMarkdownHeadingAnchors {
 }
 
 $mdFiles = [System.Collections.Generic.List[string]]::new()
-foreach ($sub in @(".ai-workspace/context", ".ai-workspace/skills", ".ai-workspace/agents")) {
+foreach ($sub in @(".ai-workspace/context", ".ai-workspace/skills", ".ai-workspace/agents", ".ai-stack/rules", ".ai-stack/skills")) {
     $subPath = Join-Path $ws $sub
     if (Test-Path -LiteralPath $subPath -PathType Container) {
         Get-ChildItem -LiteralPath $subPath -Recurse -File -Filter "*.md" -ErrorAction SilentlyContinue |
@@ -237,7 +243,7 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
     foreach ($ctxFile in $ctxMdFiles) {
         $relCtx = [System.IO.Path]::GetRelativePath($contextDir, $ctxFile.FullName).Replace('\', '/')
         $head = (Get-Content -LiteralPath $ctxFile.FullName -TotalCount 10 -ErrorAction SilentlyContinue) -join "`n"
-        $metaMatch = [regex]::Match($head, '<!--\s*context-meta:?([^\r\n]*?)-->')
+        $metaMatch = [regex]::Match($head, '(?s)<!--\s*context-meta:?(.*?)-->')
         if (-not $metaMatch.Success) {
             if ($requiredSet.Contains($relCtx)) {
                 $metaWarnings.Add("$relCtx missing context-meta header")
@@ -263,7 +269,7 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
             $metaWarnings.Add("$relCtx missing context-meta expiresAt")
         }
 
-        if ($metaBody -match '\banchors:\s*(.+?)(?=\s+[A-Za-z][A-Za-z0-9_-]*:|$)') {
+        if ($metaBody -match '(?m)\banchors:\s*([^\r\n]+?)(?=\s+[A-Za-z][A-Za-z0-9_-]*:|$)') {
             $rawAnchors = $Matches[1].Trim()
             foreach ($token in ($rawAnchors -split ',')) {
                 $anchorRel = $token.Trim()

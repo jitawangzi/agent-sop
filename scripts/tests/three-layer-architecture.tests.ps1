@@ -556,6 +556,143 @@ exit 0
     $badMdAnchorOut = (& (Join-Path $RepoRoot 'scripts/check-workspace-base.ps1') -WorkspaceRoot $wsBaseAnchor -Mode Contract -SkipVerify *>&1) | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $badMdAnchorOut -match 'missing anchor #missing') "check-workspace-base must report missing anchor cleanly on heading-less markdown (no null method crash): $badMdAnchorOut"
 
+    # =========================================================================
+    # 6. Post-Phase3 Audit Regressions (empty specs default, Owner migration,
+    #    Check whitelist, git status -sb, gitignore, custom dedup, stack check,
+    #    overlay helper files, SVN rollback)
+    # =========================================================================
+    # 6a. Empty workspace defaults to .ai-specs (not legacy .ai-workspace/specs)
+    $wsEmptySpecs = Join-Path $TestRoot 'ws-empty-specs'
+    [System.IO.Directory]::CreateDirectory($wsEmptySpecs) | Out-Null
+    Assert-Equal (Get-AiSopSpecsRelativeRoot -WorkspaceRoot $wsEmptySpecs) '.ai-specs' 'Empty workspace must default to .ai-specs'
+    Assert-Equal (Resolve-AiSopSpecsRoot -WorkspaceRoot $wsEmptySpecs) (Resolve-PhysicalPathIdentity (Join-Path $wsEmptySpecs '.ai-specs')) 'Resolve-AiSopSpecsRoot on empty workspace must default to .ai-specs'
+
+    # 6b. Test-AiSopOwnerSpecDirectoryCompatible (2-layer -> 3-layer migration)
+    $wsMig = Join-Path $TestRoot 'ws-owner-migration'
+    $oldSpec = Join-Path $wsMig '.ai-workspace/specs/features/MigratedFeat'
+    $newSpec = Join-Path $wsMig '.ai-specs/features/MigratedFeat'
+    $otherFeatSpec = Join-Path $wsMig '.ai-specs/features/OtherFeat'
+    $nonCanonSpec = Join-Path $wsMig 'random/features/MigratedFeat'
+    [System.IO.Directory]::CreateDirectory($newSpec) | Out-Null
+    Assert-True (Test-AiSopOwnerSpecDirectoryCompatible -OwnerSpecDirectory $oldSpec -ResolvedSpecDirectory $newSpec -Feature 'MigratedFeat' -WorkspaceRoot $wsMig) 'Legacy .ai-workspace/specs owner must be compatible with migrated .ai-specs for same Feature+Workspace'
+    Assert-True (-not (Test-AiSopOwnerSpecDirectoryCompatible -OwnerSpecDirectory $otherFeatSpec -ResolvedSpecDirectory $newSpec -Feature 'MigratedFeat' -WorkspaceRoot $wsMig)) 'Cross-feature specDirectory must be rejected'
+    Assert-True (-not (Test-AiSopOwnerSpecDirectoryCompatible -OwnerSpecDirectory $nonCanonSpec -ResolvedSpecDirectory $newSpec -Feature 'MigratedFeat' -WorkspaceRoot $wsMig)) 'Non-canonical specDirectory must be rejected'
+
+    # 6c. task-entry-command.ps1 allows ./ai-sop.ps1 Check (valid args) and rejects invalid -Mode
+    . (Join-Path $ScriptsRoot 'task-entry-command.ps1')
+    $wsCheckCmd = Join-Path $TestRoot 'ws-check-cmd'
+    [System.IO.Directory]::CreateDirectory($wsCheckCmd) | Out-Null
+    Write-Utf8Lf (Join-Path $wsCheckCmd 'ai-sop.ps1') "# stub`n"
+    $checkAllowed = Get-AiSopTaskEntryCommand -CommandText 'pwsh -NoProfile -File ./ai-sop.ps1 Check -Mode Syntax -SkipVerify' -WorkspacePath $wsCheckCmd -Agent 'CODEX'
+    Assert-True ($null -ne $checkAllowed -and $checkAllowed.operation -eq 'Check' -and $checkAllowed.reasonCode -eq 'SOP_DIAGNOSTIC_COMMAND') 'Check action must be whitelisted as SOP_DIAGNOSTIC_COMMAND'
+    $checkInvalidMode = Get-AiSopTaskEntryCommand -CommandText 'pwsh -NoProfile -File ./ai-sop.ps1 Check -Mode InvalidMode' -WorkspacePath $wsCheckCmd -Agent 'CODEX'
+    Assert-True ($null -eq $checkInvalidMode) 'Check action with invalid -Mode must be rejected'
+
+    # 6d. read-only-shell.ps1 allows git status -sb and -bs
+    . (Join-Path $ScriptsRoot 'read-only-shell.ps1')
+    $gitSb = Get-AiSopReadOnlyShellInput -CommandText 'git status -sb' -WorkspacePath $wsCheckCmd -Cwd $wsCheckCmd -ToolArguments @{ command = 'git status -sb'; shell = 'pwsh'; workdir = $wsCheckCmd } -Agent 'CODEX'
+    Assert-True ($null -ne $gitSb) 'git status -sb must be allowed by read-only-shell'
+    $gitBs = Get-AiSopReadOnlyShellInput -CommandText 'git status -bs' -WorkspacePath $wsCheckCmd -Cwd $wsCheckCmd -ToolArguments @{ command = 'git status -bs'; shell = 'pwsh'; workdir = $wsCheckCmd } -Agent 'CODEX'
+    Assert-True ($null -ne $gitBs) 'git status -bs must be allowed by read-only-shell'
+
+    # 6e. init-host-generic.ps1 ignores .github/hook-wrapper.ps1, normalizes trailing slash dedup, creates sub-gitignores
+    $wsGi = Join-Path $TestRoot 'ws-gi-dedup'
+    [System.IO.Directory]::CreateDirectory($wsGi) | Out-Null
+    Write-Utf8Lf (Join-Path $wsGi '.gitignore') ".ai-workspace`n.claude`n"
+    $giOut = (& (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsGi -CollaborationMode Team *>&1) | Out-String
+    $giObj = $giOut | ConvertFrom-Json
+    Assert-Equal $giObj.status 'OK' "init-host-generic Team failed: $giOut"
+    $giText = [System.IO.File]::ReadAllText((Join-Path $wsGi '.gitignore'))
+    Assert-True ($giText -match '(?m)^\.github/hook-wrapper\.ps1$') 'init-host-generic must ignore .github/hook-wrapper.ps1'
+    Assert-True ($giText -notmatch '(?m)^\.ai-workspace/$') 'init-host-generic must not duplicate .ai-workspace/ when .ai-workspace exists'
+    Assert-True ($giText -notmatch '(?m)^\.claude/$') 'init-host-generic must not duplicate .claude/ when .claude exists'
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsGi '.ai-workspace/.gitignore') -PathType Leaf) 'init-host-generic must generate .ai-workspace/.gitignore'
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsGi '.ai-specs/.gitignore') -PathType Leaf) 'init-host-generic must generate .ai-specs/.gitignore'
+
+    # 6f. project-policy.ps1 deduplicates identical riskPatterns.custom entries across L2 and L3
+    $wsDedup = Join-Path $TestRoot 'ws-custom-dedup'
+    Write-Utf8Lf (Join-Path $wsDedup '.ai-stack/stack-policy.json') (@{
+        schemaVersion = '1.0'
+        riskPatterns = @{ custom = @(@{ trigger = 'DUP_TRIG'; pattern = '(?m)\bfoo\b'; detail = 'L2 detail' }) }
+    } | ConvertTo-Json -Depth 6)
+    Write-Utf8Lf (Join-Path $wsDedup '.ai-workspace/context/project-policy.json') (@{
+        schemaVersion = '1.0'
+        riskPatterns = @{ custom = @(@{ trigger = 'DUP_TRIG'; pattern = '(?m)\bfoo\b'; detail = 'L3 override detail' }) }
+    } | ConvertTo-Json -Depth 6)
+    $effDedup = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsDedup
+    Assert-Equal @($effDedup.riskPatterns.custom).Count 1 'Identical riskPatterns.custom entries must be deduplicated across layers'
+    Assert-Equal $effDedup.riskPatterns.custom[0].detail 'L3 override detail' 'L3 custom detail should override L2 for deduplicated trigger+pattern'
+
+    # 6g. check-workspace-base.ps1 scans .ai-stack/scripts/*.ps1, .ai-stack/{rules,skills} links, and multiline context-meta
+    $wsStackCheck = Join-Path $TestRoot 'ws-stack-check'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsStackCheck '.ai-workspace/context')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsStackCheck '.ai-stack/scripts')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsStackCheck '.ai-stack/rules')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsStackCheck 'pom.xml') '<project/>'
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-workspace/context/README.md') "<!-- context-meta`n  owner:team`n  expiresAt:2027-06`n  anchors:pom.xml`n-->`n# Context`n"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-workspace/context/project-summary.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`n# Summary`n"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-workspace/context/coding-style.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`n# Style`n"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-workspace/context/project-tooling.md') "<!-- context-meta owner:team expiresAt:2027-06 -->`n# Tooling`n"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-stack/scripts/good.ps1') "Write-Output 'ok'`n"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-stack/rules/r.md') "# Rule`nSee [missing](missing.md).`n"
+    $stackBadLinkOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsStackCheck -Mode All -SkipVerify *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $stackBadLinkOut -match 'target missing') "check-workspace-base must scan .ai-stack/rules markdown links: $stackBadLinkOut"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-stack/rules/r.md') "# Rule`n"
+    Write-Utf8Lf (Join-Path $wsStackCheck '.ai-stack/scripts/bad.ps1') "function Broken {`n"
+    $stackBadAstOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsStackCheck -Mode Syntax -SkipVerify *>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $stackBadAstOut -match 'bad\.ps1') "check-workspace-base must scan .ai-stack/scripts PowerShell AST: $stackBadAstOut"
+    Remove-Item -LiteralPath (Join-Path $wsStackCheck '.ai-stack/scripts/bad.ps1') -Force
+    $stackCleanOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsStackCheck -Mode All -SkipVerify *>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "check-workspace-base must pass clean .ai-stack + multiline context-meta: $stackCleanOut"
+
+    # 6h. Overlay-AiSopDirectoryProjection skips top-level README.md / .gitkeep without AI_SOP_SKILL_CONFLICT
+    $wsOverlayAux = Join-Path $TestRoot 'ws-overlay-aux'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsOverlayAux '.ai-stack/skills')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsOverlayAux '.ai-stack/skills/README.md') "# Stack skills`n"
+    Write-Utf8Lf (Join-Path $wsOverlayAux '.ai-stack/skills/.gitkeep') ""
+    $auxCoreDir = Join-Path $TestRoot 'aux-core-skills'
+    $auxTargetDir = Join-Path $TestRoot 'aux-target-skills'
+    [System.IO.Directory]::CreateDirectory($auxCoreDir) | Out-Null
+    [System.IO.Directory]::CreateDirectory($auxTargetDir) | Out-Null
+    Write-Utf8Lf (Join-Path $auxCoreDir 'README.md') "# Core skills`n"
+    $auxOverlaid = Overlay-AiSopDirectoryProjection -SourcePath (Join-Path $wsOverlayAux '.ai-stack/skills') -TargetPath $auxTargetDir -CoreSourcePath $auxCoreDir -Kind 'skills'
+    Assert-Equal @($auxOverlaid).Count 0 'Top-level README.md/.gitkeep in overlay skills dir must be skipped without conflict'
+
+    # 6i. Restore-AiSopInstallTransactions rolls back svn-directory from .ai-sop-staging/backup-<txId>
+    $wsSvnRec = Join-Path $TestRoot 'ws-svn-recover'
+    $svnTxId = 'tx-svn-rollback-test'
+    $svnTxDir = Join-Path $wsSvnRec ".ai-sop-staging/transactions/$svnTxId"
+    $svnBackup = Join-Path $wsSvnRec ".ai-sop-staging/backup-$svnTxId"
+    $svnCurrent = Join-Path $wsSvnRec '.ai-sop'
+    [System.IO.Directory]::CreateDirectory($svnTxDir) | Out-Null
+    [System.IO.Directory]::CreateDirectory($svnBackup) | Out-Null
+    [System.IO.Directory]::CreateDirectory($svnCurrent) | Out-Null
+    Write-Utf8Lf (Join-Path $svnBackup 'marker.txt') 'original-backup'
+    Write-Utf8Lf (Join-Path $svnCurrent 'marker.txt') 'broken-new'
+    Write-Utf8Lf (Join-Path $svnTxDir 'journal.json') (@{
+        schemaVersion = '1.0'
+        transactionId = $svnTxId
+        mode = 'Svn'
+        action = 'Install'
+        workspaceRoot = $wsSvnRec
+        sourceUrl = 'https://example.invalid/agent-sop.git'
+        sourceCommit = ('a' * 40)
+        phase = 'PREPARED'
+        createdAt = [DateTimeOffset]::UtcNow.ToString('o')
+        committedAt = ''
+        finalStateSha256 = ''
+        items = @(@{
+            kind = 'svn-directory'
+            targetPath = '.ai-sop'
+            beforeSha256 = ('b' * 40)
+            afterSha256 = ('a' * 40)
+            backupPath = 'backup'
+            applied = $true
+        })
+    } | ConvertTo-Json -Depth 8)
+    Restore-AiSopInstallTransactions -WorkspaceRoot $wsSvnRec -ClaudeRoot (Join-Path $wsSvnRec '.claude')
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $svnCurrent 'marker.txt')).Trim()) 'original-backup' 'Restore-AiSopInstallTransactions must restore svn-directory from .ai-sop-staging/backup-<txId>'
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

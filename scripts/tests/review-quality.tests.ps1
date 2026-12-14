@@ -15,7 +15,7 @@ function Export([switch]$Current,[string]$SelectedScope='src',[string]$Previous=
     return ($text|ConvertFrom-Json)
 }
 try {
-    $workspace=Join-Path $root workspace;$taskPath=Join-Path $workspace '.ai-workspace/specs/features/Example/tasks/change/task.json'
+    $workspace=Join-Path $root workspace;$taskPath=Join-Path $workspace '.ai-specs/features/Example/tasks/change/task.json'
     [IO.Directory]::CreateDirectory((Join-Path $workspace src))|Out-Null
     [IO.File]::WriteAllText((Join-Path $workspace 'src/input.txt'),'before')
     $snapshot=Get-AiSopInputSnapshot $workspace;$ref=Save-AiSopInputManifest $snapshot $workspace
@@ -25,7 +25,7 @@ try {
     $task=@{schemaVersion='1.0';taskId='change';feature='Example';ownerId='fixture';tier='T2';objective='Review fixture';status='DONE';nextAction='';notes='';createdAt='2026-01-01T00:00:00Z';updatedAt='2026-01-01T00:00:00Z';requiredCaseIds=@();verifications=@($run,$pass,$compile)}
     JsonFile $taskPath $task
     $finding=@{schemaVersion='1.0';id='CHECK-1';severity='P2';status='OPEN';title='Unresolved resource';scope=@('src');trigger='cleanup fails';impact='resource remains';source=@{repository='fixture';revision='before';path='src/input.txt'};history=@(@{status='OPEN';reason='observed'})}
-    JsonFile (Join-Path $workspace '.ai-workspace/specs/features/Example/findings/CHECK-1.json') $finding
+    JsonFile (Join-Path $workspace '.ai-specs/features/Example/findings/CHECK-1.json') $finding
     JsonFile (Join-Path (Split-Path -Parent $taskPath) evidence.json) @{scope=@{rawLog='TOP_SECRET_TEST'};limitations=@{command='TOP_SECRET_TEST'};cleanup=@{outcome='FAILED';environment=@{password='TOP_SECRET_TEST'}}}
     $before=(Get-FileHash $taskPath).Hash
     $report=Export
@@ -33,18 +33,18 @@ try {
     Assert ($report.finalization.documents -eq 'NOT_REQUESTED' -and $report.finalization.remote -eq 'NOT_CHECKED') 'Optional finalization became a gate or invented remote facts'
     Assert ($report.finalization.attention.items.code -contains 'CLEANUP_FAILED' -and $report.finalization.attention.items.code -contains 'RELATED_FINDINGS_UNRESOLVED' -and -not $report.finalization.attention.blocking) 'Summary hid unresolved finding/cleanup or added a gate'
     Assert ($report.finalization.attention.items.code -contains 'RUN_EVIDENCE_NOT_RECORDED') 'Unrecorded run evidence omitted from summary'
-    $manifestRelative='.ai-workspace/specs/features/Example/tasks/change/attachments.json'
+    $manifestRelative='.ai-specs/features/Example/tasks/change/attachments.json'
     '["missing-review.md"]'|Set-Content (Join-Path $workspace $manifestRelative)
     $withHints=Export -Attachments $manifestRelative
     Assert ($withHints.finalization.documents -eq 'NEEDS_ATTENTION' -and $withHints.history.Count -eq 3 -and -not $withHints.blocking) 'Missing document interrupted full export'
-    $documentRelative='.ai-workspace/specs/features/Example/tasks/change/coverage.md'
+    $documentRelative='.ai-specs/features/Example/tasks/change/coverage.md'
     "[outside](https://example.invalid/?TOP_SECRET_TEST)`n[missing](missing.md)"|Set-Content (Join-Path $workspace $documentRelative)
     ConvertTo-Json -InputObject @($documentRelative)|Set-Content (Join-Path $workspace $manifestRelative)
     $withCoverage=Export -Attachments $manifestRelative
     $observed=$withCoverage.finalization.references[0]
     Assert ($observed.linkCoverage.checkedLinks -eq 1 -and $observed.linkCoverage.skippedByReason.EXTERNAL_SCHEME -eq 1 -and $observed.links[0].line -eq 2) 'Full export lost link coverage or original location'
     Assert ($withCoverage.history.Count -eq 3 -and -not $withCoverage.blocking) 'Coverage summary changed histories or completion policy'
-    $priorRelative='.ai-workspace/specs/features/Example/tasks/change/invalid-prior.json'
+    $priorRelative='.ai-specs/features/Example/tasks/change/invalid-prior.json'
     'null'|Set-Content (Join-Path $workspace $priorRelative)
     $partial=Export -Previous $priorRelative
     Assert ($partial.incremental.status -eq 'UNAVAILABLE' -and $partial.history.Count -eq 3 -and $partial.findings.Count -eq 1) 'Bad previous review interrupted full export'
@@ -142,7 +142,7 @@ try {
     $report=Export -Current
     Assert ($report.latest[0].inputIntegrity -eq 'UNAVAILABLE') 'Corrupt manifest accepted'
     $finding.status='CLOSED'
-    JsonFile (Join-Path $workspace '.ai-workspace/specs/features/Example/findings/CHECK-1.json') $finding
+    JsonFile (Join-Path $workspace '.ai-specs/features/Example/findings/CHECK-1.json') $finding
     $report=Export
     Assert (@($report.diagnostics|Where-Object {$_ -like 'FINDING_UNREADABLE:*'}).Count -eq 1) 'Unsupported closure hidden'
     Assert ($report.finalization.tests -eq 'RECORDED_PASSES' -and $report.finalization.attention.items.code -contains 'FINDING_UNREADABLE' -and $report.finalization.attention.items.code -contains 'FINDING_COVERAGE_INCOMPLETE') 'Passing tests concealed unreadable closure'

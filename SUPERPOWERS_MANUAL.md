@@ -120,7 +120,7 @@ pwsh -NoProfile -File ./ai-sop.ps1 Inputs
 
 `Changes` 为只读 JSON，返回任务基线到当前输入的新增、修改、删除文件及前后哈希、`changeSetDigest`。未改变的启动前脏文件不属于本任务差异；暂存/提交不会改变该摘要。编译和测试仍绑定保守的完整输入，不能因文件不在任务差异中而忽略共享依赖变化。
 
-T3 确需 04 影响分析时，在 `.ai-workspace/specs/features/<Feature>/04_change_impact.json` 填入当前 `taskId`、`baseline`（任务的 revision）、`baselineInputDigest`、`changedFiles`（完整差异路径）及 `changeSetDigest`，并实际更新行为分析。ReviewImpact 校验绑定并保存 `.ai-workspace/specs/.artifacts/changes/<sha256>.json`；后续 Verify 再检查文件、输入和差异清单。该清单与 inputs 清单一起在 specs 仓库同步。不要用旧功能基线计算出的 diff 哈希填入任务模式。语义扫描按任务差异文件筛选；同一文件在启动前已有改动时仍保守纳入 VCS diff，无法读取差异时要求影响分析，不静默跳过。
+T3 确需 04 影响分析时，在 `.ai-specs/features/<Feature>/04_change_impact.json` 填入当前 `taskId`、`baseline`（任务的 revision）、`baselineInputDigest`、`changedFiles`（完整差异路径）及 `changeSetDigest`，并实际更新行为分析。ReviewImpact 校验绑定并保存 `.ai-specs/.artifacts/changes/<sha256>.json`；后续 Verify 再检查文件、输入和差异清单。该清单与 inputs 清单一起在 specs 仓库同步。不要用旧功能基线计算出的 diff 哈希填入任务模式。语义扫描按任务差异文件筛选；同一文件在启动前已有改动时仍保守纳入 VCS diff，无法读取差异时要求影响分析，不静默跳过。
 
 新任务 Start 同时记录 `startImpact`：04 不存在、已保存摘要或读取失败。T3 校验允许忽略启动前已有且未修改的历史 04（包括没有 taskId 的旧文件）；本任务新增、修改的 04 必须关联当前 taskId，已记录或审核的 04 删除后也不能静默跳过。Resume、升档不重建这个起点。旧任务缺少 startImpact 时保留兼容并明确提示来源未核实，不声称已证明文件未变；已有 impactReview 的归属仍必须匹配。
 
@@ -189,7 +189,7 @@ Status、Discover、InspectRecovery 和 Preflight 共用恢复建议，JSON 提�
 
 T1 当次只需真实编译/基础检查（但非免同步，凡影响文档/用例/已有验收资产且未当场同步须记 `AddFollowUp` 事后补齐）；T2 还需相关测试和 RecordSync 记录受影响规格、用例及宿主已有验收资产（已有才同步、归入 `-Tests` 并在 `-Summary` 留痕）的同步结果，均不背负原功能历史 T3/T4 收尾。涉及原契约语义变化要明确告知用户，不能把原批准当成新语义已批准。暂停任务与独立新任务可以顺序存在；同一工作区同功能不同时推进两个独立主任务，跨工作区遵循有限并行范围。
 
-不同功能并行采用独立工作区；同功能有限并行也各自保有代码、规格副本和不同 TaskId，最终组合重新验收。共享外部环境遵循宿主约定，不新增测试数据隔离服务。跨工作区接管同一任务先 Suspend、同步任务/规格与代码，接收端 Resume 取得本地会话。Discover/Doctor 若提示 SPECS_IGNORED，应检查提示中实际管理规格的 Git 仓库。若 `.ai-workspace` 和 `.ai-workspace/specs` 是两个独立仓库，应分别同步项目上下文和功能规格/任务记录，父仓库忽略 `specs/` 属正常隔离；工具不会擅自提交存量文档。
+不同功能并行采用独立工作区；同功能有限并行也各自保有代码、规格副本和不同 TaskId，最终组合重新验收。共享外部环境遵循宿主约定，不新增测试数据隔离服务。跨工作区接管同一任务先 Suspend、同步任务/规格与代码，接收端 Resume 取得本地会话。Discover/Doctor 若提示 SPECS_IGNORED，应检查提示中实际管理规格的 Git 仓库。若 `.ai-workspace` 和 `.ai-specs`（历史布局 `.ai-workspace/specs`）是两个独立仓库，应分别同步项目上下文和功能规格/任务记录，宿主仓库忽略它们属正常隔离；工具不会擅自提交存量文档。
 
 任务内容指纹排除暂存状态、日志及常见构建输出，但保守包含公共输入。它不是完整的环境快照；服务、工具链或外部依赖变化时仍应按实际风险重新验证。详细约束见 `workflows/shared-artifacts.md`。
 
@@ -216,7 +216,7 @@ T1 当次只需真实编译/基础检查（但非免同步，凡影响文档/用
 
 配置结构仍为 schemaVersion 1.0，新匹配语义使用绑定配置摘要的 `inputs-v4`，旧 v3 清单可读取但不能复用为当前成功证据；新增/更改/移除配置也会使执行证据过期。无配置继续 v2，仅实际受日志排除修正影响的输入摘要变化。使用 v3 基线的活动 T3 应在原引擎完成后升级，避免中途改变差异口径；升级后不重填旧基线或成功哈希。历史 DONE 不迁移，接收 v4 清单的 Agent 引擎需同步升级。
 
-新 Run 将完整清单按内容哈希去重保存到 `.ai-workspace/specs/.artifacts/inputs/<sha256>.json`，task.json 仅保存 `inputsRef` 和输入摘要。这部分须随规格 Git 一起提交、同步；只复制功能目录不足以交接新记录。缺失、损坏或摘要不匹配会明确诊断，不能冒充成功。旧内嵌清单仍可读取，无需迁移历史任务；接收新记录的引擎需要升级到支持 inputsRef 的版本。日志默认写入 `.ai-workspace/.runtime/verification/<Feature>/<taskId>/<runId>.log`，该本地目录自动放置忽略规则，不随规格同步；日志缺失不等于执行失败，结果依据持久证据判断。旧日志路径仍可读取。
+新 Run 将完整清单按内容哈希去重保存到 `.ai-specs/.artifacts/inputs/<sha256>.json`，task.json 仅保存 `inputsRef` 和输入摘要。这部分须随规格 Git 一起提交、同步；只复制功能目录不足以交接新记录。缺失、损坏或摘要不匹配会明确诊断，不能冒充成功。旧内嵌清单仍可读取，无需迁移历史任务；接收新记录的引擎需要升级到支持 inputsRef 的版本。日志默认写入 `.ai-workspace/.runtime/verification/<Feature>/<taskId>/<runId>.log`，该本地目录自动放置忽略规则，不随规格同步；日志缺失不等于执行失败，结果依据持久证据判断。旧日志路径仍可读取。
 
 单次 Status 和 Verify 的任务校验共用一次输入快照和规格摘要；下一次调用重新扫描。Run 前后始终分别扫描，不能缓存掉运行期间的输入变化。Status/Discover/Doctor 会提示宿主入口、AGENTS 投影或引擎锁版本不一致；这是部署提醒，不增加 T1/T2 完成门禁。缺少引擎时 Task/Status 明确提示初始化。旧功能会显示 LEGACY、档位、阶段及本地归属；T3 的损坏规格 JSON 会标出文件和错误，T1/T2 不因历史损坏规格而被迫补跑完整流程。
 
@@ -242,7 +242,7 @@ T1 当次只需真实编译/基础检查（但非免同步，凡影响文档/用
 & ./ai-sop.ps1 Preflight -TargetEnginePath '../agent-sop-next' -Json
 ```
 
-`Preflight` 列出任务目标、检查点、非阻塞待办、需同步的 task.json、功能规格、inputs/changes 引用清单和项目验证配置；按实际所属 Git 仓库显示 TRACKED/UNTRACKED/IGNORED 及本地改动，适用于 `.ai-workspace` 与 `specs` 分别独立 Git 的布局。项目 context 和功能目录整体也列为同步范围，以覆盖自定义引用与附件。有清单引用时，syncRoots 同时列出 `.ai-workspace/specs/.artifacts/`；可同步整个目录，也可按 artifacts 中逐条列出的引用文件同步，不能只复制功能目录。TRACKED 不代表已推送或目标机器已收到；代码、共享依赖和规格需对应同一实际版本。
+`Preflight` 列出任务目标、检查点、非阻塞待办、需同步的 task.json、功能规格、inputs/changes 引用清单和项目验证配置；按实际所属 Git 仓库显示 TRACKED/UNTRACKED/IGNORED 及本地改动，适用于 `.ai-workspace` 与 `specs` 分别独立 Git 的布局。项目 context 和功能目录整体也列为同步范围，以覆盖自定义引用与附件。有清单引用时，syncRoots 同时列出 `.ai-specs/.artifacts/`（历史布局为 `.ai-workspace/specs/.artifacts/`）；可同步整个目录，也可按 artifacts 中逐条列出的引用文件同步，不能只复制功能目录。TRACKED 不代表已推送或目标机器已收到；代码、共享依赖和规格需对应同一实际版本。
 
 预检读取清单并校验哈希，同时检查本机归属/会话、未完成运行、损坏 pending 结果和未决事务。它不读取业务源码内容、不编译、不抢锁、不续期、不执行事务恢复，也不修改完成状态。运行中的命令或 pending 结果应先在原工作区处理；本机注册表、事务日志及 `.runtime` 不作为可移植归属复制，接收方仍通过 Resume/Recover 获取本机执行权。
 
@@ -488,7 +488,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Complete `
 只要任务涉及 `<FeatureName>`，提示词就应同时携带：
 
 ```text
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 ```
 
 功能名只用于定位任务，规格目录中的原始需求、`01_server_rules.md` 和 `06_design_contract.md` 才是业务规则与技术契约依据。
@@ -499,7 +499,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-owner.ps1 -Operation Complete `
 
 ```text
 按 T3 开发新功能 <FeatureName>。
-需求资料位于 .ai-workspace/specs/features/<FeatureName>/。
+需求资料位于 .ai-specs/features/<FeatureName>/。
 按完整流程执行；除需求和设计确认外，其余阶段自动连续完成。
 ```
 
@@ -509,7 +509,7 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 
 ```text
 按 T3 开发新功能 <FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 原始需求如下：
 <粘贴需求内容>
 
@@ -522,7 +522,7 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 
 ```text
 使用 requirement-analyst 预处理 <FeatureName> 的原始需求资料。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 原始需求文档位于 <docx 路径，已放入规格目录或给出绝对路径>。
 
 请读取该 docx，剥离客户端与美术部分，提炼服务端需求，
@@ -539,7 +539,7 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 本次调整内容：
 <变更说明>
 
-现有规格目录：.ai-workspace/specs/features/<FeatureName>/。
+现有规格目录：.ai-specs/features/<FeatureName>/。
 请先做轻量改前探查（核对影响范围、高危信号及已有规格/用例/宿主验收资产），确认适合本档后更新受影响代码、规格、用例及已有验收资产，完成编译与相关测试，并记录同步结果。
 ```
 
@@ -557,7 +557,7 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 
 ```text
 调整 <FeatureName> 的业务规则。未指定档位时按 T2，已有人工指定则沿用。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 调整内容：
 <新的业务规则、公式、限制、状态或异常反馈>
 
@@ -568,7 +568,7 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 
 ```text
 调整 <FeatureName> 的技术契约。未指定档位时按 T2，已有人工指定则沿用。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 调整内容：
 <协议、存储结构、兼容策略、跨系统边界或实现方案变化>
 
@@ -581,7 +581,7 @@ Superpowers 会从 `brainstorming` 开始。用户只需在生成 `01_server_rul
 
 ```text
 修复 <FeatureName> 的实现偏差。未指定档位时按 T2，已有人工指定则沿用。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 现象或问题：
 <问题说明>
 
@@ -594,7 +594,7 @@ Agent 会复核“无需修改需求和设计”是否成立；发现契约差�
 
 ```text
 调整 <FeatureName> 的配置数值。未指定档位时按 T2，已有人工指定则沿用。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 调整项：
 <配置文件、配置 ID、字段、旧值和新值>
 
@@ -605,7 +605,7 @@ Agent 会复核“无需修改需求和设计”是否成立；发现契约差�
 
 ```text
 排查 <FeatureName> 的 Bug。未指定档位时按 T2，已有人工指定则沿用。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 问题现象：
 <复现步骤、预期结果、实际结果和已有证据>
 
@@ -618,7 +618,7 @@ Agent 会复核“无需修改需求和设计”是否成立；发现契约差�
 
 ```text
 处理 <FeatureName> 的 BUGS.md。未指定档位时按 T2，已有人工指定则沿用。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 Bug 文件位于 <BUGS.md 路径>。
 请逐条判责、逐条输出结论；实现缺陷自动修复并回归，其他问题只输出证据。
 ```
@@ -631,7 +631,7 @@ Bug 文件位于 <BUGS.md 路径>。
 
 ```text
 按 T3 拆分长周期大功能 <FeatureName> 改版。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 原始改版需求如下：
 <粘贴改版需求>
 
@@ -660,7 +660,7 @@ Bug 文件位于 <BUGS.md 路径>。
 
 ```text
 对 <FeatureName> 做人工总体功能审核：执行协议脚本，不要按类/diff 审查，不要新写协议。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 
 准备（从 04_change_impact.json 抄，不要发明新入口）：
 - 写入入口（MUTATE）= <04.entryPoints 中的买/领/写>
@@ -692,7 +692,7 @@ AI 收尾：requesting-code-review 与 logic-auditor 必须走 Mode E / Protocol
 目标类：<完整类名>。
 文件路径：<类文件路径>。
 所属功能：<FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 
 优先派发独立子代理（Subagent）依次执行 implementation-auditor 和 logic-auditor 并汇总报告；若当前环境不支持子代理，则在主会话严格以只读审计角色依次执行。
 audit_fix_policy=REPORT_ONLY。
@@ -710,7 +710,7 @@ audit_fix_policy=REPORT_ONLY。
 文件路径：<类文件路径>。
 目标方法：<方法名及参数签名>。
 所属功能：<FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 
 优先派发独立子代理（Subagent）依次执行 implementation-auditor 和 logic-auditor 并汇总报告；若当前环境不支持子代理，则在主会话严格以只读审计角色依次执行。
 audit_fix_policy=REPORT_ONLY。
@@ -740,7 +740,7 @@ audit_fix_policy=REPORT_ONLY。
 ```text
 仅执行 quality-assurance 的 PLAN 阶段。
 功能：<FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 只生成或更新测试计划，不进入实现。
 ```
 
@@ -749,7 +749,7 @@ audit_fix_policy=REPORT_ONLY。
 ```text
 仅执行 quality-assurance 的 VERIFY 阶段。
 功能：<FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 验证范围：<测试计划、用例、Bug 回归 Case 或目标场景>。
 只执行验证并输出证据，不自动扩大到完整开发流程。
 ```
@@ -759,7 +759,7 @@ audit_fix_policy=REPORT_ONLY。
 ```text
 仅执行 requirement-analyst。
 功能：<FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 原始需求资料位于 <资料路径；若已在规格目录中可删除本行>。
 生成或更新需求规则后停止，等待人工确认。
 ```
@@ -769,7 +769,7 @@ audit_fix_policy=REPORT_ONLY。
 ```text
 仅执行 design-architect。
 功能：<FeatureName>。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 需求规则已经有效确认。生成或更新设计契约后停止，等待人工确认。
 ```
 
@@ -855,7 +855,7 @@ pwsh -NoProfile -File .\.ai-sop\scripts\workflow-state.ps1 -Operation ValidateTe
 
 ```text
 使用 workflow-orchestrator 对 <FeatureName> 执行全盘审计。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 版本管理工具：<SVN 或 Git>。
 提交版本范围：<起始版本/提交> -> <结束版本/提交或 WORKING>。
 
@@ -869,7 +869,7 @@ audit_fix_policy=REPORT_ONLY。
 
 ```text
 使用 workflow-orchestrator 对 <FeatureName> 执行全盘审计。
-规格目录：.ai-workspace/specs/features/<FeatureName>/。
+规格目录：.ai-specs/features/<FeatureName>/。
 版本管理工具：<SVN 或 Git>。
 提交版本范围：<起始版本/提交> -> <结束版本/提交或 WORKING>。
 
@@ -950,7 +950,7 @@ T3/T4 最后由 Superpowers `verification-before-completion` 复查测试覆盖�
 **用户**：
 ```text
 按 T3 开发新功能 ShopBuyLimit。
-规格目录：.ai-workspace/specs/features/ShopBuyLimit/。
+规格目录：.ai-specs/features/ShopBuyLimit/。
 需求：增加商城物品每日限购功能，每个商品配置 daily_limit，玩家每天最多购买 daily_limit 次，次日 0 点重置。
 ```
 **AI**：先 Discover，确认是独立新任务后 Start -Tier T3 -UserRequest "<本次人工选择完整流程的原话>"，在修改前记录任务起点并回显 T3 来源与义务；进入 `superpowers:brainstorming`，发起澄清提问（$\le 3$ 个聚焦问题）：

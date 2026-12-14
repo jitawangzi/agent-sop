@@ -1,6 +1,9 @@
 #requires -Version 7.0
 # Damaged execution results can be preserved without treating them as success.
 # Authority records remain strict: never guess ownership from malformed JSON.
+if (-not (Get-Command Test-AiSopOwnerSpecDirectoryCompatible -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot "workspace-identity.ps1")
+}
 function Save-AiSopInvalidEvidence {
     param([string]$Path, [string]$WorkspacePath, [string]$Feature, [string]$TaskId, [string]$RunId, [string]$Diagnostic)
     $bytes=[IO.File]::ReadAllBytes($Path)
@@ -71,7 +74,7 @@ function Get-AiSopTaskRecoveryDiagnostics {
         if (-not $task) { $record.status='UNVERIFIED'; $record.diagnostic='TASK_IDENTITY_UNAVAILABLE: task must be readable before associating local authority' }
         elseif ($owner.feature -cne $task.feature -or
             -not (Resolve-PhysicalPathIdentity $owner.workspacePath).Equals($workspace,$comparison) -or
-            -not (Resolve-PhysicalPathIdentity $owner.specDirectory).Equals($spec,$comparison)) {
+            -not (Test-AiSopOwnerSpecDirectoryCompatible -OwnerSpecDirectory ([string]$owner.specDirectory) -ResolvedSpecDirectory $spec -Feature $task.feature -WorkspaceRoot $workspace)) {
             $record.status='IDENTITY_MISMATCH'; $record.diagnostic='OWNER_WORKSPACE_MISMATCH'
         } elseif ($locality -eq 'EXTERNAL') {
             if ($owner.taskId -ceq $TaskId -and $task.status -in @('DONE','CANCELLED') -and $owner.status -eq 'ACTIVE' -and $owner.ownerId -ceq $task.ownerId) {

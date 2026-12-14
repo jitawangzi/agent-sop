@@ -9,7 +9,7 @@ T1/T2 Start 默认仍为 500ms、8MiB。项目可在 `.ai-workspace/context/star
 从项目根运行：
 
 ```powershell
-& ./.ai-sop/scripts/pack-review-evidence.ps1 -WorkspacePath . -Feature Example -TaskId change -OutputPath ./.ai-workspace/specs/features/Example/tasks/change/evidence/review-package
+& ./.ai-sop/scripts/pack-review-evidence.ps1 -WorkspacePath . -Feature Example -TaskId change -OutputPath ./.ai-specs/features/Example/tasks/change/evidence/review-package
 ```
 
 替换功能、任务标识及对应输出路径，输出目录须不存在。使用现有任务证据目录；不要输出到项目根的普通目录，否则材料会进入输入扫描，使刚通过的验证过期。不要通过排除真实源码解决此问题。入口从任务记录收集起点、各次执行的输入清单、日志和报告，以及 evidence.json；按内容摘要命名对象，避免保留原始长路径。index.json 保留来源映射、缺失项、审查导航和观察摘要比较，manifest.json 同时声明对象及索引。缺失或变化不会伪装成功，不修改任务、暂存文件或上传。包中可能包含原始日志和命令，提交前检查实际内容。补充材料内部附件不会递归抓取。
@@ -20,7 +20,7 @@ T1/T2 Start 默认仍为 500ms、8MiB。项目可在 `.ai-workspace/context/star
 
 ## 显式补充附件
 
-需要一起交付全量测试、干净检出等补充报告时，添加可选 `-AttachmentsManifest <工作区相对清单路径>`。清单为 JSON 字符串数组，逐项列出工作区相对文件，例如 `[".ai-workspace/specs/features/Example/tasks/change/evidence/full/results.json"]`。在运行验证前后已有的原始报告仍是权威来源；清单只描述复制范围，不证明测试有效。
+需要一起交付全量测试、干净检出等补充报告时，添加可选 `-AttachmentsManifest <工作区相对清单路径>`。清单为 JSON 字符串数组，逐项列出工作区相对文件，例如 `[".ai-specs/features/Example/tasks/change/evidence/full/results.json"]`（历史仓库兼容 `.ai-workspace/specs/...`）。在运行验证前后已有的原始报告仍是权威来源；清单只描述复制范围，不证明测试有效。
 
 清单读取一次，按同一份字节解析和归档；相同来源去重，大小写保持区分。不接受绝对路径、上级越界、链接后代或无效JSON结构；不递归扫描目录或补充对象里的任意字段。缺失或不可读文件逐项记 UNAVAILABLE，其他材料继续输出。清单自身与附件纳入同一 index/manifest，可复用交付字节检查。输出仍使用本任务 evidence 目录；工具不自动暂存、提交或上传。
 

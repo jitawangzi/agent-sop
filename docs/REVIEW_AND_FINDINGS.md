@@ -22,7 +22,7 @@
 在宿主根调用，DraftPath 为工作区相对 JSON 对象路径，建议放本任务证据目录。创建草稿只需 severity/title/scope/trigger/impact/source；id、schemaVersion、初始 OPEN 和 history 由入口生成：
 
 ```powershell
-pwsh -NoProfile -File ./.ai-sop/scripts/write-finding.ps1 -WorkspacePath . -Feature Example -Id CHECK-1 -Operation Create -Reason '已复现问题' -DraftPath .ai-workspace/specs/features/Example/tasks/change-one/finding-draft.json
+pwsh -NoProfile -File ./.ai-sop/scripts/write-finding.ps1 -WorkspacePath . -Feature Example -Id CHECK-1 -Operation Create -Reason '已复现问题' -DraftPath .ai-specs/features/Example/tasks/change-one/finding-draft.json
 ```
 
 修改前读取目标文件并保存其 SHA256，Update/Close/Dismiss/Reopen 都带 `-ExpectedSha256 <读取时的64位摘要>`；不要在不了解新内容时自动刷新摘要重试。Update 草稿仅覆盖指定文本字段，可显式设置 OPEN/IN_REVIEW；不能通过草稿篡改编号、历史或直接切成终态。已关闭/驳回记录须先显式 Reopen。来源与已有修复信息保留，Git 和 history 保存历次轨迹；不自动修改旧发现或历史任务。
@@ -32,7 +32,7 @@ pwsh -NoProfile -File ./.ai-sop/scripts/write-finding.ps1 -WorkspacePath . -Feat
 ```powershell
 # 在 PowerShell 内用数组传多个真实提交/runId；替换示例中的占位值。
 $selection=@{RepairFeature='Example';RepairTaskId='repair-one';Commits=@('<完整提交>');RegressionRunIds=@('<真实回归runId>')}
-& ./.ai-sop/scripts/write-finding.ps1 -WorkspacePath . -Feature Example -Id CHECK-1 -Operation Close -Reason '修复与回归已审核' -ExpectedSha256 '<读取时摘要>' -DraftPath .ai-workspace/specs/features/Example/tasks/change-one/closure-draft.json @selection
+& ./.ai-sop/scripts/write-finding.ps1 -WorkspacePath . -Feature Example -Id CHECK-1 -Operation Close -Reason '修复与回归已审核' -ExpectedSha256 '<读取时摘要>' -DraftPath .ai-specs/features/Example/tasks/change-one/closure-draft.json @selection
 ```
 
 入口从所选 task.json 生成 repair.feature/taskId，验证显式 runId 唯一存在且为 PASSED、输入稳定的 test 记录，再生成 regressionRunIds；不自行选择最新 PASS，不从当前 HEAD 猜修复提交。它只核对结构及引用，不证明提交内容、日志真实性、回归覆盖或审核批准，控制器仍须核对原始证据。跨输入批次允许分别引用，不能伪造一个共同 inputDigest；可在 closure.limits 说明。Dismiss 也须新提供 closure，不需要虚构修复提交或回归。
@@ -120,7 +120,7 @@ Complete前写完发现关闭依据、审核记录、文档和材料索引。Com
 
 ## 声明交付材料的提交完整性（按需）
 
-审查导出可加 `-DeliveryManifest <工作区相对路径>`，例如实际任务下的 `.ai-workspace/specs/features/<Feature>/tasks/<TaskId>/evidence-checksums.json`。清单沿用数组格式 `[{"path":"evidence/result.json","sha256":"实际64位SHA256"}]`；材料路径相对清单目录，不允许绝对路径、上级越界或链接后代。未传参数时 delivery=NOT_REQUESTED，不自动把所有 `.runtime` 日志当成交付义务，不增加完成门禁。
+审查导出可加 `-DeliveryManifest <工作区相对路径>`，例如实际任务下的 `.ai-specs/features/<Feature>/tasks/<TaskId>/evidence-checksums.json`（历史仓库兼容 `.ai-workspace/specs/...`）。清单沿用数组格式 `[{"path":"evidence/result.json","sha256":"实际64位SHA256"}]`；材料路径相对清单目录，不允许绝对路径、上级越界或链接后代。未传参数时 delivery=NOT_REQUESTED，不自动把所有 `.runtime` 日志当成交付义务，不增加完成门禁。
 
 输出分别保留 declaredSha256、local 与 git 观察事实。COMMITTED 表示声明、本地字节和所记录本地提交中的原始 blob 三者一致；LOCAL 表示本地符合声明，但该提交中没有相同字节（包括未跟踪、仅暂存和 Git 换行/过滤转换后的不同内容）；CHANGED 表示本地不符合声明；MISSING 表示本地明确缺失，即使提交中仍有副本；无法核实路径、权限或 Git 时为 UNKNOWN。这些状态不证明已推送、远端可取、测试语义正确或任务可完成。
 

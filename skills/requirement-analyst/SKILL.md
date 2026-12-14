@@ -25,7 +25,7 @@ description: 需求预处理专家。手动可选前置：将产品需求 docx �
 ## IO Definition
 - **Input (Source)**:
   - 用户在对话中直接提供的原始需求
-  - `.ai-workspace/specs/features/<FeatureName>/` 目录下的 `.md`、`.txt` 或 `.docx`
+  - `.ai-specs/features/<FeatureName>/` 目录下的 `.md`、`.txt` 或 `.docx`（历史仓库兼容 `.ai-workspace/specs/features/<FeatureName>/`）
   - 旧版二进制 `.doc` 必须先转换为 `.docx`、`.txt` 或 `.md`，不得伪装扩展名后按 `.docx` 解析
 - **Output (Target)**: 同级目录下的 **`00_server_rules_draft.md`**（草案，非契约）。
   - **严禁**写 `01_server_rules.md`——那是 brainstorming 的定稿产物，带正式 `BR/EX/AC` 契约 ID 与 SHA 门禁，不属于本角色。

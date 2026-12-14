@@ -214,6 +214,31 @@ function Restore-AiSopStackFromLock {
         if ($LASTEXITCODE -ne 0 -or -not [string]::IsNullOrWhiteSpace($porcelain)) {
             throw "STACK_DIRTY: .ai-stack has local changes and differs from lock ($($lock.Commit.Substring(0,7))); clean .ai-stack before Install/Update."
         }
+        $existingOrigin = ((& git -C $stackDir remote get-url origin 2>$null) | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingOrigin)) {
+            $normGitUrl = {
+                param([string]$u)
+                $t = $u.Trim()
+                if (-not [System.IO.Path]::IsPathRooted($t) -and $t -notmatch '^[a-zA-Z][a-zA-Z0-9+.-]*://|^\S+@\S+:') {
+                    $wsRel = Join-Path $WorkspaceRoot $t
+                    if (Test-Path -LiteralPath $wsRel) { $t = $wsRel }
+                }
+                if (Test-Path -LiteralPath $t) {
+                    if (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue) {
+                        try { $t = Resolve-PhysicalPathIdentity -Path $t } catch { $t = [System.IO.Path]::GetFullPath($t) }
+                    } else {
+                        $t = [System.IO.Path]::GetFullPath($t)
+                    }
+                }
+                $t = ($t -replace '\\', '/').TrimEnd('/')
+                if ($t.EndsWith('.git', [System.StringComparison]::OrdinalIgnoreCase)) { $t = $t.Substring(0, $t.Length - 4) }
+                return $t
+            }
+            $urlCmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+            if (-not (& $normGitUrl $existingOrigin).Equals((& $normGitUrl $lock.SourceUrl), $urlCmp)) {
+                throw "STACK_ORIGIN_MISMATCH: .ai-stack origin '$existingOrigin' differs from tools/ai-sop/ai-stack.lock.json sourceUrl '$($lock.SourceUrl)'; re-run './ai-sop.ps1 InitHost -Stack $($lock.SourceUrl) -Force' to switch stack repository."
+            }
+        }
         Write-Host "Aligning .ai-stack to locked commit $($lock.Commit.Substring(0,7))..." -ForegroundColor Cyan
         $remotes = ((& git -C $stackDir remote 2>$null) | Out-String).Trim()
         if (-not [string]::IsNullOrWhiteSpace($remotes)) {

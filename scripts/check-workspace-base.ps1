@@ -216,11 +216,13 @@ foreach ($mdFile in $mdFiles) {
             }
             $inWorkspace = $resolvedTarget.Equals($ws, $pathComparison) -or $resolvedTarget.StartsWith($wsPrefix, $pathComparison)
             $inAllowedSibling = $false
+            $matchedSibRoot = ''
             if (-not $inWorkspace -and $allowedSiblingPrefixes.Count -gt 0) {
                 foreach ($sibRoot in $allowedSiblingPrefixes) {
                     $sibPrefix = $sibRoot + [System.IO.Path]::DirectorySeparatorChar
                     if ($resolvedTarget.Equals($sibRoot, $pathComparison) -or $resolvedTarget.StartsWith($sibPrefix, $pathComparison)) {
                         $inAllowedSibling = $true
+                        $matchedSibRoot = $sibRoot
                         break
                     }
                 }
@@ -230,6 +232,10 @@ foreach ($mdFile in $mdFiles) {
                 continue
             }
             if (-not (Test-Path -LiteralPath $resolvedTarget)) {
+                if ($inAllowedSibling -and -not (Test-Path -LiteralPath $matchedSibRoot -PathType Container)) {
+                    # Optional sibling repository is not checked out on this machine; skip broken-link failure.
+                    continue
+                }
                 $linkFailures.Add("$relSource -> '$target' (target missing)")
                 continue
             }

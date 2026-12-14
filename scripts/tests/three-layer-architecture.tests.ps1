@@ -868,7 +868,10 @@ exit 0
     $wsFreshLock = Join-Path $TestRoot 'ws-fresh-stack-lock'
     [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshLock 'tools/ai-sop')) | Out-Null
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsFreshLock 'ai-sop.ps1')
-    $null = New-Item -ItemType Junction -Path (Join-Path $wsFreshLock '.ai-sop') -Target $RepoRoot
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshLock '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsFreshLock ".ai-sop/$sub") -Recurse
+    }
     Write-Utf8Lf (Join-Path $wsFreshLock 'tools/ai-sop/ai-stack.lock.json') (@{
         schemaVersion = '1.0'
         sourceUrl = $stackOrigin
@@ -923,6 +926,78 @@ exit 0
     Assert-Equal $svnMatches.Count 1 'SVN diff sample must match file block'
     $svnFilePath = ($svnMatches[0].Groups[2].Value.Trim() -replace '\t.*$', '').Trim()
     Assert-True ($svnFilePath -match '\.(?:csv|tsv|json|txt|md|ya?ml)$') "SVN diff tab-suffixed JSON path must match data-file filter: '$svnFilePath'"
+
+    # 6z. Round-5: -AllowedExternalSiblings skips missing sibling repo, but still rejects missing file when sibling repo exists
+    Write-Utf8Lf (Join-Path $wsSibHost '.ai-workspace/context/doc.md') "[UncheckedOut](../../../dic_generate/README.md)`n"
+    $sibUncheckedOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSibHost -Mode Contract -SkipVerify -AllowedExternalSiblings 'dic_generate,configs' 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Unchecked-out allowed sibling dir must be skipped cleanly: $sibUncheckedOut"
+    Write-Utf8Lf (Join-Path $wsSibHost '.ai-workspace/context/doc.md') "[BrokenInConfigs](../../../configs/does-not-exist.md)`n"
+    $sibBrokenInPresent = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSibHost -Mode Contract -SkipVerify -AllowedExternalSiblings 'dic_generate,configs' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $sibBrokenInPresent -match 'target missing') "Missing file inside an existing allowed sibling must still fail target missing: $sibBrokenInPresent"
+
+    # 6za. Round-5: InitHost / SyncStack fail-closed on incompatible stack.json BEFORE writing ai-stack.lock.json, and Doctor skips doctor-stack.ps1
+    $oldLockContent = [System.IO.File]::ReadAllText((Join-Path $wsFreshLock 'tools/ai-sop/ai-stack.lock.json'))
+    Write-Utf8Lf (Join-Path $wsFreshLock '.ai-stack/scripts/doctor-stack.ps1') "Write-Output 'SHOULD_NOT_RUN_STACK_DOCTOR'; exit 0`n"
+    & git -C (Join-Path $wsFreshLock '.ai-stack') add stack.json scripts/doctor-stack.ps1 2>$null
+    & git -C (Join-Path $wsFreshLock '.ai-stack') -c user.email=t@e.com -c user.name=T commit -m "incompat stack" --quiet 2>$null
+    $syncIncompatOut = (& pwsh -NoProfile -File (Join-Path $wsFreshLock 'ai-sop.ps1') SyncStack 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $syncIncompatOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "SyncStack must fail-closed on incompatible stack.json: $syncIncompatOut"
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $wsFreshLock 'tools/ai-sop/ai-stack.lock.json'))) $oldLockContent "Failed SyncStack must not overwrite ai-stack.lock.json"
+    $initIncompatOut = (& pwsh -NoProfile -File (Join-Path $wsFreshLock 'ai-sop.ps1') InitHost -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $initIncompatOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "InitHost must fail-closed on incompatible stack.json: $initIncompatOut"
+    $docIncompatOut = (& pwsh -NoProfile -File (Join-Path $wsFreshLock 'ai-sop.ps1') Doctor 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $docIncompatOut -match 'STACK_SOP_VERSION_INCOMPATIBLE' -and $docIncompatOut -notmatch 'SHOULD_NOT_RUN_STACK_DOCTOR') "Doctor must skip doctor-stack.ps1 after Stack Manifest failure: $docIncompatOut"
+
+    # 6zb. Round-5: Restore-AiSopStackFromLock detects sourceUrl origin mismatch before fetching
+    Write-Utf8Lf (Join-Path $wsFreshLock 'tools/ai-sop/ai-stack.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = 'https://example.invalid/other-stack.git'
+        commit = $v1Sha
+    } | ConvertTo-Json -Depth 4)
+    $originErr = ''
+    try { $null = Restore-AiSopStackFromLock -WorkspaceRoot $wsFreshLock } catch { $originErr = $_.Exception.Message }
+    Assert-True ($originErr -match 'STACK_ORIGIN_MISMATCH') "Restore-AiSopStackFromLock must reject origin URL mismatch: $originErr"
+
+    # 6zc. Round-5: project-policy.ps1 honors stack.json entrypoints.policy
+    $wsCustomPol = Join-Path $TestRoot 'ws-custom-stack-policy'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsCustomPol '.ai-stack/policies')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsCustomPol '.ai-stack/stack.json') (@{
+        schemaVersion = '1.0'
+        name = 'custom-policy-stack'
+        version = '1.0.0'
+        requiredSopFeatures = @('three-layer-policy-merge')
+        entrypoints = @{ policy = 'policies/custom-stack-policy.json' }
+    } | ConvertTo-Json -Depth 4)
+    Write-Utf8Lf (Join-Path $wsCustomPol '.ai-stack/policies/custom-stack-policy.json') (@{
+        schemaVersion = '1.0'
+        additionalProductionPatterns = @('^custom-stack-src/.*\.kt$')
+    } | ConvertTo-Json -Depth 4)
+    $effCustomPol = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsCustomPol
+    Assert-True ($effCustomPol.productionPatterns -contains '^custom-stack-src/.*\.kt$') "project-policy.ps1 must load L2 policy from stack.json entrypoints.policy"
+
+    # 6zd. Round-5: Direct bootstrap/install-ai-sop.ps1 -Action Install restores .ai-stack from ai-stack.lock.json
+    $wsDirectBoot = Join-Path $TestRoot 'ws-direct-boot-stack'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsDirectBoot 'tools/ai-sop')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsDirectBoot '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsDirectBoot ".ai-sop/$sub") -Recurse
+    }
+    Remove-Item -LiteralPath (Join-Path $wsDirectBoot '.ai-sop/scripts/tests') -Recurse -Force -ErrorAction SilentlyContinue
+    & git init -q (Join-Path $wsDirectBoot '.ai-sop') | Out-Null
+    & git -C (Join-Path $wsDirectBoot '.ai-sop') config user.name 'Test' | Out-Null
+    & git -C (Join-Path $wsDirectBoot '.ai-sop') config user.email 'test@example.com' | Out-Null
+    & git -C (Join-Path $wsDirectBoot '.ai-sop') add -A | Out-Null
+    & git -C (Join-Path $wsDirectBoot '.ai-sop') commit -q -m 'fixture sop' | Out-Null
+    Write-Utf8Lf (Join-Path $wsDirectBoot 'tools/ai-sop/ai-stack.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $stackOrigin
+        commit = $v2Sha
+    } | ConvertTo-Json -Depth 4)
+    $directBootOut = (& pwsh -NoProfile -File (Join-Path $wsDirectBoot '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsDirectBoot 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Direct bootstrap Install must restore .ai-stack and verify cleanly: $directBootOut"
+    $directStackHead = ((& git -C (Join-Path $wsDirectBoot '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $directStackHead $v2Sha "Direct bootstrap Install must checkout locked .ai-stack commit"
+    Assert-True (([IO.File]::ReadAllText((Join-Path $wsDirectBoot '.claude/skills/s-tool/SKILL.md'))) -match 'v2') "Direct bootstrap Install must project restored L2 stack skill"
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

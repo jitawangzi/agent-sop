@@ -424,11 +424,12 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
 }
 
 $stackDir = Join-Path $WorkspaceRoot ".ai-stack"
+$stackManifestFailed = ($null -ne $stackManifestInfo -and $stackManifestInfo.Present -and -not $stackManifestInfo.Pass)
 $stackDoctor = Join-Path $stackDir "scripts/doctor-stack.ps1"
-if ($null -ne $stackManifestInfo -and $stackManifestInfo.Present -and $stackManifestInfo.Pass -and $stackManifestInfo.Entrypoints.ContainsKey('doctor')) {
+if (-not $stackManifestFailed -and $null -ne $stackManifestInfo -and $stackManifestInfo.Present -and $stackManifestInfo.Pass -and $stackManifestInfo.Entrypoints.ContainsKey('doctor')) {
     $stackDoctor = [string]$stackManifestInfo.Entrypoints['doctor']
 }
-if (Test-Path -LiteralPath $stackDoctor -PathType Leaf) {
+if (-not $stackManifestFailed -and (Test-Path -LiteralPath $stackDoctor -PathType Leaf)) {
     try {
         $physStackRoot = Resolve-PhysicalPathIdentity -Path $stackDir
         $physStackDoctor = Resolve-PhysicalPathIdentity -Path $stackDoctor

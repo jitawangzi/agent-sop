@@ -195,55 +195,6 @@ function Invoke-Installer {
             Write-Host "No .ai-sop and no .git — attempting Svn install (clone from lock sourceUrl)..." -ForegroundColor Yellow
         }
     }
-    # Ensure locked .ai-stack is restored/aligned before running installer & projections.
-    if ($installerAction -ne 'Verify') {
-        $stackLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-stack.lock.json"
-        if (Test-Path -LiteralPath $stackLockPath -PathType Leaf) {
-            $stackContractScript = Join-Path $sopDir "scripts/stack-contract.ps1"
-            if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
-                . $stackContractScript
-                try {
-                    $null = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
-                } catch {
-                    Write-Host $_.Exception.Message -ForegroundColor Red
-                    exit 1
-                }
-            } else {
-                # Pure SVN cold-start before .ai-sop is cloned: restore locked .ai-stack directly
-                try {
-                    $lockObj = [System.IO.File]::ReadAllText($stackLockPath) | ConvertFrom-Json
-                    $stackUrl = [string]$lockObj.sourceUrl
-                    $stackCommit = [string]$lockObj.commit
-                    if ([string]::IsNullOrWhiteSpace($stackUrl) -or $stackCommit -notmatch '^[0-9a-f]{40}$') {
-                        throw "STACK_LOCK_INVALID: tools/ai-sop/ai-stack.lock.json must declare non-empty sourceUrl and 40-char commit."
-                    }
-                    $stackDir = Join-Path $WorkspaceRoot ".ai-stack"
-                    if (-not (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
-                        $prevPrompt = $env:GIT_TERMINAL_PROMPT
-                        $env:GIT_TERMINAL_PROMPT = '0'
-                        try {
-                            Write-Host "Restoring .ai-stack from lock ($stackUrl @ $($stackCommit.Substring(0,7)))..." -ForegroundColor Cyan
-                            & git clone --quiet $stackUrl $stackDir 2>&1 | ForEach-Object { Write-Host $_ }
-                            if ($LASTEXITCODE -ne 0) { throw "STACK_RESTORE_FAILED: git clone of $stackUrl failed." }
-                            & git -C $stackDir checkout --quiet $stackCommit 2>&1 | ForEach-Object { Write-Host $_ }
-                            $coCode = $LASTEXITCODE
-                            $head = ((& git -C $stackDir rev-parse HEAD 2>$null) | Out-String).Trim()
-                            if ($coCode -ne 0 -or $head -cne $stackCommit) {
-                                Get-ChildItem -LiteralPath $stackDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
-                                Remove-Item -LiteralPath $stackDir -Recurse -Force -ErrorAction SilentlyContinue
-                                throw "STACK_RESTORE_FAILED: failed to checkout locked commit $stackCommit in .ai-stack."
-                            }
-                        } finally {
-                            $env:GIT_TERMINAL_PROMPT = $prevPrompt
-                        }
-                    }
-                } catch {
-                    Write-Host $_.Exception.Message -ForegroundColor Red
-                    exit 1
-                }
-            }
-        }
-    }
     & $installer -Mode Auto -Action $installerAction -WorkspaceRoot $WorkspaceRoot
     $code = $LASTEXITCODE
     if ($null -eq $code) { $code = 0 }
@@ -401,6 +352,19 @@ function Invoke-InitHost {
         }
     }
 
+    # Validate .ai-stack/stack.json BEFORE writing lock or executing any L2 init-host script (fail-closed).
+    $stackInitCandidates = [System.Collections.Generic.List[string]]::new()
+    if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
+        $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys
+        if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
+            Write-Host "InitHost failed: $($stackManifestCheck.Detail)" -ForegroundColor Red
+            exit 1
+        }
+        if ($stackManifestCheck.Present -and $stackManifestCheck.Pass -and $stackManifestCheck.Entrypoints.ContainsKey('initHost')) {
+            $stackInitCandidates.Add([string]$stackManifestCheck.Entrypoints['initHost'])
+        }
+    }
+
     if ((Get-Command Write-AiSopStackLock -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $wsPhys -FallbackSourceUrl $Stack
         if ($writtenLock) {
@@ -408,13 +372,6 @@ function Invoke-InitHost {
         }
     }
 
-    $stackInitCandidates = [System.Collections.Generic.List[string]]::new()
-    if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
-        $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys
-        if ($stackManifestCheck.Present -and $stackManifestCheck.Pass -and $stackManifestCheck.Entrypoints.ContainsKey('initHost')) {
-            $stackInitCandidates.Add([string]$stackManifestCheck.Entrypoints['initHost'])
-        }
-    }
     $stackInitCandidates.Add((Join-Path $wsPhys ".ai-stack/scripts/init-host.ps1"))
     $stackInitCandidates.Add((Join-Path $wsPhys ".ai-stack/scripts/init-host-stack.ps1"))
     $stackInit = $null
@@ -519,12 +476,17 @@ function Invoke-SyncStack {
         }
     } else {
         $headSha = ((& git -C $stackDir rev-parse --short HEAD 2>&1) | Out-String).Trim()
-        Write-Host "SyncStack: .ai-stack is in detached HEAD state ($headSha); skipping git pull and refreshing projections." -ForegroundColor Yellow
+        Write-Host "SyncStack: .ai-stack is pinned in detached HEAD state ($headSha); skipping git pull and refreshing projections only. To advance to a branch/tag, run './ai-sop.ps1 SyncStack -StackRef <branch|tag|commit>' (e.g. -StackRef main)." -ForegroundColor Yellow
     }
 
     $stackContractPath = Join-Path $sopRoot "scripts/stack-contract.ps1"
     if (Test-Path -LiteralPath $stackContractPath -PathType Leaf) {
         . $stackContractPath
+        $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
+        if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
+            Write-Host "SyncStack failed: $($stackManifestCheck.Detail)" -ForegroundColor Red
+            exit 1
+        }
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot
         if ($writtenLock) {
             Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan

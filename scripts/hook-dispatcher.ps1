@@ -1172,9 +1172,9 @@ function Invoke-AiSopHookDispatcher {
         # Total workflow budget for this hook pass. 750ms was too tight for a
         # cold session Register (measured ~915ms including transaction
         # recovery), so default to 5s; overridable for locked-down or very
-        # slow environments via AI_SOP_WORKFLOW_HOOK_DEADLINE_MS (fallback: SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS).
+        # slow environments via AI_SOP_WORKFLOW_HOOK_DEADLINE_MS.
         $dispatcherDeadlineMs = 10000
-        $dispatcherDeadlineEnv = if (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_WORKFLOW_HOOK_DEADLINE_MS)) { [string]$env:AI_SOP_WORKFLOW_HOOK_DEADLINE_MS } else { [string]$env:SERVER_NEW_WORKFLOW_HOOK_DEADLINE_MS }
+        $dispatcherDeadlineEnv = [string]$env:AI_SOP_WORKFLOW_HOOK_DEADLINE_MS
         if (
             -not [string]::IsNullOrWhiteSpace($dispatcherDeadlineEnv) -and
             [int]::TryParse($dispatcherDeadlineEnv, [ref]$dispatcherDeadlineEnv)

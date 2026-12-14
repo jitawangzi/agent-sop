@@ -145,6 +145,23 @@ if ($resolvedMode -eq "Git") {
     }
 }
 
+# After .ai-sop checkout, restore/align optional locked .ai-stack before generating 3-layer projections.
+$stackContractScript = Join-Path $SopRoot "scripts/stack-contract.ps1"
+if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
+    . $stackContractScript
+    try {
+        $null = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
+    } catch {
+        $errMsg = $_.Exception.Message
+        $errCode = if ($errMsg -match '^([A-Z][A-Z0-9_]+):') { $Matches[1] } else { 'STACK_RESTORE_FAILED' }
+        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
+            -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+            -Result $errCode -ErrorCode $errCode -ErrorMessage $errMsg
+        Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
+        exit 1
+    }
+}
+
 # After checkout, generate projections (DC-019) then verify (DC-017).
 $manifestPath = Join-Path $SopRoot $lock.manifest.path
 if (Test-Path -LiteralPath $manifestPath) {

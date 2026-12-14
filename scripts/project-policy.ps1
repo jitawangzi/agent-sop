@@ -207,10 +207,34 @@ function Get-AiSopEffectiveProjectPolicy {
         aiSpecs = [string]$default.vcsDeliveryPolicy.aiSpecs
     }
 
+    # Resolve L2 policy path from .ai-stack/stack.json entrypoints.policy when declared (contained inside .ai-stack)
+    $l2PolicyPath = Join-Path $ws ".ai-stack/stack-policy.json"
+    $stackManifestPath = Join-Path $ws ".ai-stack/stack.json"
+    if (Test-Path -LiteralPath $stackManifestPath -PathType Leaf) {
+        try {
+            $stackManifestObj = [System.IO.File]::ReadAllText($stackManifestPath) | ConvertFrom-Json
+            if ($stackManifestObj.PSObject.Properties['entrypoints'] -and $null -ne $stackManifestObj.entrypoints -and $stackManifestObj.entrypoints.PSObject.Properties['policy']) {
+                $relPol = ([string]$stackManifestObj.entrypoints.policy).Trim()
+                if (-not [string]::IsNullOrWhiteSpace($relPol)) {
+                    $stackDirPhys = Resolve-PhysicalPathIdentity -Path (Join-Path $ws ".ai-stack")
+                    $candPol = Join-Path $stackDirPhys $relPol
+                    if (Test-Path -LiteralPath $candPol -PathType Leaf) {
+                        $candPhys = Resolve-PhysicalPathIdentity -Path $candPol
+                        $cmpPol = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+                        $stackPolPrefix = $stackDirPhys.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+                        if ($candPhys.StartsWith($stackPolPrefix, $cmpPol)) {
+                            $l2PolicyPath = $candPhys
+                        }
+                    }
+                }
+            }
+        } catch {}
+    }
+
     # Ascending precedence: L1-local -> L2 -> L3
     $layers = @(
         [ordered]@{ Name = "L1-local"; Path = (Join-Path $ws ".ai-sop/config/project-policy.json") },
-        [ordered]@{ Name = "L2-stack"; Path = (Join-Path $ws ".ai-stack/stack-policy.json") },
+        [ordered]@{ Name = "L2-stack"; Path = $l2PolicyPath },
         [ordered]@{ Name = "L3-project"; Path = (Join-Path $ws ".ai-workspace/context/project-policy.json") }
     )
 

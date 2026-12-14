@@ -1,4 +1,4 @@
-﻿# 测试进程专用环境；只记录已知工具，不导出调用者的其他环境变量。
+# 测试进程专用环境；只记录已知工具，不导出调用者的其他环境变量。
 function Get-AiSopTestEnvironment {
     param([string[]]$ToolDirectory=@(),[string]$ReportDirectory,[switch]$ReadVersions)
     $directories=@(foreach($entry in $ToolDirectory){

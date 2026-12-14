@@ -2902,6 +2902,7 @@ function Get-SemanticRiskAssessment {
     $codeDiffBuilder = [System.Text.StringBuilder]::new()
     foreach ($fb in $fileBlocks) {
         $filePath = if ($fb.Groups[1].Success) { $fb.Groups[1].Value.Trim() } else { $fb.Groups[2].Value.Trim() }
+        $filePath = ($filePath -replace '\t.*$', '').Trim()
         $filePath = Unquote-GitPath -Path $filePath
         if ($filePath -notmatch '\.(?:csv|tsv|json|txt|md|ya?ml)$') {
             [void]$codeDiffBuilder.AppendLine($fb.Value)

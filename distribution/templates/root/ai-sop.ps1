@@ -195,6 +195,55 @@ function Invoke-Installer {
             Write-Host "No .ai-sop and no .git — attempting Svn install (clone from lock sourceUrl)..." -ForegroundColor Yellow
         }
     }
+    # Ensure locked .ai-stack is restored/aligned before running installer & projections.
+    if ($installerAction -ne 'Verify') {
+        $stackLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-stack.lock.json"
+        if (Test-Path -LiteralPath $stackLockPath -PathType Leaf) {
+            $stackContractScript = Join-Path $sopDir "scripts/stack-contract.ps1"
+            if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
+                . $stackContractScript
+                try {
+                    $null = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
+                } catch {
+                    Write-Host $_.Exception.Message -ForegroundColor Red
+                    exit 1
+                }
+            } else {
+                # Pure SVN cold-start before .ai-sop is cloned: restore locked .ai-stack directly
+                try {
+                    $lockObj = [System.IO.File]::ReadAllText($stackLockPath) | ConvertFrom-Json
+                    $stackUrl = [string]$lockObj.sourceUrl
+                    $stackCommit = [string]$lockObj.commit
+                    if ([string]::IsNullOrWhiteSpace($stackUrl) -or $stackCommit -notmatch '^[0-9a-f]{40}$') {
+                        throw "STACK_LOCK_INVALID: tools/ai-sop/ai-stack.lock.json must declare non-empty sourceUrl and 40-char commit."
+                    }
+                    $stackDir = Join-Path $WorkspaceRoot ".ai-stack"
+                    if (-not (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
+                        $prevPrompt = $env:GIT_TERMINAL_PROMPT
+                        $env:GIT_TERMINAL_PROMPT = '0'
+                        try {
+                            Write-Host "Restoring .ai-stack from lock ($stackUrl @ $($stackCommit.Substring(0,7)))..." -ForegroundColor Cyan
+                            & git clone --quiet $stackUrl $stackDir 2>&1 | ForEach-Object { Write-Host $_ }
+                            if ($LASTEXITCODE -ne 0) { throw "STACK_RESTORE_FAILED: git clone of $stackUrl failed." }
+                            & git -C $stackDir checkout --quiet $stackCommit 2>&1 | ForEach-Object { Write-Host $_ }
+                            $coCode = $LASTEXITCODE
+                            $head = ((& git -C $stackDir rev-parse HEAD 2>$null) | Out-String).Trim()
+                            if ($coCode -ne 0 -or $head -cne $stackCommit) {
+                                Get-ChildItem -LiteralPath $stackDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
+                                Remove-Item -LiteralPath $stackDir -Recurse -Force -ErrorAction SilentlyContinue
+                                throw "STACK_RESTORE_FAILED: failed to checkout locked commit $stackCommit in .ai-stack."
+                            }
+                        } finally {
+                            $env:GIT_TERMINAL_PROMPT = $prevPrompt
+                        }
+                    }
+                } catch {
+                    Write-Host $_.Exception.Message -ForegroundColor Red
+                    exit 1
+                }
+            }
+        }
+    }
     & $installer -Mode Auto -Action $installerAction -WorkspaceRoot $WorkspaceRoot
     $code = $LASTEXITCODE
     if ($null -eq $code) { $code = 0 }
@@ -245,11 +294,15 @@ function Invoke-InitHost {
         exit 1
     }
     . (Join-Path $sopRoot "scripts/path-identity.ps1")
+    $stackContractPath = Join-Path $sopRoot "scripts/stack-contract.ps1"
+    if (Test-Path -LiteralPath $stackContractPath -PathType Leaf) {
+        . $stackContractPath
+    }
     $wsPhys = Resolve-PhysicalPathIdentity -Path $WorkspaceRoot
+    $stackDir = Join-Path $wsPhys ".ai-stack"
+    $stackAlreadyExists = Test-Path -LiteralPath $stackDir
 
     if (-not [string]::IsNullOrWhiteSpace($Stack)) {
-        $stackDir = Join-Path $wsPhys ".ai-stack"
-        $stackAlreadyExists = Test-Path -LiteralPath $stackDir
         $hasAiStackSubmodule = $false
         $gitmodulesPath = Join-Path $wsPhys ".gitmodules"
         if (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) {
@@ -311,42 +364,59 @@ function Invoke-InitHost {
                 exit 1
             }
         }
-        if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
-            if ($stackAlreadyExists) {
-                if (-not (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
-                    Write-Host "STACK_NOT_GIT_REPO: existing .ai-stack is not a git repository; remove it or re-run InitHost with -Force." -ForegroundColor Red
-                    exit 1
-                }
-                $porcelain = (& git -C $stackDir status --porcelain 2>&1) | Out-String
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Host "InitHost failed: unable to inspect existing .ai-stack git status." -ForegroundColor Red
-                    exit 1
-                }
-                if (-not [string]::IsNullOrWhiteSpace($porcelain)) {
-                    Write-Host "STACK_DIRTY: existing .ai-stack has uncommitted changes; clean local edits or use -Force / SyncStack -StackRef '$StackRef'." -ForegroundColor Red
-                    exit 1
-                }
-                $remotes = (& git -C $stackDir remote 2>&1) | Out-String
-                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
-                    & git -C $stackDir fetch --all --tags --prune 2>&1 | ForEach-Object { Write-Host $_ }
-                    if ($LASTEXITCODE -ne 0) {
-                        Write-Host "InitHost failed: git fetch in existing .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
-                        exit 1
-                    }
-                }
-            }
-            & git -C $stackDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "InitHost failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+        if (-not (Test-Path -LiteralPath $stackDir -PathType Container)) {
+            Write-Host "STACK_MISSING: -StackRef '$StackRef' requires -Stack <urlOrPath> or an existing .ai-stack Git repository." -ForegroundColor Red
+            exit 1
+        }
+        if ($stackAlreadyExists) {
+            if (-not (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
+                Write-Host "STACK_NOT_GIT_REPO: existing .ai-stack is not a git repository; remove it or re-run InitHost with -Force." -ForegroundColor Red
                 exit 1
             }
+            $porcelain = (& git -C $stackDir status --porcelain 2>&1) | Out-String
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "InitHost failed: unable to inspect existing .ai-stack git status." -ForegroundColor Red
+                exit 1
+            }
+            if (-not [string]::IsNullOrWhiteSpace($porcelain)) {
+                Write-Host "STACK_DIRTY: existing .ai-stack has uncommitted changes; clean local edits or use -Force / SyncStack -StackRef '$StackRef'." -ForegroundColor Red
+                exit 1
+            }
+            $remotes = (& git -C $stackDir remote 2>&1) | Out-String
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
+                & git -C $stackDir fetch --all --tags --prune 2>&1 | ForEach-Object { Write-Host $_ }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "InitHost failed: git fetch in existing .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+                    exit 1
+                }
+            }
+        }
+        & git -C $stackDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "InitHost failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+            exit 1
         }
     }
 
-    $stackInitCandidates = @(
-        (Join-Path $wsPhys ".ai-stack/scripts/init-host.ps1"),
-        (Join-Path $wsPhys ".ai-stack/scripts/init-host-stack.ps1")
-    )
+    if ((Get-Command Write-AiSopStackLock -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
+        $writtenLock = Write-AiSopStackLock -WorkspaceRoot $wsPhys -FallbackSourceUrl $Stack
+        if ($writtenLock) {
+            Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
+        }
+    }
+
+    $stackInitCandidates = [System.Collections.Generic.List[string]]::new()
+    if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
+        $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys
+        if ($stackManifestCheck.Present -and $stackManifestCheck.Pass -and $stackManifestCheck.Entrypoints.ContainsKey('initHost')) {
+            $stackInitCandidates.Add([string]$stackManifestCheck.Entrypoints['initHost'])
+        }
+    }
+    $stackInitCandidates.Add((Join-Path $wsPhys ".ai-stack/scripts/init-host.ps1"))
+    $stackInitCandidates.Add((Join-Path $wsPhys ".ai-stack/scripts/init-host-stack.ps1"))
     $stackInit = $null
     foreach ($candidate in $stackInitCandidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
@@ -450,6 +520,15 @@ function Invoke-SyncStack {
     } else {
         $headSha = ((& git -C $stackDir rev-parse --short HEAD 2>&1) | Out-String).Trim()
         Write-Host "SyncStack: .ai-stack is in detached HEAD state ($headSha); skipping git pull and refreshing projections." -ForegroundColor Yellow
+    }
+
+    $stackContractPath = Join-Path $sopRoot "scripts/stack-contract.ps1"
+    if (Test-Path -LiteralPath $stackContractPath -PathType Leaf) {
+        . $stackContractPath
+        $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot
+        if ($writtenLock) {
+            Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
+        }
     }
 
     Invoke-RefreshThreeLayerProjections

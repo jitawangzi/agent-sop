@@ -848,6 +848,82 @@ exit 0
     $badBootOut = (& pwsh -NoProfile -File (Join-Path $wsBadSvn 'tools/ai-sop/install-ai-sop.ps1') -Mode Svn -Action Install -WorkspaceRoot $wsBadSvn -OutputFormat Json 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $wsBadSvn '.ai-sop'))) "SVN bootstrap must fail closed and clean up .ai-sop on checkout failure: $badBootOut"
 
+    # 6u. Round-4: InitHost -StackRef without -Stack switches existing .ai-stack and fails STACK_MISSING when absent
+    $refOnlyOut = (& pwsh -NoProfile -File (Join-Path $wsSync 'ai-sop.ps1') InitHost -StackRef $v1Sha -CollaborationMode Solo 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "InitHost -StackRef without -Stack must switch existing .ai-stack: $refOnlyOut"
+    $wsSyncHead = ((& git -C (Join-Path $wsSync '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $wsSyncHead $v1Sha "InitHost -StackRef without -Stack must checkout v1Sha"
+    $wsSyncStackLock = Get-Content -LiteralPath (Join-Path $wsSync 'tools/ai-sop/ai-stack.lock.json') -Raw | ConvertFrom-Json
+    Assert-Equal $wsSyncStackLock.commit $v1Sha "InitHost must update tools/ai-sop/ai-stack.lock.json to v1Sha"
+
+    $wsNoStackRef = Join-Path $TestRoot 'ws-no-stack-ref'
+    [System.IO.Directory]::CreateDirectory($wsNoStackRef) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsNoStackRef 'ai-sop.ps1')
+    $null = New-Item -ItemType Junction -Path (Join-Path $wsNoStackRef '.ai-sop') -Target $RepoRoot
+    $noStackRefOut = (& pwsh -NoProfile -File (Join-Path $wsNoStackRef 'ai-sop.ps1') InitHost -StackRef $v1Sha -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $noStackRefOut -match 'STACK_MISSING') "InitHost -StackRef without .ai-stack must fail STACK_MISSING: $noStackRefOut"
+
+    # 6v. Round-4: ai-stack.lock.json compliance (Doctor detects missing/mismatched .ai-stack, Restore-AiSopStackFromLock restores fresh clone)
+    . (Join-Path $ScriptsRoot 'stack-contract.ps1')
+    $wsFreshLock = Join-Path $TestRoot 'ws-fresh-stack-lock'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshLock 'tools/ai-sop')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsFreshLock 'ai-sop.ps1')
+    $null = New-Item -ItemType Junction -Path (Join-Path $wsFreshLock '.ai-sop') -Target $RepoRoot
+    Write-Utf8Lf (Join-Path $wsFreshLock 'tools/ai-sop/ai-stack.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $stackOrigin
+        commit = $v2Sha
+    } | ConvertTo-Json -Depth 4)
+    $missingLockCheck = Test-AiSopStackLockCompliance -WorkspaceRoot $wsFreshLock
+    Assert-True ($missingLockCheck.HasLock -and -not $missingLockCheck.Pass -and $missingLockCheck.ErrorCode -eq 'STACK_MISSING') "Stack lock check must fail STACK_MISSING when .ai-stack absent"
+    $restored = Restore-AiSopStackFromLock -WorkspaceRoot $wsFreshLock
+    Assert-True ($restored.Restored -and $restored.Changed) "Restore-AiSopStackFromLock must clone and checkout locked commit"
+    $alignedLockCheck = Test-AiSopStackLockCompliance -WorkspaceRoot $wsFreshLock
+    Assert-True ($alignedLockCheck.HasLock -and $alignedLockCheck.Pass) "Stack lock check must PASS after restore: $($alignedLockCheck.Detail)"
+
+    # 6w. Round-4: stack.json requiredSopFeatures incompatibility detected by Doctor and check-workspace-base
+    Write-Utf8Lf (Join-Path $wsFreshLock '.ai-stack/stack.json') (@{
+        schemaVersion = '1.0'
+        name = 'future-stack'
+        version = '9.0.0'
+        requiredSopFeatures = @('three-layer-policy-merge', 'future-quantum-gate-v99')
+    } | ConvertTo-Json -Depth 4)
+    $incompatManifest = Test-AiSopStackManifest -WorkspaceRoot $wsFreshLock
+    Assert-True ($incompatManifest.Present -and -not $incompatManifest.Pass -and $incompatManifest.ErrorCode -eq 'STACK_SOP_VERSION_INCOMPATIBLE') "Test-AiSopStackManifest must reject unsupported requiredSopFeatures"
+    $chkIncompatOut = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsFreshLock -Mode Contract -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $chkIncompatOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "check-workspace-base must fail STACK_SOP_VERSION_INCOMPATIBLE: $chkIncompatOut"
+
+    # 6x. Round-4: check-workspace-base -AllowedExternalSiblings permits whitelisted sibling while still rejecting other escapes
+    $wsSibParent = Join-Path $TestRoot 'sib-group'
+    $wsSibHost = Join-Path $wsSibParent 'host'
+    $wsSibAllowed = Join-Path $wsSibParent 'configs'
+    $wsSibBlocked = Join-Path $wsSibParent 'secret-sibling'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSibHost '.ai-workspace/context')) | Out-Null
+    [System.IO.Directory]::CreateDirectory($wsSibAllowed) | Out-Null
+    [System.IO.Directory]::CreateDirectory($wsSibBlocked) | Out-Null
+    Write-Utf8Lf (Join-Path $wsSibAllowed 'README.md') "# Configs`n"
+    Write-Utf8Lf (Join-Path $wsSibBlocked 'README.md') "# Secret`n"
+    foreach ($reqDoc in @('README.md', 'project-summary.md', 'coding-style.md', 'project-tooling.md')) {
+        Write-Utf8Lf (Join-Path $wsSibHost ".ai-workspace/context/$reqDoc") "<!-- context-meta reviewedAt:2026-12-01 expiresAt:2027-12 -->`n# $reqDoc`n"
+    }
+    Write-Utf8Lf (Join-Path $wsSibHost '.ai-workspace/context/doc.md') "[Configs](../../../configs/README.md)`n"
+    $sibFailDefault = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSibHost -Mode Contract -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $sibFailDefault -match 'escapes workspace') "Default check-workspace-base must still reject external sibling links"
+    $sibPassAllowed = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSibHost -Mode Contract -SkipVerify -AllowedExternalSiblings @('configs') 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Whitelisted sibling link must pass check-workspace-base: $sibPassAllowed"
+    $sibPassCsv = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSibHost -Mode Contract -SkipVerify -AllowedExternalSiblings 'dic_generate,configs' 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Comma-separated AllowedExternalSiblings via pwsh -File must pass check-workspace-base: $sibPassCsv"
+    Write-Utf8Lf (Join-Path $wsSibHost '.ai-workspace/context/doc.md') "[Secret](../../../secret-sibling/README.md)`n"
+    $sibBlockOther = (& (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsSibHost -Mode Contract -SkipVerify -AllowedExternalSiblings @('configs') 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $sibBlockOther -match 'escapes workspace') "Non-whitelisted sibling must still be rejected: $sibBlockOther"
+
+    # 6y. Round-4: workflow-state.ps1 SVN diff header tab suffix stripped before data-file filter
+    $svnDiffSample = "Index: data/config.json`n===================================================================`n--- data/config.json`t(revision 10)`n+++ data/config.json`t(working copy)`n@@ -1,1 +1,2 @@`n+{`"enum`": `"TYPE_REWARD`"}`n"
+    $svnMatches = [regex]::Matches($svnDiffSample, '(?ms)(?:diff --git a/([^\r\n]+?)\s+b/[^\r\n]+|\+\+\+\s+(?:b/)?([^\r\n]+))(?:(?!diff --git|\+\+\+).)*')
+    Assert-Equal $svnMatches.Count 1 'SVN diff sample must match file block'
+    $svnFilePath = ($svnMatches[0].Groups[2].Value.Trim() -replace '\t.*$', '').Trim()
+    Assert-True ($svnFilePath -match '\.(?:csv|tsv|json|txt|md|ya?ml)$') "SVN diff tab-suffixed JSON path must match data-file filter: '$svnFilePath'"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

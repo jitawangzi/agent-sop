@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot '../path-identity.ps1')
 . (Join-Path $PSScriptRoot '../read-only-shell.ps1')

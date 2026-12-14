@@ -1,7 +1,7 @@
 # 宿主级 Hook 入口：独立于 .ai-sop，缺少运行时则拒绝写入事件。
 param(
     [string]$EventHint = "",
-    [ValidateSet('', 'CODEX', 'PI', 'CURSOR', 'ANTIGRAVITY')][string]$AgentHint = ''
+    [ValidateSet('', 'CODEX', 'PI', 'CURSOR', 'ANTIGRAVITY', 'COPILOT')][string]$AgentHint = ''
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +13,7 @@ if (-not $AgentHint) {
     switch (Split-Path -Leaf $PSScriptRoot) {
         '.cursor' { $AgentHint='CURSOR' }
         '.agents' { $AgentHint='ANTIGRAVITY' }
+        '.github' { $AgentHint='COPILOT' }
     }
 }
 

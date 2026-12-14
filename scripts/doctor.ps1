@@ -408,9 +408,26 @@ if (-not [string]::IsNullOrWhiteSpace($Feature) -or -not [string]::IsNullOrWhite
     }
 }
 
-# 15. Optional L2 stack doctor (.ai-stack/scripts/doctor-stack.ps1) with physical path containment
+# 15. Optional L2 stack lock, manifest capability check, and stack doctor
+$stackContractScript = Join-Path $PSScriptRoot "stack-contract.ps1"
+$stackManifestInfo = $null
+if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
+    . $stackContractScript
+    $stackLockStatus = Test-AiSopStackLockCompliance -WorkspaceRoot $WorkspaceRoot
+    if ($stackLockStatus.HasLock) {
+        Add-Check "Stack Lock" $stackLockStatus.Pass $stackLockStatus.Detail
+    }
+    $stackManifestInfo = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
+    if ($stackManifestInfo.Present) {
+        Add-Check "Stack Manifest" $stackManifestInfo.Pass $stackManifestInfo.Detail
+    }
+}
+
 $stackDir = Join-Path $WorkspaceRoot ".ai-stack"
 $stackDoctor = Join-Path $stackDir "scripts/doctor-stack.ps1"
+if ($null -ne $stackManifestInfo -and $stackManifestInfo.Present -and $stackManifestInfo.Pass -and $stackManifestInfo.Entrypoints.ContainsKey('doctor')) {
+    $stackDoctor = [string]$stackManifestInfo.Entrypoints['doctor']
+}
 if (Test-Path -LiteralPath $stackDoctor -PathType Leaf) {
     try {
         $physStackRoot = Resolve-PhysicalPathIdentity -Path $stackDir

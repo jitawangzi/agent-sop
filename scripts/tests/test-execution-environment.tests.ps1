@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference='Stop'
 $scripts=Split-Path $PSScriptRoot
 . (Join-Path $scripts hidden-process.ps1)

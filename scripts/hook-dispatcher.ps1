@@ -11,7 +11,7 @@ param(
         "STOP"
     )]
     [string]$EventHint = "",
-    [ValidateSet('', 'CODEX', 'PI', 'CURSOR', 'ANTIGRAVITY')][string]$AgentHint = ''
+    [ValidateSet('', 'CODEX', 'PI', 'CURSOR', 'ANTIGRAVITY', 'COPILOT')][string]$AgentHint = ''
 )
 
 $ErrorActionPreference = "Stop"
@@ -1159,7 +1159,7 @@ function Invoke-AiSopHookDispatcher {
         [string]$TrustedWorkspaceRoot,
 
         [DateTimeOffset]$AcceptedAt = [DateTimeOffset]::UtcNow,
-        [ValidateSet('', 'CODEX', 'PI', 'CURSOR', 'ANTIGRAVITY')][string]$AgentHint = ''
+        [ValidateSet('', 'CODEX', 'PI', 'CURSOR', 'ANTIGRAVITY', 'COPILOT')][string]$AgentHint = ''
     )
 
     $watch = [System.Diagnostics.Stopwatch]::StartNew()

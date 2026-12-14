@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # AI SOP installer tests (DC-014..DC-019, DC-003..DC-005).
 # Unit + local integration tests. Integration tests use temporary local bare
 # Git and svnadmin repositories (no network). Exit 0 on full pass.

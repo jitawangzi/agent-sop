@@ -355,6 +355,17 @@ function Invoke-AiSopVerify {
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result "PROJECTION_DRIFT" -ErrorCode $_.Exception.Message
     }
+    $stackContractScript = Join-Path $claudeRoot "scripts/stack-contract.ps1"
+    if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
+        . $stackContractScript
+        $stackLockCheck = Test-AiSopStackLockCompliance -WorkspaceRoot $WorkspaceRoot
+        if ($stackLockCheck.HasLock -and -not $stackLockCheck.Pass) {
+            return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
+                -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+                -Result $stackLockCheck.ErrorCode -ErrorCode $stackLockCheck.ErrorCode `
+                -ErrorMessage $stackLockCheck.Detail
+        }
+    }
     return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
         -SourceUrl $lock.sourceUrl -Commit $lock.commit -Result "VERIFIED"
 }
@@ -730,10 +741,12 @@ function Invoke-AiSopGenerateProjections {
     #   - manifest single-file projections (root md + hooks) rendered with LF.
     #   - skills/agents directory projections: .ai-sop/skills -> .claude/skills
     #     and .agents/skills; .ai-sop/agents -> .claude/agents.
-    #   - project overlay: .ai-workspace/skills and .ai-workspace/agents safely
-    #     overlaid on top of base projections (rejecting name collisions).
-    # Only overwrites when the target is absent or matches an expected/legacy
-    # hash; drift is left for verify to report (never force-overwrite unknown).
+    #   - project overlay: .ai-stack and .ai-workspace skills/agents safely
+    #     overlaid on top of base projections (rejecting L1 name collisions).
+    # Single-file managed projections are canonical read-only copies and are
+    # restored verbatim on Install/Update (except json-hooks-merge targets like
+    # .claude/settings.json, which preserve non-SOP user settings). Drift on
+    # managed targets is detected non-destructively by Action=Verify.
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [Parameter(Mandatory)][object]$Manifest,

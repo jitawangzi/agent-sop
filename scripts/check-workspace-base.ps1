@@ -13,7 +13,8 @@ param(
     [string]$WorkspaceRoot = (Get-Location).Path,
     [ValidateSet("Syntax", "Contract", "All")]
     [string]$Mode = "All",
-    [switch]$SkipVerify
+    [switch]$SkipVerify,
+    [string[]]$AllowedExternalSiblings = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,8 +22,31 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "path-identity.ps1")
 . (Join-Path $PSScriptRoot "workspace-identity.ps1")
 . (Join-Path $PSScriptRoot "project-policy.ps1")
+$stackContractScript = Join-Path $PSScriptRoot "stack-contract.ps1"
+if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
+    . $stackContractScript
+}
 
 $ws = Resolve-PhysicalPathIdentity -Path $WorkspaceRoot
+$wsParent = Split-Path -Parent $ws
+$allowedSiblingPrefixes = [System.Collections.Generic.List[string]]::new()
+foreach ($rawSib in @($AllowedExternalSiblings)) {
+    foreach ($sib in (([string]$rawSib) -split ',')) {
+    $cleanSib = ([string]$sib).Trim().Trim('\', '/')
+    if ([string]::IsNullOrWhiteSpace($cleanSib) -or $cleanSib -match '[\\/]' -or $cleanSib -eq '.' -or $cleanSib -eq '..') { continue }
+    if (-not [string]::IsNullOrWhiteSpace($wsParent)) {
+        $sibCandidate = Join-Path $wsParent $cleanSib
+        if (Test-Path -LiteralPath $sibCandidate) {
+            try {
+                $physSib = Resolve-PhysicalPathIdentity -Path $sibCandidate
+                $allowedSiblingPrefixes.Add($physSib.TrimEnd('\', '/'))
+            } catch {}
+        } else {
+            $allowedSiblingPrefixes.Add([System.IO.Path]::GetFullPath($sibCandidate).TrimEnd('\', '/'))
+        }
+    }
+    }
+}
 $sopRoot = Split-Path -Parent $PSScriptRoot
 $schemaRoot = Join-Path $sopRoot "schemas"
 $pathComparison = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
@@ -190,7 +214,18 @@ foreach ($mdFile in $mdFiles) {
                 $linkFailures.Add("$relSource -> '$target' (unresolvable path)")
                 continue
             }
-            if (-not $resolvedTarget.Equals($ws, $pathComparison) -and -not $resolvedTarget.StartsWith($wsPrefix, $pathComparison)) {
+            $inWorkspace = $resolvedTarget.Equals($ws, $pathComparison) -or $resolvedTarget.StartsWith($wsPrefix, $pathComparison)
+            $inAllowedSibling = $false
+            if (-not $inWorkspace -and $allowedSiblingPrefixes.Count -gt 0) {
+                foreach ($sibRoot in $allowedSiblingPrefixes) {
+                    $sibPrefix = $sibRoot + [System.IO.Path]::DirectorySeparatorChar
+                    if ($resolvedTarget.Equals($sibRoot, $pathComparison) -or $resolvedTarget.StartsWith($sibPrefix, $pathComparison)) {
+                        $inAllowedSibling = $true
+                        break
+                    }
+                }
+            }
+            if (-not $inWorkspace -and -not $inAllowedSibling) {
                 $linkFailures.Add("$relSource -> '$target' (escapes workspace)")
                 continue
             }
@@ -309,7 +344,15 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
     Add-BaseCheck "Context metadata" $true "WARN: .ai-workspace/context/ not initialized"
 }
 
-# --- 5. Installer Verify (-Mode Auto) & 3-layer directory projections ---
+# --- 5. Optional L2 stack.json capability & entrypoint check ---
+if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
+    $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $ws
+    if ($stackManifestCheck.Present) {
+        Add-BaseCheck "Stack Manifest" $stackManifestCheck.Pass $stackManifestCheck.Detail
+    }
+}
+
+# --- 6. Installer Verify (-Mode Auto) & 3-layer directory projections ---
 $sopRootForProj = Join-Path $ws ".ai-sop"
 $coreInstForProj = Join-Path $sopRootForProj "distribution/install-ai-sop-core.ps1"
 if (

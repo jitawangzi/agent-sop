@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference='Stop'
 $scripts=Split-Path -Parent $PSScriptRoot
 . (Join-Path $scripts 'path-identity.ps1')

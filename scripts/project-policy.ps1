@@ -167,6 +167,38 @@ function Read-AiSopPolicyLayerFile {
     }
 }
 
+function Resolve-AiSopStackPolicyPath {
+    param([Parameter(Mandatory)][string]$WorkspaceRoot)
+    $ws = try {
+        Resolve-PhysicalPathIdentity -Path $WorkspaceRoot
+    } catch {
+        [System.IO.Path]::GetFullPath($WorkspaceRoot)
+    }
+    $defaultPath = Join-Path $ws ".ai-stack/stack-policy.json"
+    $stackManifestPath = Join-Path $ws ".ai-stack/stack.json"
+    if (Test-Path -LiteralPath $stackManifestPath -PathType Leaf) {
+        try {
+            $stackManifestObj = [System.IO.File]::ReadAllText($stackManifestPath) | ConvertFrom-Json
+            if ($stackManifestObj.PSObject.Properties['entrypoints'] -and $null -ne $stackManifestObj.entrypoints -and $stackManifestObj.entrypoints.PSObject.Properties['policy']) {
+                $relPol = ([string]$stackManifestObj.entrypoints.policy).Trim()
+                if (-not [string]::IsNullOrWhiteSpace($relPol)) {
+                    $stackDirPhys = Resolve-PhysicalPathIdentity -Path (Join-Path $ws ".ai-stack")
+                    $candPol = Join-Path $stackDirPhys $relPol
+                    if (Test-Path -LiteralPath $candPol -PathType Leaf) {
+                        $candPhys = Resolve-PhysicalPathIdentity -Path $candPol
+                        $cmpPol = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+                        $stackPolPrefix = $stackDirPhys.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+                        if ($candPhys.StartsWith($stackPolPrefix, $cmpPol)) {
+                            return $candPhys
+                        }
+                    }
+                }
+            }
+        } catch {}
+    }
+    return $defaultPath
+}
+
 function Get-AiSopEffectiveProjectPolicy {
     [CmdletBinding()]
     param(
@@ -208,28 +240,7 @@ function Get-AiSopEffectiveProjectPolicy {
     }
 
     # Resolve L2 policy path from .ai-stack/stack.json entrypoints.policy when declared (contained inside .ai-stack)
-    $l2PolicyPath = Join-Path $ws ".ai-stack/stack-policy.json"
-    $stackManifestPath = Join-Path $ws ".ai-stack/stack.json"
-    if (Test-Path -LiteralPath $stackManifestPath -PathType Leaf) {
-        try {
-            $stackManifestObj = [System.IO.File]::ReadAllText($stackManifestPath) | ConvertFrom-Json
-            if ($stackManifestObj.PSObject.Properties['entrypoints'] -and $null -ne $stackManifestObj.entrypoints -and $stackManifestObj.entrypoints.PSObject.Properties['policy']) {
-                $relPol = ([string]$stackManifestObj.entrypoints.policy).Trim()
-                if (-not [string]::IsNullOrWhiteSpace($relPol)) {
-                    $stackDirPhys = Resolve-PhysicalPathIdentity -Path (Join-Path $ws ".ai-stack")
-                    $candPol = Join-Path $stackDirPhys $relPol
-                    if (Test-Path -LiteralPath $candPol -PathType Leaf) {
-                        $candPhys = Resolve-PhysicalPathIdentity -Path $candPol
-                        $cmpPol = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-                        $stackPolPrefix = $stackDirPhys.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
-                        if ($candPhys.StartsWith($stackPolPrefix, $cmpPol)) {
-                            $l2PolicyPath = $candPhys
-                        }
-                    }
-                }
-            }
-        } catch {}
-    }
+    $l2PolicyPath = Resolve-AiSopStackPolicyPath -WorkspaceRoot $ws
 
     # Ascending precedence: L1-local -> L2 -> L3
     $layers = @(

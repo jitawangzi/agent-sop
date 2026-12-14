@@ -111,8 +111,9 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
     Get-ChildItem -LiteralPath $contextDir -File -Filter "*.json" -ErrorAction SilentlyContinue |
         ForEach-Object { $jsonTargets.Add($_.FullName) }
 }
-$stackPolicy = Join-Path $ws ".ai-stack/stack-policy.json"
-if (Test-Path -LiteralPath $stackPolicy -PathType Leaf) {
+$stackPolicy = Resolve-AiSopStackPolicyPath -WorkspaceRoot $ws
+$hasResolvedStackPolicy = Test-Path -LiteralPath $stackPolicy -PathType Leaf
+if ($hasResolvedStackPolicy) {
     $jsonTargets.Add($stackPolicy)
 }
 foreach ($jf in $jsonTargets) {
@@ -122,9 +123,15 @@ foreach ($jf in $jsonTargets) {
         $raw = [System.IO.File]::ReadAllText($jf)
         $null = $raw | ConvertFrom-Json -ErrorAction Stop
         $leaf = [System.IO.Path]::GetFileName($jf).ToLowerInvariant()
-        if ($schemaMap.ContainsKey($leaf) -and (Test-Path -LiteralPath $schemaMap[$leaf] -PathType Leaf)) {
+        $targetSchema = $null
+        if ($hasResolvedStackPolicy -and $jf.Equals($stackPolicy, $pathComparison)) {
+            $targetSchema = (Join-Path $schemaRoot "project-policy.schema.json")
+        } elseif ($schemaMap.ContainsKey($leaf)) {
+            $targetSchema = $schemaMap[$leaf]
+        }
+        if ($null -ne $targetSchema -and (Test-Path -LiteralPath $targetSchema -PathType Leaf)) {
             $schemaErr = $null
-            if (-not ($raw | Test-Json -SchemaFile $schemaMap[$leaf] -ErrorAction SilentlyContinue -ErrorVariable schemaErr)) {
+            if (-not ($raw | Test-Json -SchemaFile $targetSchema -ErrorAction SilentlyContinue -ErrorVariable schemaErr)) {
                 $msg = if ($schemaErr) { ($schemaErr | Out-String).Trim() } else { "schema mismatch" }
                 $jsonFailures.Add("$rel`: $msg")
             }

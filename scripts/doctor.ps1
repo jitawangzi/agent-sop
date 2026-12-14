@@ -309,9 +309,10 @@ if ($hasV2Specs -and $hasLegacySpecs) {
 }
 
 # 11c. project-policy.json Schema & vcsDeliveryPolicy layout consistency
+$resolvedStackPolicyPath = Resolve-AiSopStackPolicyPath -WorkspaceRoot $WorkspaceRoot
 $policyCandidates = @(
     (Join-Path $WorkspaceRoot ".ai-workspace/context/project-policy.json"),
-    (Join-Path $WorkspaceRoot ".ai-stack/stack-policy.json"),
+    $resolvedStackPolicyPath,
     (Join-Path $WorkspaceRoot ".ai-sop/config/project-policy.json")
 )
 $policyErrors = @()

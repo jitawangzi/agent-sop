@@ -974,6 +974,19 @@ exit 0
     } | ConvertTo-Json -Depth 4)
     $effCustomPol = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsCustomPol
     Assert-True ($effCustomPol.productionPatterns -contains '^custom-stack-src/.*\.kt$') "project-policy.ps1 must load L2 policy from stack.json entrypoints.policy"
+    # Verify check-workspace-base.ps1 & doctor.ps1 validate custom entrypoints.policy against project-policy.schema.json
+    Write-Utf8Lf (Join-Path $wsCustomPol '.ai-stack/policies/custom-stack-policy.json') (@{
+        schemaVersion = '1.0'
+        unknownInvalidField = $true
+    } | ConvertTo-Json -Depth 4)
+    $chkCustomBadPol = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsCustomPol -Mode Contract -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $chkCustomBadPol -match 'custom-stack-policy\.json') "check-workspace-base must schema-validate custom stack.json entrypoints.policy: $chkCustomBadPol"
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsCustomPol '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsCustomPol ".ai-sop/$sub") -Recurse
+    }
+    $docCustomBadPol = (& pwsh -NoProfile -File (Join-Path $wsCustomPol '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $docCustomBadPol -match 'Project policy.*Schema invalid.*custom-stack-policy\.json') "doctor.ps1 must schema-validate custom stack.json entrypoints.policy: $docCustomBadPol"
 
     # 6zd. Round-5: Direct bootstrap/install-ai-sop.ps1 -Action Install restores .ai-stack from ai-stack.lock.json
     $wsDirectBoot = Join-Path $TestRoot 'ws-direct-boot-stack'

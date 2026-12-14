@@ -336,6 +336,13 @@ function Get-AiSopEffectiveProjectPolicy {
                 if (-not $v.Contains("aiSpecs") -or [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"])) {
                     $effectiveVcs["aiSpecs"] = "shared-repo"
                 }
+            } elseif ($v.Contains("collaborationMode") -and ([string]$v["collaborationMode"] -in @("team-reviewed", "Team"))) {
+                if ((-not $v.Contains("aiWorkspace") -or [string]::IsNullOrWhiteSpace([string]$v["aiWorkspace"])) -and $effectiveVcs["aiWorkspace"] -eq "shared-repo") {
+                    $effectiveVcs["aiWorkspace"] = "auto-push"
+                }
+                if ((-not $v.Contains("aiSpecs") -or [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"])) -and $effectiveVcs["aiSpecs"] -eq "shared-repo") {
+                    $effectiveVcs["aiSpecs"] = "auto-push"
+                }
             }
         }
     }

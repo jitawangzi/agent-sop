@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # External SOP bootstrap entry (distribution/bootstrap/install-ai-sop.ps1).
 # Fixed CLI per DC-014. Dispatches to the installer core library. This file
 # performs no authorization and writes no secrets; it only parses parameters
@@ -74,14 +74,20 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
     $headCommit = $headCommit.Trim()
     $resolvedSourceUrl = if (-not [string]::IsNullOrWhiteSpace($SourceUrl)) { $SourceUrl } else { "https://github.com/jitawangzi/agent-sop.git" }
     
+    $getLfLockSha = {
+        param([string]$p)
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return "" }
+        $normBytes = Get-AiSopNormalizedFileBytes -FilePath $p
+        return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
+    }
     $manifestFile = Join-Path $SopRoot "distribution\project-manifest.json"
-    $manifestSha = if (Test-Path -LiteralPath $manifestFile) { Get-AiSopSha256 -Path $manifestFile } else { "" }
+    $manifestSha = & $getLfLockSha $manifestFile
     $coreFile = Join-Path $SopRoot "distribution\install-ai-sop-core.ps1"
-    $coreSha = if (Test-Path -LiteralPath $coreFile) { Get-AiSopSha256 -Path $coreFile } else { "" }
+    $coreSha = & $getLfLockSha $coreFile
     $bootstrapFile = Join-Path $SopRoot "distribution\bootstrap\install-ai-sop.ps1"
-    $bootstrapSha = if (Test-Path -LiteralPath $bootstrapFile) { Get-AiSopSha256 -Path $bootstrapFile } else { "" }
+    $bootstrapSha = & $getLfLockSha $bootstrapFile
     $certFile = Join-Path $SopRoot "distribution\harness-certification.json"
-    $certSha = if (Test-Path -LiteralPath $certFile) { Get-AiSopSha256 -Path $certFile } else { "" }
+    $certSha = & $getLfLockSha $certFile
 
     $lockDir = Split-Path -Parent $lockPath
     if (-not (Test-Path -LiteralPath $lockDir)) {

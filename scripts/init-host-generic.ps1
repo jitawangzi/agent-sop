@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # Idempotent generic host initializer for AI SOP 3-layer flat architecture.
 # Generates:
@@ -15,7 +15,9 @@ param(
     [ValidateSet("Team", "Solo")]
     [string]$CollaborationMode = "Team",
 
-    [switch]$Force
+    [switch]$Force,
+
+    [switch]$CleanSoloGitignore
 )
 
 $ErrorActionPreference = "Stop"
@@ -275,12 +277,12 @@ $existingLines = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
     @()
 }
 $gitignoreUpdated = $false
-if ($Force -and $CollaborationMode -eq "Solo" -and $existingLines.Count -gt 0) {
+if (($Force -or $CleanSoloGitignore) -and $CollaborationMode -eq "Solo" -and $existingLines.Count -gt 0) {
     # When switching Team -> Solo with -Force, remove whole-dir .ai-workspace/.ai-specs ignores so Solo can commit them.
     $filtered = [System.Collections.Generic.List[string]]::new()
     $removedAny = $false
     foreach ($line in $existingLines) {
-        $normLine = $line.Trim().TrimEnd('/')
+        $normLine = $line.Trim().Trim('/')
         if ($normLine -in @('.ai-workspace', '.ai-specs')) {
             $removedAny = $true
             continue

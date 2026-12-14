@@ -623,10 +623,11 @@ function Get-AiSopExactOwnerDecision {
                 $workspace,
                 $pathComparison
             ) -or
-            -not $ownerSpec.Equals(
-                $expectedSpec,
-                $pathComparison
-            ) -or
+            -not (Test-AiSopOwnerSpecDirectoryCompatible `
+                -OwnerSpecDirectory $ownerSpec `
+                -ResolvedSpecDirectory $expectedSpec `
+                -Feature ([string]$session.boundFeature) `
+                -WorkspaceRoot $workspace) -or
             [string]$binding.sessionKey -cne $sessionKey -or
             [string]$binding.sessionEpochId -cne
                 [string]$session.sessionEpochId

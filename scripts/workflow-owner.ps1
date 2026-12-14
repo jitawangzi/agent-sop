@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -729,15 +729,16 @@ function Invoke-OwnerValidate11 {
         },
         [pscustomobject]@{
             kind = "COMMAND_GRANT"
-            path = Get-AiSopWorkflowCommandGrantActiveIndexPath (
-                [string]$Grant.Record.intentSha256
-            )
+            path = Get-AiSopWorkflowCommandGrantActiveIndexPath `
+                -IntentSha256 ([string]$Grant.Record.intentSha256) `
+                -WorkspacePath $ownerWs
         },
         [pscustomobject]@{
             kind = "COMMAND_GRANT"
             path = Get-AiSopWorkflowCommandGrantSessionIndexPath `
                 -SessionKey ([string]$Grant.Record.sessionKey) `
-                -SessionEpochId ([string]$Grant.Record.sessionEpochId)
+                -SessionEpochId ([string]$Grant.Record.sessionEpochId) `
+                -WorkspacePath $ownerWs
         }
     )
     Invoke-OwnerPausePoint -Point "BEFORE_VALIDATE_FINAL_LOCK"
@@ -1152,10 +1153,10 @@ function Get-VcsBaselineRevision {
     param([string]$StartPath)
     if ([string]::IsNullOrWhiteSpace($StartPath)) { return $null }
     $cur = if (Test-Path -LiteralPath $StartPath -PathType Container) { [System.IO.Path]::GetFullPath($StartPath) } else { Split-Path -Parent ([System.IO.Path]::GetFullPath($StartPath)) }
-    $layerDirNames = @('.ai-specs', '.ai-workspace', '.ai-sop', '.ai-stack')
     while (-not [string]::IsNullOrWhiteSpace($cur)) {
-        $leaf = Split-Path -Leaf $cur
-        if ($leaf -notin $layerDirNames) {
+        $normCur = ($cur -replace '\\', '/')
+        $inGovernanceOrSpecsLayer = $normCur -match '(?:^|/)\.(?:ai-specs|ai-workspace|ai-sop|ai-stack)(?:/|$)'
+        if (-not $inGovernanceOrSpecsLayer) {
             if (Test-Path -LiteralPath (Join-Path $cur ".git")) {
                 try {
                     $headSha = (& git -C $cur rev-parse HEAD 2>&1 | Out-String).Trim()

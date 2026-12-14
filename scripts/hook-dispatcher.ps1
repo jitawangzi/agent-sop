@@ -800,7 +800,8 @@ function Get-AiSopDispatcherSessionSideEffectProof {
             -DeadlineUtc $DeadlineUtc `
             -RemainingMilliseconds (
                 Get-AiSopWorkflowRemainingMilliseconds $DeadlineUtc
-            )
+            ) `
+            -WorkspacePath ([string]$HookEvent.workspacePath)
     }
     try {
         $session = Get-AiSopDispatcherSession `
@@ -1224,6 +1225,35 @@ function Invoke-AiSopHookDispatcher {
         }
 
         if (Test-AiSopGuardEscapeEnabled) {
+            # Even when .guard-disabled is active, governance switches and read-only layers
+            # (.ai-sop/**, .ai-stack/**) remain protected unless AI_SOP_SKIP_OWNER_GUARD=1 is explicitly set.
+            if (
+                $null -ne $hookEvent -and
+                $EventHint -ceq 'PRE_TOOL_USE' -and
+                $hookEvent.toolClass -ceq 'FILE_EDIT' -and
+                -not (Test-AiSopGuardEnvSkipEnabled)
+            ) {
+                $escapeWs = try { Resolve-PhysicalPathIdentity -Path ([string]$hookEvent.workspacePath) } catch { [string]$hookEvent.workspacePath }
+                foreach ($tPath in @($hookEvent.targetPaths)) {
+                    if ([string]::IsNullOrWhiteSpace([string]$tPath)) { continue }
+                    $lex = [System.IO.Path]::GetFullPath([string]$tPath)
+                    $phys = try { Resolve-PhysicalPathIdentity -Path $lex } catch { $lex }
+                    foreach ($cand in @($lex, $phys)) {
+                        if (Test-AiSopGuardGovernanceSwitchPath -Path $cand -WorkspaceRoot $escapeWs) {
+                            $watch.Stop()
+                            return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED `
+                                -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED) `
+                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                        }
+                        if (Test-AiSopGuardGovernanceLayerPath -Path $cand -WorkspaceRoot $escapeWs) {
+                            $watch.Stop()
+                            return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY `
+                                -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY) `
+                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                        }
+                    }
+                }
+            }
             [Console]::Error.WriteLine('[WARN] GUARD_DISABLED: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3/T4 正常执行。')
             $watch.Stop()
             return New-AiSopDispatcherResult `
@@ -1343,6 +1373,35 @@ function Invoke-AiSopHookDispatcher {
             $agent = Get-AiSopDispatcherInferredAgent -RawPayload $RawPayload
         }
         if (Test-AiSopGuardEscapeEnabled) {
+            # Even when .guard-disabled is active, governance switches and read-only layers
+            # (.ai-sop/**, .ai-stack/**) remain protected unless AI_SOP_SKIP_OWNER_GUARD=1 is explicitly set.
+            if (
+                $null -ne $hookEvent -and
+                $EventHint -ceq 'PRE_TOOL_USE' -and
+                $hookEvent.toolClass -ceq 'FILE_EDIT' -and
+                -not (Test-AiSopGuardEnvSkipEnabled)
+            ) {
+                $escapeWs = try { Resolve-PhysicalPathIdentity -Path ([string]$hookEvent.workspacePath) } catch { [string]$hookEvent.workspacePath }
+                foreach ($tPath in @($hookEvent.targetPaths)) {
+                    if ([string]::IsNullOrWhiteSpace([string]$tPath)) { continue }
+                    $lex = [System.IO.Path]::GetFullPath([string]$tPath)
+                    $phys = try { Resolve-PhysicalPathIdentity -Path $lex } catch { $lex }
+                    foreach ($cand in @($lex, $phys)) {
+                        if (Test-AiSopGuardGovernanceSwitchPath -Path $cand -WorkspaceRoot $escapeWs) {
+                            $watch.Stop()
+                            return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED `
+                                -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED) `
+                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                        }
+                        if (Test-AiSopGuardGovernanceLayerPath -Path $cand -WorkspaceRoot $escapeWs) {
+                            $watch.Stop()
+                            return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY `
+                                -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY) `
+                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                        }
+                    }
+                }
+            }
             [Console]::Error.WriteLine('[WARN] GUARD_DISABLED: 人工维护已停用写前防护，本次放行不代表按 T1/T2/T3/T4 正常执行。')
             return New-AiSopDispatcherResult `
                 -Agent $agent `

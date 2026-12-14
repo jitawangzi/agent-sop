@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 $ErrorActionPreference = 'Stop'
 
@@ -814,6 +814,39 @@ exit 0
     Assert-True (@($edgePol.requiredContextFiles).Count -gt 0) 'Empty requiredContextFiles must fail-closed and preserve baseline'
     Assert-Equal $edgePol.vcsDeliveryPolicy.aiWorkspace 'shared-repo' 'solo-unreviewed without aiWorkspace override must default to shared-repo'
     Assert-Equal $edgePol.vcsDeliveryPolicy.aiSpecs 'shared-repo' 'solo-unreviewed without aiSpecs override must default to shared-repo'
+
+    # 6r. Guard allows 2->3 migrated owner immediately before Validate (P1-3)
+    $migOwnerDirect = Get-Content -Raw -LiteralPath $migOwnerPath | ConvertFrom-Json
+    $migOwnerDirect.specDirectory = $legacySpecDir
+    Write-Utf8Lf $migOwnerPath ($migOwnerDirect | ConvertTo-Json -Depth 10)
+    $directGuardDec = Get-AiSopExactOwnerDecision -HookEvent $guardEvent -AcceptedAt ([DateTimeOffset]::UtcNow) -DeadlineUtc ([DateTimeOffset]::UtcNow.AddSeconds(15))
+    Assert-Equal $directGuardDec.Decision 'ALLOW' "Guard must ALLOW 2->3 migrated owner immediately (got $($directGuardDec.Decision)/$($directGuardDec.ReasonCode))"
+    # Restore canonical specDirectory
+    $migOwnerDirect.specDirectory = $canonicalSpecDir
+    Write-Utf8Lf $migOwnerPath ($migOwnerDirect | ConvertTo-Json -Depth 10)
+
+    # 6s. InitHost -CollaborationMode Solo -Force cleans Team .gitignore entries even when L2 stack init-host.ps1 ran (R2 P1-1 / P2-7)
+    Write-Utf8Lf (Join-Path $wsSync '.gitignore') ".ai-workspace/`n/.ai-specs/`n.ai-workspace/.runtime/`n"
+    $soloForceOut = (& pwsh -NoProfile -File (Join-Path $wsSync 'ai-sop.ps1') InitHost -CollaborationMode Solo -Force 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "InitHost -CollaborationMode Solo -Force with L2 stack must succeed: $soloForceOut"
+    $soloForceGi = [System.IO.File]::ReadAllText((Join-Path $wsSync '.gitignore'))
+    Assert-True (($soloForceGi -notmatch '(?m)^/?\.ai-workspace/?$') -and ($soloForceGi -notmatch '(?m)^/?\.ai-specs/?$')) "Team->Solo -Force with L2 stack must remove top-level .ai-workspace/.ai-specs ignores: $soloForceGi"
+
+    # 6t. SVN bootstrap fails closed and removes .ai-sop when locked commit does not exist (R2 P1-2/3)
+    $wsBadSvn = Join-Path $TestRoot 'ws-bad-svn-boot'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBadSvn 'tools/ai-sop')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/tools/install-ai-sop.ps1') -Destination (Join-Path $wsBadSvn 'tools/ai-sop/install-ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsBadSvn 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $stackOrigin
+        commit = ('a' * 40)
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = ('b' * 64) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = ('b' * 64) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = ('b' * 64) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = ('b' * 64) }
+    } | ConvertTo-Json -Depth 6)
+    $badBootOut = (& pwsh -NoProfile -File (Join-Path $wsBadSvn 'tools/ai-sop/install-ai-sop.ps1') -Mode Svn -Action Install -WorkspaceRoot $wsBadSvn -OutputFormat Json 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $wsBadSvn '.ai-sop'))) "SVN bootstrap must fail closed and clean up .ai-sop on checkout failure: $badBootOut"
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

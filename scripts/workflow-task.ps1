@@ -70,8 +70,29 @@ if ($Operation -eq 'FollowUps') {
     exit 0
 }
 if ($Operation -in @('Discover','Status')) {
-    $dirs = @(Get-ChildItem -LiteralPath $featuresRoot -Directory -ErrorAction SilentlyContinue | Where-Object { -not $Feature -or $_.Name -ceq $Feature })
-    if ($SpecDirectory -and -not (Test-AiSopCanonicalSpecDirectory -SpecDirectory (Resolve-PhysicalPathIdentity $SpecDirectory) -Feature $Feature -WorkspaceRoot $WorkspacePath)) { throw 'TASK_WORKSPACE_MISMATCH' }
+    $dirs = [System.Collections.Generic.List[object]]::new()
+    $seenFeatureNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($SpecDirectory) {
+        $resolvedExplicitSpec = Resolve-PhysicalPathIdentity $SpecDirectory
+        if (-not (Test-AiSopCanonicalSpecDirectory -SpecDirectory $resolvedExplicitSpec -Feature $Feature -WorkspaceRoot $WorkspacePath)) { throw 'TASK_WORKSPACE_MISMATCH' }
+        if (Test-Path -LiteralPath $resolvedExplicitSpec -PathType Container) {
+            $explicitItem = Get-Item -LiteralPath $resolvedExplicitSpec
+            $dirs.Add($explicitItem)
+            [void]$seenFeatureNames.Add($explicitItem.Name)
+        }
+    } else {
+        foreach ($d in @(Get-ChildItem -LiteralPath $featuresRoot -Directory -ErrorAction SilentlyContinue | Where-Object { -not $Feature -or $_.Name -ceq $Feature })) {
+            if ($seenFeatureNames.Add($d.Name)) { $dirs.Add($d) }
+        }
+        if ($specsRel -ceq '.ai-specs') {
+            $legacyFeaturesRoot = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/specs/features'
+            if (Test-Path -LiteralPath $legacyFeaturesRoot -PathType Container) {
+                foreach ($d in @(Get-ChildItem -LiteralPath $legacyFeaturesRoot -Directory -ErrorAction SilentlyContinue | Where-Object { -not $Feature -or $_.Name -ceq $Feature })) {
+                    if ($seenFeatureNames.Add($d.Name)) { $dirs.Add($d) }
+                }
+            }
+        }
+    }
     $items = [Collections.Generic.List[object]]::new()
     $validationContext = New-AiSopValidationContext
     $staleBoundTasks = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)

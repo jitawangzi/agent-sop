@@ -35,44 +35,91 @@ $WorkspaceRoot = [System.IO.Path]::GetFullPath($WorkspaceRoot)
 $SopRoot = Join-Path $WorkspaceRoot ".ai-sop"
 $ExternalBootstrap = Join-Path $SopRoot "distribution\bootstrap\install-ai-sop.ps1"
 
-# Pure SVN fresh checkout bootstrap: if .ai-sop is not yet present on Install in Auto/Svn mode
-# (no host .git) and tools/ai-sop/ai-sop.lock.json exists with sourceUrl+commit, clone .ai-sop first
-# so bootstrap/install-ai-sop.ps1 can run the full atomic install + projection + verify pipeline.
+function Remove-AiSopBootstrapDirSafe {
+    param([string]$DirPath)
+    if (-not (Test-Path -LiteralPath $DirPath)) { return }
+    try {
+        Get-ChildItem -LiteralPath $DirPath -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            try { $_.Attributes = [System.IO.FileAttributes]::Normal } catch {}
+        }
+    } catch {}
+    Remove-Item -LiteralPath $DirPath -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Write-AiSopBootstrapFail {
+    param([string]$Result, [string]$ErrorCode, [string]$ErrorMessage, [string]$Commit = "")
+    $r = [ordered]@{
+        schemaVersion="1.0"; action=$Action; mode=$Mode; sourceUrl=$SourceUrl; commit=$Commit
+        result=$Result; changedProjections=@(); errorCode=$ErrorCode
+        errorMessage=$ErrorMessage
+    }
+    if ($OutputFormat -eq "Json") { $r | ConvertTo-Json -Compress } else { Write-Host "result=$Result errorCode=$ErrorCode $ErrorMessage" }
+    exit 1
+}
+
+# Pure SVN / hybrid SVN fresh checkout bootstrap: if .ai-sop is not yet present on Install in Auto/Svn mode
+# and tools/ai-sop/ai-sop.lock.json exists with sourceUrl+commit, clone .ai-sop at the locked commit and
+# verify bootstrap.blobSha256 before executing any code from the freshly cloned repository.
+$isSvnBootstrapCandidate = ($Mode -eq "Svn") -or
+    ($Mode -eq "Auto" -and ((Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".svn")) -or -not (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".git"))))
 if (
     -not (Test-Path -LiteralPath $ExternalBootstrap) -and
     $Action -eq "Install" -and
-    $Mode -in @("Auto", "Svn") -and
-    ($Mode -eq "Svn" -or -not (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".git")))
+    $isSvnBootstrapCandidate
 ) {
     $lockPath = Join-Path $WorkspaceRoot "tools\ai-sop\ai-sop.lock.json"
     if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
+        $lockObj = $null
         try {
             $lockObj = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
-            $cloneUrl = if (-not [string]::IsNullOrWhiteSpace($SourceUrl)) { $SourceUrl } else { [string]$lockObj.sourceUrl }
-            $cloneCommit = [string]$lockObj.commit
-            if (-not [string]::IsNullOrWhiteSpace($cloneUrl) -and $cloneCommit -match '^[0-9a-f]{40}$') {
-                if (Test-Path -LiteralPath $SopRoot) {
-                    Remove-Item -LiteralPath $SopRoot -Recurse -Force
-                }
-                & git clone --quiet $cloneUrl $SopRoot 2>&1 | Out-Null
-                if ($LASTEXITCODE -eq 0) {
-                    & git -C $SopRoot checkout --quiet $cloneCommit 2>&1 | Out-Null
-                }
-            }
         } catch {
-            # Fall through to BOOTSTRAP_MISSING below if bootstrap clone fails.
+            Write-AiSopBootstrapFail -Result "LOCK_INVALID" -ErrorCode "AI_SOP_LOCK_INVALID" -ErrorMessage $_.Exception.Message
+        }
+        $cloneUrl = if (-not [string]::IsNullOrWhiteSpace($SourceUrl)) { $SourceUrl } else { [string]$lockObj.sourceUrl }
+        $cloneCommit = [string]$lockObj.commit
+        if (-not [string]::IsNullOrWhiteSpace($cloneUrl) -and $cloneCommit -match '^[0-9a-f]{40}$') {
+            $prevPrompt = $env:GIT_TERMINAL_PROMPT
+            $env:GIT_TERMINAL_PROMPT = "0"
+            try {
+                Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                & git clone --quiet $cloneUrl $SopRoot 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                    Write-AiSopBootstrapFail -Result "INSTALL_FAILED" -ErrorCode "AI_SOP_GIT_FAILED" -ErrorMessage "Bootstrap git clone failed for '$cloneUrl'" -Commit $cloneCommit
+                }
+                & git -C $SopRoot checkout --quiet $cloneCommit 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                    Write-AiSopBootstrapFail -Result "INSTALL_FAILED" -ErrorCode "AI_SOP_GIT_FAILED" -ErrorMessage "Bootstrap git checkout failed for locked commit '$cloneCommit'" -Commit $cloneCommit
+                }
+                $actualHead = (& git -C $SopRoot rev-parse HEAD 2>$null | Out-String).Trim()
+                if ($LASTEXITCODE -ne 0 -or $actualHead -cne $cloneCommit) {
+                    Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                    Write-AiSopBootstrapFail -Result "COMMIT_MISMATCH" -ErrorCode "AI_SOP_HEAD_DRIFT" -ErrorMessage "Bootstrap HEAD '$actualHead' != locked commit '$cloneCommit'" -Commit $cloneCommit
+                }
+                if (-not (Test-Path -LiteralPath $ExternalBootstrap -PathType Leaf)) {
+                    Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                    Write-AiSopBootstrapFail -Result "BOOTSTRAP_MISSING" -ErrorCode "AI_SOP_BOOTSTRAP_MISSING" -ErrorMessage $ExternalBootstrap -Commit $cloneCommit
+                }
+                $expectedBootSha = if ($null -ne $lockObj.bootstrap -and -not [string]::IsNullOrWhiteSpace([string]$lockObj.bootstrap.blobSha256)) { ([string]$lockObj.bootstrap.blobSha256).ToLowerInvariant() } else { "" }
+                if (-not [string]::IsNullOrWhiteSpace($expectedBootSha)) {
+                    $rawBootSha = (Get-FileHash -LiteralPath $ExternalBootstrap -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $lfBootBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(([System.IO.File]::ReadAllText($ExternalBootstrap) -replace "`r`n", "`n"))
+                    $lfBootSha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($lfBootBytes))).ToLowerInvariant()
+                    if ($rawBootSha -cne $expectedBootSha -and $lfBootSha -cne $expectedBootSha) {
+                        Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                        Write-AiSopBootstrapFail -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_BOOTSTRAP_HASH_MISMATCH" -ErrorMessage "Bootstrap hash mismatch: actual=$rawBootSha expected=$expectedBootSha" -Commit $cloneCommit
+                    }
+                }
+            } finally {
+                if ($null -eq $prevPrompt) { Remove-Item Env:GIT_TERMINAL_PROMPT -ErrorAction SilentlyContinue } else { $env:GIT_TERMINAL_PROMPT = $prevPrompt }
+            }
         }
     }
 }
 
 if (-not (Test-Path -LiteralPath $ExternalBootstrap)) {
-    $r = [ordered]@{
-        schemaVersion="1.0"; action=$Action; mode=$Mode; sourceUrl=$SourceUrl; commit=""
-        result="BOOTSTRAP_MISSING"; changedProjections=@(); errorCode="AI_SOP_BOOTSTRAP_MISSING"
-        errorMessage=$ExternalBootstrap
-    }
-    if ($OutputFormat -eq "Json") { $r | ConvertTo-Json -Compress } else { Write-Host "result=BOOTSTRAP_MISSING" }
-    exit 1
+    Write-AiSopBootstrapFail -Result "BOOTSTRAP_MISSING" -ErrorCode "AI_SOP_BOOTSTRAP_MISSING" -ErrorMessage $ExternalBootstrap
 }
 
 & pwsh -NoProfile -File $ExternalBootstrap `

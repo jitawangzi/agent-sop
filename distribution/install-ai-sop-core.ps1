@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # AI SOP installer core library (DC-014..DC-019, DC-003..DC-005).
 #
 # Pure library: the root bootstrap (tools/ai-sop/install-ai-sop.ps1) and the
@@ -574,15 +574,23 @@ function Get-AiSopExpectedOverlayTreeSha256 {
                 $ex.Data['AiSopCode'] = $code
                 throw $ex
             }
+            $keyCmp = if ([System.OperatingSystem]::IsWindows()) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
             if ($item.PSIsContainer -or ($item -is [System.IO.DirectoryInfo])) {
                 $prefix = "$($item.Name)/"
-                $toRemove = @($fileMap.Keys | Where-Object { $_.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) })
+                $toRemove = @($fileMap.Keys | Where-Object {
+                    $_.StartsWith($prefix, $keyCmp) -or $_.Equals($item.Name, $keyCmp)
+                })
                 foreach ($k in $toRemove) { [void]$fileMap.Remove($k) }
                 foreach ($f in (Get-ChildItem -LiteralPath $item.FullName -Recurse -File)) {
                     $subRel = $f.FullName.Substring($item.FullName.Length).TrimStart('\','/') -replace '\\','/'
                     $fileMap["$($item.Name)/$subRel"] = $f.FullName
                 }
             } else {
+                $prefix = "$($item.Name)/"
+                $toRemove = @($fileMap.Keys | Where-Object {
+                    $_.StartsWith($prefix, $keyCmp) -or $_.Equals($item.Name, $keyCmp)
+                })
+                foreach ($k in $toRemove) { [void]$fileMap.Remove($k) }
                 $fileMap[$item.Name] = $item.FullName
             }
         }

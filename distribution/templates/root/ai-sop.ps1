@@ -270,27 +270,36 @@ function Invoke-InitHost {
                 # Verify existing .ai-stack origin URL matches requested -Stack to prevent silent mismatch.
                 if (Test-Path -LiteralPath (Join-Path $stackDir ".git")) {
                     $existingOrigin = (& git -C $stackDir remote get-url origin 2>$null | Out-String).Trim()
-                    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingOrigin)) {
-                        $normUrl = {
-                            param([string]$u)
-                            $t = $u.Trim()
-                            if (Test-Path -LiteralPath $t) {
-                                try { $t = Resolve-PhysicalPathIdentity -Path $t } catch { $t = [System.IO.Path]::GetFullPath($t) }
-                            }
-                            $t = ($t -replace '\\', '/').TrimEnd('/')
-                            if ($t.EndsWith('.git', [System.StringComparison]::OrdinalIgnoreCase)) {
-                                $t = $t.Substring(0, $t.Length - 4)
-                            }
-                            return $t
-                        }
-                        $normExisting = & $normUrl $existingOrigin
-                        $normRequested = & $normUrl $Stack
-                        $urlCmp = if ([System.OperatingSystem]::IsWindows()) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
-                        if (-not $normExisting.Equals($normRequested, $urlCmp)) {
-                            Write-Host "STACK_ORIGIN_MISMATCH: existing .ai-stack origin '$existingOrigin' differs from requested -Stack '$Stack'. Pass -Force to replace .ai-stack." -ForegroundColor Red
-                            exit 1
-                        }
+                    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($existingOrigin)) {
+                        Write-Host "STACK_ORIGIN_MISMATCH: existing .ai-stack has no 'origin' remote to match requested -Stack '$Stack'. Pass -Force to replace .ai-stack." -ForegroundColor Red
+                        exit 1
                     }
+                    $normUrl = {
+                        param([string]$u)
+                        $t = $u.Trim()
+                        if (-not [System.IO.Path]::IsPathRooted($t) -and $t -notmatch '^[a-zA-Z][a-zA-Z0-9+.-]*://|^\S+@\S+:') {
+                            $wsRel = Join-Path $wsPhys $t
+                            if (Test-Path -LiteralPath $wsRel) { $t = $wsRel }
+                        }
+                        if (Test-Path -LiteralPath $t) {
+                            try { $t = Resolve-PhysicalPathIdentity -Path $t } catch { $t = [System.IO.Path]::GetFullPath($t) }
+                        }
+                        $t = ($t -replace '\\', '/').TrimEnd('/')
+                        if ($t.EndsWith('.git', [System.StringComparison]::OrdinalIgnoreCase)) {
+                            $t = $t.Substring(0, $t.Length - 4)
+                        }
+                        return $t
+                    }
+                    $normExisting = & $normUrl $existingOrigin
+                    $normRequested = & $normUrl $Stack
+                    $urlCmp = if ([System.OperatingSystem]::IsWindows()) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+                    if (-not $normExisting.Equals($normRequested, $urlCmp)) {
+                        Write-Host "STACK_ORIGIN_MISMATCH: existing .ai-stack origin '$existingOrigin' differs from requested -Stack '$Stack'. Pass -Force to replace .ai-stack." -ForegroundColor Red
+                        exit 1
+                    }
+                } else {
+                    Write-Host "STACK_NOT_GIT_REPO: existing .ai-stack is not a Git repository; cannot verify requested -Stack '$Stack'. Pass -Force to replace .ai-stack." -ForegroundColor Red
+                    exit 1
                 }
             }
         }
@@ -364,7 +373,7 @@ function Invoke-InitHost {
 
     # Backfill missing generic files and .gitignore idempotently; do not overwrite stack-generated templates.
     $global:LASTEXITCODE = 0
-    & $genericInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:($Force -and -not $stackInitRan)
+    & $genericInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:($Force -and -not $stackInitRan) -CleanSoloGitignore:($Force -and $CollaborationMode -eq 'Solo')
     if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Invoke-RefreshThreeLayerProjections

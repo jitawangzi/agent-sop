@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 # AI SOP environment self-check ("doctor").
 # Run after install-ai-sop.ps1 to verify the local environment is ready:

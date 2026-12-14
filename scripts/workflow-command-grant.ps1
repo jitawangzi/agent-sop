@@ -1124,7 +1124,8 @@ function Invoke-AiSopWorkflowCommandGrantScavenge {
                         (Get-AiSopWorkflowCommandGrantMarkerPath `
                             -IntentSha256 $IntentSha256 `
                             -GrantId $grantId `
-                            -MarkerKind $kind)
+                            -MarkerKind $kind `
+                            -WorkspacePath $WorkspacePath)
                     )
                 }
             }

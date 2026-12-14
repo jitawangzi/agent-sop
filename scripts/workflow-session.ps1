@@ -602,7 +602,8 @@ function Invoke-AiSopWorkflowSession {
                 -SessionKey $sessionKey `
                 -SessionEpochId ([string]$result.Record.sessionEpochId) `
                 -AcceptedAt $AcceptedAt `
-                -DeadlineUtc $DeadlineUtc |
+                -DeadlineUtc $DeadlineUtc `
+                -WorkspacePath $physicalWorkspace |
                 Out-Null
         }
     }

@@ -1501,6 +1501,7 @@ switch ($Operation) {
             )
         }
         $ownerAfter = Copy-WorkflowRecord $existingOwner
+        $ownerAfter.specDirectory = $ResolvedSpecDirectory
         $ownerAfter.sessionBinding.sessionKey =
             [string]$grant.Record.sessionKey
         $ownerAfter.sessionBinding.sessionEpochId =
@@ -1574,6 +1575,7 @@ switch ($Operation) {
             [void](Set-AiSopWorkflowSessionHeartbeat -Record $sessionAfter -AcceptedAt $AcceptedAt)
         }
         $ownerAfter = Copy-WorkflowRecord $existingOwner
+        $ownerAfter.specDirectory = $ResolvedSpecDirectory
         $ownerAfter.status = if ($Operation -eq 'Complete') { 'COMPLETE' } elseif ($Operation -eq 'Checkpoint') { 'ACTIVE' } else { 'RELEASED' }
         $ownerAfter.completedAt = if ($Operation -eq "Checkpoint") { "" } else { $AcceptedAt.ToUniversalTime().ToString("o") }
         $ownerAfter.lastTransactionId = $transactionId

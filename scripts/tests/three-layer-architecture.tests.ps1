@@ -608,6 +608,9 @@ exit 0
     Assert-True ($giText -notmatch '(?m)^\.claude/$') 'init-host-generic must not duplicate .claude/ when .claude exists'
     Assert-True (Test-Path -LiteralPath (Join-Path $wsGi '.ai-workspace/.gitignore') -PathType Leaf) 'init-host-generic must generate .ai-workspace/.gitignore'
     Assert-True (Test-Path -LiteralPath (Join-Path $wsGi '.ai-specs/.gitignore') -PathType Leaf) 'init-host-generic must generate .ai-specs/.gitignore'
+    $specsGiText = [System.IO.File]::ReadAllText((Join-Path $wsGi '.ai-specs/.gitignore'))
+    Assert-True ($specsGiText -match '(?m)^\.workflow-owner\.json$') 'init-host-generic .ai-specs/.gitignore must ignore .workflow-owner.json'
+    Assert-True ($specsGiText -match '(?m)^\*\.log$') 'init-host-generic .ai-specs/.gitignore must ignore *.log'
 
     # 6f. project-policy.ps1 deduplicates identical riskPatterns.custom entries across L2 and L3
     $wsDedup = Join-Path $TestRoot 'ws-custom-dedup'
@@ -692,6 +695,47 @@ exit 0
     } | ConvertTo-Json -Depth 8)
     Restore-AiSopInstallTransactions -WorkspaceRoot $wsSvnRec -ClaudeRoot (Join-Path $wsSvnRec '.claude')
     Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $svnCurrent 'marker.txt')).Trim()) 'original-backup' 'Restore-AiSopInstallTransactions must restore svn-directory from .ai-sop-staging/backup-<txId>'
+
+    # 6j. 2->3 layer migrated ACTIVE Owner + expired session -> same-agent Resume (RebindSession) normalizes specDirectory and passes Guard
+    $env:CODEX_SESSION_ID = 'e2e-mig-rebind-sess-1'
+    $migStartOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Start -Feature PyGoDemo -TaskId mig-rebind-1 -Objective 'Migration RebindSession regression' -Agent CODEX 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Task Start for 6j failed: $migStartOut"
+    $migOwnerPath = Join-Path $env:AI_SOP_OWNER_REGISTRY 'pygodemo.json'
+    $migOwnerObj = Get-Content -Raw -LiteralPath $migOwnerPath | ConvertFrom-Json
+    $legacySpecDir = Join-Path $wsE2E '.ai-workspace\specs\features\PyGoDemo'
+    $canonicalSpecDir = Join-Path $wsE2E '.ai-specs\features\PyGoDemo'
+    $migOwnerObj.specDirectory = $legacySpecDir
+    Write-Utf8Lf $migOwnerPath ($migOwnerObj | ConvertTo-Json -Depth 10)
+    $oldSessKey = [string]$migOwnerObj.sessionBinding.sessionKey
+    $oldSessPath = Join-Path $env:AI_SOP_SESSION_REGISTRY "$oldSessKey.json"
+    $oldSessObj = Get-Content -Raw -LiteralPath $oldSessPath | ConvertFrom-Json
+    $oldSessObj.expiresAt = '2020-01-01T00:00:00.0000000+00:00'
+    Write-Utf8Lf $oldSessPath ($oldSessObj | ConvertTo-Json -Depth 10)
+
+    $env:CODEX_SESSION_ID = 'e2e-mig-rebind-sess-2'
+    $migResumeOut = (& (Join-Path $wsE2E 'ai-sop.ps1') Task -Operation Resume -Feature PyGoDemo -TaskId mig-rebind-1 -Agent CODEX 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Same-agent Resume (RebindSession) after 2->3 migration failed: $migResumeOut"
+    $migOwnerAfter = Get-Content -Raw -LiteralPath $migOwnerPath | ConvertFrom-Json
+    Assert-Equal $migOwnerAfter.specDirectory $canonicalSpecDir 'RebindSession must normalize legacy 2-layer specDirectory to canonical .ai-specs path'
+
+    . (Join-Path $ScriptsRoot 'guard-production-edit.ps1')
+    $guardEvent = [pscustomobject][ordered]@{
+        agent                      = 'CODEX'
+        nativeShape                = 'CODEX_PRE_TOOL_USE'
+        event                      = 'PRE_TOOL_USE'
+        nativeSessionId            = 'e2e-mig-rebind-sess-2'
+        generationId               = 'mig-rebind-gen'
+        workspacePath              = $wsE2E
+        workspaceRoots             = @($wsE2E)
+        cwd                        = $wsE2E
+        normalizedTimestampEpochMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        timestampSource            = 'FIXTURE'
+        toolName                   = 'Edit'
+        toolClass                  = 'FILE_EDIT'
+        targetPaths                = @((Join-Path $wsE2E 'src/service.py'))
+    }
+    $guardDecision = Get-AiSopExactOwnerDecision -HookEvent $guardEvent -AcceptedAt ([DateTimeOffset]::UtcNow) -DeadlineUtc ([DateTimeOffset]::UtcNow.AddSeconds(15))
+    Assert-Equal $guardDecision.Decision 'ALLOW' "Guard must ALLOW edit after same-agent RebindSession migration (got $($guardDecision.Decision)/$($guardDecision.ReasonCode))"
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

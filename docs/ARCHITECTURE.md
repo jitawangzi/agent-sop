@@ -382,7 +382,7 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - 编辑 `.ai-workspace/context/`（根 Git），根仓库 commit。
 
 ### 加新功能 spec
-- `.ai-workspace/specs/features/<Feature>/`（00_workflow_state + 01/06 + 05）。
+- `.ai-specs/features/<Feature>/`（00_workflow_state + 01/06 + 05，历史两层仓库兼容 `.ai-workspace/specs/features/<Feature>/`）。
 - 经 owner Claim + 双人工批准。
 
 ### 测试
@@ -422,4 +422,4 @@ AI 编码工具百花齐放（Claude Code、Copilot、Cursor、Antigravity、Pi�
 - [`docs/QUALITY_GATES.md`](QUALITY_GATES.md)（质量保证分层：机器门禁 vs 自报、证据绑定、明确不做）
 - 《AI SOP 使用指南》（使用者）
 - `.ai-sop/SUPERPOWERS_MANUAL.md`（Superpowers 流程）
-- `.ai-workspace/specs/features/AiSopPortabilityP0/06_design_contract.md`（P0 完整契约 DC-001~057）
+- `.ai-specs/features/AiSopPortabilityP0/06_design_contract.md`（P0 完整契约 DC-001~057；旧两层仓库位于 `.ai-workspace/specs/features/...`）

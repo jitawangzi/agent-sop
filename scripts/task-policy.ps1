@@ -166,20 +166,31 @@ function Write-AiSopCancelledFollowUpReminder {
 
 function Get-AiSopPendingFollowUps {
     param([string]$WorkspacePath)
-    $root = Resolve-PhysicalPathIdentity (Join-Path (Resolve-AiSopSpecsRoot -WorkspaceRoot $WorkspacePath) 'features')
-    foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
-        foreach ($entry in @(Get-ChildItem -LiteralPath (Join-Path $dir.FullName 'tasks') -Directory -ErrorAction SilentlyContinue)) {
-            try {
-                # Physical containment is also checked by Read-AiSopTask.
-                $physical = Resolve-PhysicalPathIdentity $dir.FullName
-                if ((Split-Path -Parent $physical) -cne $root) { throw 'FEATURE_PATH_ESCAPE' }
-                $task = Read-AiSopTask $physical $entry.Name
-                foreach ($item in @($task.followUps | Where-Object { $_.status -eq 'PENDING' })) {
-                    [ordered]@{ feature=$task.feature; taskId=$task.taskId; taskStatus=$task.status; id=$item.id; kind=$item.kind; summary=$item.summary; scope=$item.scope; createdAt=$item.createdAt }
+    $specsRel = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+    $featureRoots = @((Resolve-PhysicalPathIdentity (Join-Path (Resolve-AiSopSpecsRoot -WorkspaceRoot $WorkspacePath) 'features')))
+    if ($specsRel -ceq '.ai-specs') {
+        $legacyFeatures = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/specs/features'
+        if (Test-Path -LiteralPath $legacyFeatures -PathType Container) {
+            $featureRoots += (Resolve-PhysicalPathIdentity $legacyFeatures)
+        }
+    }
+    $seenFeatures = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($root in $featureRoots) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+            if (-not $seenFeatures.Add($dir.Name)) { continue }
+            foreach ($entry in @(Get-ChildItem -LiteralPath (Join-Path $dir.FullName 'tasks') -Directory -ErrorAction SilentlyContinue)) {
+                try {
+                    # Physical containment is also checked by Read-AiSopTask.
+                    $physical = Resolve-PhysicalPathIdentity $dir.FullName
+                    if ((Split-Path -Parent $physical) -cne $root) { throw 'FEATURE_PATH_ESCAPE' }
+                    $task = Read-AiSopTask $physical $entry.Name
+                    foreach ($item in @($task.followUps | Where-Object { $_.status -eq 'PENDING' })) {
+                        [ordered]@{ feature=$task.feature; taskId=$task.taskId; taskStatus=$task.status; id=$item.id; kind=$item.kind; summary=$item.summary; scope=$item.scope; createdAt=$item.createdAt }
+                    }
+                } catch {
+                    # Reminder failure must never prevent an unrelated task starting.
+                    Write-Warning "FOLLOW_UP_SCAN_UNAVAILABLE:$($dir.Name)/$($entry.Name):$($_.Exception.Message)" -WarningAction Continue
                 }
-            } catch {
-                # Reminder failure must never prevent an unrelated task starting.
-                Write-Warning "FOLLOW_UP_SCAN_UNAVAILABLE:$($dir.Name)/$($entry.Name):$($_.Exception.Message)" -WarningAction Continue
             }
         }
     }

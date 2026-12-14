@@ -715,6 +715,9 @@ function Overlay-AiSopDirectoryProjection {
             $overlaid += "$Kind/$($item.Name)"
         } else {
             $destFile = Join-Path $TargetPath $item.Name
+            if (Test-Path -LiteralPath $destFile) {
+                Remove-Item -LiteralPath $destFile -Recurse -Force
+            }
             [System.IO.File]::WriteAllBytes($destFile, (Get-AiSopNormalizedFileBytes -FilePath $item.FullName))
             $overlaid += "$Kind/$($item.Name)"
         }

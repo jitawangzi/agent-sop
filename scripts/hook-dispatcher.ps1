@@ -1243,13 +1243,13 @@ function Invoke-AiSopHookDispatcher {
                             $watch.Stop()
                             return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED `
                                 -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED) `
-                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                                -ExitCode (Get-AiSopDispatcherDenyExitCode -Agent $agent) -DurationMs $watch.ElapsedMilliseconds
                         }
                         if (Test-AiSopGuardGovernanceLayerPath -Path $cand -WorkspaceRoot $escapeWs) {
                             $watch.Stop()
                             return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY `
                                 -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY) `
-                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                                -ExitCode (Get-AiSopDispatcherDenyExitCode -Agent $agent) -DurationMs $watch.ElapsedMilliseconds
                         }
                     }
                 }
@@ -1391,13 +1391,13 @@ function Invoke-AiSopHookDispatcher {
                             $watch.Stop()
                             return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED `
                                 -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_SWITCH_PROTECTED) `
-                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                                -ExitCode (Get-AiSopDispatcherDenyExitCode -Agent $agent) -DurationMs $watch.ElapsedMilliseconds
                         }
                         if (Test-AiSopGuardGovernanceLayerPath -Path $cand -WorkspaceRoot $escapeWs) {
                             $watch.Stop()
                             return New-AiSopDispatcherResult -Agent $agent -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY `
                                 -Envelope (ConvertTo-AiSopDispatcherEnvelope -Agent $agent -EventHint $EventHint -Decision DENY -ReasonCode GOVERNANCE_LAYER_READONLY) `
-                                -ExitCode 2 -DurationMs $watch.ElapsedMilliseconds
+                                -ExitCode (Get-AiSopDispatcherDenyExitCode -Agent $agent) -DurationMs $watch.ElapsedMilliseconds
                         }
                     }
                 }

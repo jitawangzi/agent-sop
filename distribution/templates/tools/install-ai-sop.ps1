@@ -102,14 +102,16 @@ if (
                     Write-AiSopBootstrapFail -Result "BOOTSTRAP_MISSING" -ErrorCode "AI_SOP_BOOTSTRAP_MISSING" -ErrorMessage $ExternalBootstrap -Commit $cloneCommit
                 }
                 $expectedBootSha = if ($null -ne $lockObj.bootstrap -and -not [string]::IsNullOrWhiteSpace([string]$lockObj.bootstrap.blobSha256)) { ([string]$lockObj.bootstrap.blobSha256).ToLowerInvariant() } else { "" }
-                if (-not [string]::IsNullOrWhiteSpace($expectedBootSha)) {
-                    $rawBootSha = (Get-FileHash -LiteralPath $ExternalBootstrap -Algorithm SHA256).Hash.ToLowerInvariant()
-                    $lfBootBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(([System.IO.File]::ReadAllText($ExternalBootstrap) -replace "`r`n", "`n"))
-                    $lfBootSha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($lfBootBytes))).ToLowerInvariant()
-                    if ($rawBootSha -cne $expectedBootSha -and $lfBootSha -cne $expectedBootSha) {
-                        Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
-                        Write-AiSopBootstrapFail -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_BOOTSTRAP_HASH_MISMATCH" -ErrorMessage "Bootstrap hash mismatch: actual=$rawBootSha expected=$expectedBootSha" -Commit $cloneCommit
-                    }
+                if ($expectedBootSha -notmatch '^[0-9a-f]{64}$') {
+                    Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                    Write-AiSopBootstrapFail -Result "LOCK_INVALID" -ErrorCode "AI_SOP_BOOTSTRAP_HASH_MISSING" -ErrorMessage "Lock file missing valid bootstrap.blobSha256" -Commit $cloneCommit
+                }
+                $rawBootSha = (Get-FileHash -LiteralPath $ExternalBootstrap -Algorithm SHA256).Hash.ToLowerInvariant()
+                $lfBootBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(([System.IO.File]::ReadAllText($ExternalBootstrap) -replace "`r`n", "`n"))
+                $lfBootSha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($lfBootBytes))).ToLowerInvariant()
+                if ($rawBootSha -cne $expectedBootSha -and $lfBootSha -cne $expectedBootSha) {
+                    Remove-AiSopBootstrapDirSafe -DirPath $SopRoot
+                    Write-AiSopBootstrapFail -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_BOOTSTRAP_HASH_MISMATCH" -ErrorMessage "Bootstrap hash mismatch: actual=$rawBootSha expected=$expectedBootSha" -Commit $cloneCommit
                 }
             } finally {
                 if ($null -eq $prevPrompt) { Remove-Item Env:GIT_TERMINAL_PROMPT -ErrorAction SilentlyContinue } else { $env:GIT_TERMINAL_PROMPT = $prevPrompt }

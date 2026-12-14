@@ -112,7 +112,7 @@ if ($Operation -in @('Discover','Status')) {
         }
     }
     foreach ($dir in $dirs) {
-        $canonicalDir = Resolve-AiSopWorkspaceChild $WorkspacePath "$specsRel/features/$($dir.Name)"
+        $canonicalDir = Resolve-PhysicalPathIdentity -Path $dir.FullName
         $featureOwner = $null
         if ($Operation -eq 'Discover' -and -not $IncludeHistory -and -not $TaskId) {
             $fOwnerPath = Join-Path (Get-AiSopWorkflowOwnerRegistryRoot -WorkspacePath $WorkspacePath) ($dir.Name.ToLowerInvariant() + '.json')

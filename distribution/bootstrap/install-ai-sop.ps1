@@ -145,6 +145,20 @@ if ($resolvedMode -eq "Git") {
     }
 }
 
+$rollbackPendingSvnInstall = {
+    if ($resolvedMode -eq "Svn" -and -not [string]::IsNullOrWhiteSpace($txId) -and -not [string]::IsNullOrWhiteSpace($journalPath)) {
+        $txDirLocal = Split-Path -Parent $journalPath
+        $markerLocal = Join-Path $txDirLocal "commit.marker"
+        if (-not (Test-Path -LiteralPath $markerLocal -PathType Leaf)) {
+            $rolledBack = $false
+            try { $rolledBack = [bool](Invoke-AiSopSvnRollback -WorkspaceRoot $WorkspaceRoot -TransactionId $txId) } catch { $rolledBack = $false }
+            if ($rolledBack -and (Test-Path -LiteralPath $txDirLocal -PathType Container)) {
+                Remove-Item -LiteralPath $txDirLocal -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
 # After .ai-sop checkout, restore/align optional locked .ai-stack before generating 3-layer projections.
 $stackContractScript = Join-Path $SopRoot "scripts/stack-contract.ps1"
 if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
@@ -152,6 +166,7 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     try {
         $null = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
     } catch {
+        & $rollbackPendingSvnInstall
         $errMsg = $_.Exception.Message
         $errCode = if ($errMsg -match '^([A-Z][A-Z0-9_]+):') { $Matches[1] } else { 'STACK_RESTORE_FAILED' }
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
@@ -162,6 +177,7 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     }
     $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
     if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
+        & $rollbackPendingSvnInstall
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result $stackManifestCheck.ErrorCode -ErrorCode $stackManifestCheck.ErrorCode -ErrorMessage $stackManifestCheck.Detail
@@ -178,6 +194,7 @@ if (Test-Path -LiteralPath $manifestPath) {
         $generated = Invoke-AiSopGenerateProjections -WorkspaceRoot $WorkspaceRoot `
             -Manifest $manifest -SopRoot $SopRoot
     } catch {
+        & $rollbackPendingSvnInstall
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result "PROJECTION_GEN_FAILED" -ErrorCode "$($_.Exception.Message)"

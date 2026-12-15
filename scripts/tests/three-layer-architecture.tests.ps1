@@ -1143,6 +1143,101 @@ exit 0
     $modeForceOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsModeSwitch -CollaborationMode Team -Force 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -eq 0 -and $modeForceOut -match 'SOLO_TO_TEAM_TRACKED_FILES') "Switching Solo->Team with -Force must succeed and warn about tracked .ai-workspace files: $modeForceOut"
 
+    # 6zm. Round-8 (#1): SVN Install rolls back & cleans its own pending tx when stack restore fails, allowing immediate clean retry
+    $sopRemote = Join-Path $TestRoot 'sop-svn-remote'
+    [System.IO.Directory]::CreateDirectory($sopRemote) | Out-Null
+    & git init -q $sopRemote | Out-Null
+    & git -C $sopRemote config user.name 'Test' | Out-Null
+    & git -C $sopRemote config user.email 'test@example.com' | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $sopRemote $sub) -Recurse
+    }
+    Remove-Item -LiteralPath (Join-Path $sopRemote 'scripts/tests') -Recurse -Force -ErrorAction SilentlyContinue
+    & git -C $sopRemote add -A | Out-Null
+    & git -C $sopRemote commit -q -m 'sop v1' | Out-Null
+    $sopV1Sha = (& git -C $sopRemote rev-parse HEAD).Trim()
+    Write-Utf8Lf (Join-Path $sopRemote 'config/noop.txt') "v2`n"
+    & git -C $sopRemote add config/noop.txt | Out-Null
+    & git -C $sopRemote commit -q -m 'sop v2' | Out-Null
+    $sopV2Sha = (& git -C $sopRemote rev-parse HEAD).Trim()
+
+    $wsSvnRb = Join-Path $TestRoot 'ws-svn-stack-rb'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSvnRb '.svn')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSvnRb 'tools/ai-sop')) | Out-Null
+    & git clone --quiet $sopRemote (Join-Path $wsSvnRb '.ai-sop') | Out-Null
+    & git -C (Join-Path $wsSvnRb '.ai-sop') checkout --quiet $sopV1Sha | Out-Null
+    & git clone --quiet $stackOrigin (Join-Path $wsSvnRb '.ai-stack') | Out-Null
+    & git -C (Join-Path $wsSvnRb '.ai-stack') checkout --quiet $v1Sha | Out-Null
+    Write-Utf8Lf (Join-Path $wsSvnRb '.ai-stack/dirty-blocker.txt') "dirty`n"
+    $encNoBom = [Text.UTF8Encoding]::new($false)
+    $lfShaOf = { param([string]$f) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encNoBom.GetBytes(([IO.File]::ReadAllText($f) -replace "`r`n", "`n")))).ToLowerInvariant() }
+    Write-Utf8Lf (Join-Path $wsSvnRb 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopRemote
+        commit = $sopV2Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/install-ai-sop-core.ps1')) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    Write-Utf8Lf (Join-Path $wsSvnRb 'tools/ai-sop/ai-stack.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $stackOrigin
+        commit = $v2Sha
+    } | ConvertTo-Json -Depth 4)
+    $svnDirtyFailOut = (& pwsh -NoProfile -File (Join-Path $wsSvnRb '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Svn -Action Install -WorkspaceRoot $wsSvnRb 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $svnDirtyFailOut -match 'STACK_DIRTY') "SVN Install must fail STACK_DIRTY when .ai-stack is dirty: $svnDirtyFailOut"
+    $svnSopHeadAfterRb = ((& git -C (Join-Path $wsSvnRb '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $svnSopHeadAfterRb $sopV1Sha "SVN Install failure in stack restore must roll .ai-sop back to v1"
+    Remove-Item -LiteralPath (Join-Path $wsSvnRb '.ai-stack/dirty-blocker.txt') -Force
+    $svnRetryOut = (& pwsh -NoProfile -File (Join-Path $wsSvnRb '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Svn -Action Install -WorkspaceRoot $wsSvnRb 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Retrying SVN Install after cleaning .ai-stack must succeed without AI_SOP_TX_PREPARED_NO_MARKER deadlock: $svnRetryOut"
+
+    # 6zn. Round-8 (#2): SyncStack rolls back .ai-stack and preserves ai-stack.lock.json when projection fails (AI_SOP_SKILL_CONFLICT)
+    $stackConflictOrigin = Join-Path $TestRoot 'stack-conflict-origin'
+    [System.IO.Directory]::CreateDirectory($stackConflictOrigin) | Out-Null
+    & git init -q $stackConflictOrigin | Out-Null
+    & git -C $stackConflictOrigin config user.name 'Test' | Out-Null
+    & git -C $stackConflictOrigin config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $stackConflictOrigin 'skills/ok-skill/SKILL.md') "---`nname: ok-skill`n---`nok`n"
+    & git -C $stackConflictOrigin add -A | Out-Null
+    & git -C $stackConflictOrigin commit -q -m 'ok v1' | Out-Null
+    $confGoodSha = (& git -C $stackConflictOrigin rev-parse HEAD).Trim()
+    Write-Utf8Lf (Join-Path $stackConflictOrigin 'skills/implementation-engine/SKILL.md') "---`nname: implementation-engine`n---`nconflict`n"
+    & git -C $stackConflictOrigin add -A | Out-Null
+    & git -C $stackConflictOrigin commit -q -m 'conflict v2' | Out-Null
+    $confBadSha = (& git -C $stackConflictOrigin rev-parse HEAD).Trim()
+    $wsConf = Join-Path $TestRoot 'ws-sync-proj-conflict'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsConf '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsConf ".ai-sop/$sub") -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsConf 'ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsConf 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    $null = (& pwsh -NoProfile -File (Join-Path $wsConf 'ai-sop.ps1') InitHost -Stack $stackConflictOrigin -StackRef $confGoodSha -CollaborationMode Solo 2>&1)
+    $lockBeforeConf = [System.IO.File]::ReadAllText((Join-Path $wsConf 'tools/ai-sop/ai-stack.lock.json'))
+    $syncConfOut = (& pwsh -NoProfile -File (Join-Path $wsConf 'ai-sop.ps1') SyncStack -StackRef $confBadSha 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $syncConfOut -match 'AI_SOP_SKILL_CONFLICT') "SyncStack must fail AI_SOP_SKILL_CONFLICT on L1 skill collision: $syncConfOut"
+    $confHeadAfter = ((& git -C (Join-Path $wsConf '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $confHeadAfter $confGoodSha "SyncStack must roll back .ai-stack HEAD on projection failure"
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $wsConf 'tools/ai-sop/ai-stack.lock.json'))) $lockBeforeConf "SyncStack must NOT overwrite ai-stack.lock.json when projection fails"
+
+    # 6zo. Round-8 (#3): Minimal Doctor (before .ai-sop installed) treats SVN CLI as optional on pure Git workspace
+    $wsMinDoc = Join-Path $TestRoot 'ws-min-doctor-git'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsMinDoc '.git')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsMinDoc 'ai-sop.ps1')
+    $savedPathForMin = $env:PATH
+    try {
+        # Strip any directory containing svn.exe/svn from PATH while keeping pwsh and git reachable
+        $gitDir = Split-Path -Parent (Get-Command git).Source
+        $pwshDir = Split-Path -Parent (Get-Process -Id $PID).Path
+        $env:PATH = "$pwshDir$([IO.Path]::PathSeparator)$gitDir"
+        $minDocOut = (& pwsh -NoProfile -File (Join-Path $wsMinDoc 'ai-sop.ps1') Doctor 2>&1) | Out-String
+        Assert-True ($minDocOut -match '✅ SVN CLI.*optional') "Minimal Doctor must mark SVN CLI as optional pass on pure Git workspace without svn: $minDocOut"
+    } finally {
+        $env:PATH = $savedPathForMin
+    }
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

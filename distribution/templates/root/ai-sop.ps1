@@ -106,9 +106,19 @@ function Invoke-Doctor {
     try { $g = (git --version 2>&1) | Out-String; Add-Check "Git CLI" $true $g.Trim() }
     catch { Add-Check "Git CLI" $false "not found" }
 
-    # SVN
-    try { $s = (svn --version --quiet 2>&1) | Out-String; Add-Check "SVN CLI" (-not [string]::IsNullOrWhiteSpace($s)) $s.Trim() }
-    catch { Add-Check "SVN CLI" $false "not found" }
+    # SVN (required only when .svn directory exists; optional for pure Git workspaces)
+    $needsSvn = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".svn")
+    try {
+        $s = (svn --version --quiet 2>&1) | Out-String
+        if (-not [string]::IsNullOrWhiteSpace($s) -and $LASTEXITCODE -eq 0) {
+            $svnDetail = if ($needsSvn) { $s.Trim() } else { "$($s.Trim()) (optional)" }
+            Add-Check "SVN CLI" $true $svnDetail
+        } else {
+            Add-Check "SVN CLI" (-not $needsSvn) $(if ($needsSvn) { "not found (required for SVN workspace)" } else { "not found (optional — Git workspace)" })
+        }
+    } catch {
+        Add-Check "SVN CLI" (-not $needsSvn) $(if ($needsSvn) { "not found (required for SVN workspace)" } else { "not found (optional — Git workspace)" })
+    }
 
     # 最小诊断不假定项目 Java 版本；具体版本要求由宿主构建配置决定。
     $jh = [string]$env:JAVA_HOME
@@ -511,7 +521,8 @@ function Invoke-SyncStack {
     }
 
     $stackContractPath = Join-Path $sopRoot "scripts/stack-contract.ps1"
-    if (Test-Path -LiteralPath $stackContractPath -PathType Leaf) {
+    $hasStackContract = Test-Path -LiteralPath $stackContractPath -PathType Leaf
+    if ($hasStackContract) {
         . $stackContractPath
         $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
         if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
@@ -519,13 +530,24 @@ function Invoke-SyncStack {
             & $rollbackStack
             exit 1
         }
+    }
+
+    try {
+        Invoke-RefreshThreeLayerProjections
+    } catch {
+        Write-Host "SyncStack failed during 3-layer projection refresh: $($_.Exception.Message)" -ForegroundColor Red
+        & $rollbackStack
+        try { Invoke-RefreshThreeLayerProjections } catch {}
+        exit 1
+    }
+
+    if ($hasStackContract) {
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot
         if ($writtenLock) {
             Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
         }
     }
 
-    Invoke-RefreshThreeLayerProjections
     Write-Host "SyncStack completed." -ForegroundColor Green
     exit 0
 }

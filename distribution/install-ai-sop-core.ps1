@@ -1002,7 +1002,6 @@ function Invoke-AiSopSvnRollback {
         [Parameter(Mandatory)][string]$TransactionId
     )
     $stagingRoot = Join-Path $WorkspaceRoot ".ai-sop-staging"
-    $txDir = Join-Path $stagingRoot ("transactions\" + $TransactionId)
     $backupDir = Join-Path $stagingRoot ("backup-" + $TransactionId)
     $claudeTarget = Join-Path $WorkspaceRoot ".ai-sop"
     if (-not (Test-Path -LiteralPath $backupDir)) { return $false }

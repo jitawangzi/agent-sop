@@ -1492,6 +1492,65 @@ exit 0
     $polyMatch = [regex]::Match($wsStateSrc, 'Test-SpecDirHasRequirementOrDesign -SpecDir[^\r\n]+')
     Assert-True ($polyMatch.Success -and $polyMatch.Value -match '\bcpp\b' -and $polyMatch.Value -match '\brs\b' -and $polyMatch.Value -match '\bpy\b' -and $polyMatch.Value -match '\bts\b' -and $polyMatch.Value -match '\blua\b') "workflow-state.ps1 FEATURE_SCOPE_UNRESOLVED must cover polyglot source extensions (cpp/rs/py/ts/lua)"
 
+    # 6zzd. Round-14 (#2): Git-mode upgrade rolls .ai-sop back to previous HEAD when post-checkout validation fails
+    $wsGitRollback = Join-Path $TestRoot 'ws-git-upgrade-rollback'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsGitRollback 'tools/ai-sop')) | Out-Null
+    & git init -q $wsGitRollback | Out-Null
+    & git clone --quiet $sopReloadRemote (Join-Path $wsGitRollback '.ai-sop') | Out-Null
+    & git -C (Join-Path $wsGitRollback '.ai-sop') checkout --quiet $reloadV1Sha | Out-Null
+    Write-Utf8Lf (Join-Path $wsGitRollback 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopReloadRemote
+        commit = $reloadV2Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = ('0' * 64) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    $gitRbOut = (& pwsh -NoProfile -File (Join-Path $wsGitRollback '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsGitRollback -OutputFormat Json 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $gitRbOut -match 'AI_SOP_CORE_HASH_MISMATCH') "Git-mode Install must fail closed on core hash mismatch: $gitRbOut"
+    $gitRbHead = (& git -C (Join-Path $wsGitRollback '.ai-sop') rev-parse HEAD).Trim()
+    Assert-Equal $gitRbHead $reloadV1Sha "Git-mode failed upgrade must roll .ai-sop HEAD back to previous commit $reloadV1Sha (got $gitRbHead)"
+
+    # 6zze. Round-14 (#3): Doctor warns EXTERNAL_LINK_MOUNT when .ai-workspace is a Junction/symlink outside physical host root
+    $extMountTarget = Join-Path $TestRoot 'ext-mount-ai-ws'
+    [System.IO.Directory]::CreateDirectory((Join-Path $extMountTarget 'context')) | Out-Null
+    $wsExtMount = Join-Path $TestRoot 'ws-ext-mount-doctor'
+    [System.IO.Directory]::CreateDirectory($wsExtMount) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $wsSync '.ai-sop') -Destination (Join-Path $wsExtMount '.ai-sop') -Recurse
+    $linkDest = Join-Path $wsExtMount '.ai-workspace'
+    $linkCreated = $false
+    try {
+        if ($IsWindows) {
+            & cmd /c mklink /J "`"$linkDest`"" "`"$extMountTarget`"" >$null 2>&1
+            $linkCreated = ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $linkDest -PathType Container))
+        } else {
+            & ln -s $extMountTarget $linkDest 2>$null
+            $linkCreated = ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $linkDest -PathType Container))
+        }
+    } catch { $linkCreated = $false }
+    if ($linkCreated) {
+        $extDocOut = (& pwsh -NoProfile -File (Join-Path $wsExtMount '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+        Assert-True ($extDocOut -match 'EXTERNAL_LINK_MOUNT' -and $extDocOut -match 'PARALLEL_TASKS\.md') "Doctor must warn EXTERNAL_LINK_MOUNT when .ai-workspace links outside host root: $extDocOut"
+        if ($IsWindows) { & cmd /c rmdir "`"$linkDest`"" >$null 2>&1 } else { Remove-Item -LiteralPath $linkDest -Force -ErrorAction SilentlyContinue }
+    }
+
+    # 6zzf. Round-14 (#5): ai-stack-lock.schema.json rejects unknown fields in Read-AiSopStackLock and check-workspace-base.ps1
+    $wsBadStackLock = Join-Path $TestRoot 'ws-bad-stack-lock-schema'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBadStackLock 'tools/ai-sop')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBadStackLock '.ai-workspace/context')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsBadStackLock 'tools/ai-sop/ai-stack.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = 'https://example.invalid/stack.git'
+        commit = ('a' * 40)
+        unexpectedField = 'should-fail-schema'
+    } | ConvertTo-Json -Depth 4)
+    . (Join-Path $ScriptsRoot 'stack-contract.ps1')
+    $badLockRead = Read-AiSopStackLock -WorkspaceRoot $wsBadStackLock
+    Assert-True ($null -ne $badLockRead -and -not $badLockRead.Valid -and $badLockRead.ErrorCode -eq 'STACK_LOCK_INVALID') "Read-AiSopStackLock must reject ai-stack.lock.json violating ai-stack-lock.schema.json"
+    $badLockCheckOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsBadStackLock -Mode Contract -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $badLockCheckOut -match 'ai-stack\.lock\.json') "check-workspace-base.ps1 must fail JSON Schema check on invalid tools/ai-sop/ai-stack.lock.json: $badLockCheckOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

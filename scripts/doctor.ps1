@@ -321,6 +321,29 @@ if ($hasV2Specs -and $hasLegacySpecs) {
     Add-Check "Specs layout" $true ".ai-workspace/specs/ (legacy layout)"
 }
 
+# 11b2. External symlink/Junction mount check for .ai-workspace and .ai-specs
+# Task Guard and verification-inputs enforce physical containment inside the host root (see docs/PARALLEL_TASKS.md).
+if (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue) {
+    $wsPhysMount = try { Resolve-PhysicalPathIdentity -Path $WorkspaceRoot } catch { [System.IO.Path]::GetFullPath($WorkspaceRoot) }
+    $wsPhysMountPrefix = $wsPhysMount.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $mountCmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $externalMounts = [System.Collections.Generic.List[string]]::new()
+    foreach ($mountRel in @('.ai-workspace', '.ai-specs')) {
+        $mountPath = Join-Path $WorkspaceRoot $mountRel
+        if (-not (Test-Path -LiteralPath $mountPath -PathType Container)) { continue }
+        $physTarget = try { Resolve-PhysicalPathIdentity -Path $mountPath } catch { "" }
+        if (
+            -not [string]::IsNullOrWhiteSpace($physTarget) -and
+            -not ($physTarget.Equals($wsPhysMount, $mountCmp) -or $physTarget.StartsWith($wsPhysMountPrefix, $mountCmp))
+        ) {
+            $externalMounts.Add("$mountRel -> $physTarget")
+        }
+    }
+    if ($externalMounts.Count -gt 0) {
+        Add-Check "Workspace mount" $true ("WARN: EXTERNAL_LINK_MOUNT: " + ($externalMounts -join "; ") + " resolves outside the physical host workspace root; Guard and Task verification require independent working copies inside the host root (see .ai-sop/docs/PARALLEL_TASKS.md)")
+    }
+}
+
 # 11c. project-policy.json Schema & vcsDeliveryPolicy layout consistency
 $resolvedStackPolicyPath = Resolve-AiSopStackPolicyPath -WorkspaceRoot $WorkspaceRoot
 $policyCandidates = @(

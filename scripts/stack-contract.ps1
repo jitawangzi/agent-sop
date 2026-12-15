@@ -24,8 +24,10 @@ function Read-AiSopStackLock {
     if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
         return $null
     }
+    $rawText = ''
     try {
-        $obj = [System.IO.File]::ReadAllText($lockPath) | ConvertFrom-Json
+        $rawText = [System.IO.File]::ReadAllText($lockPath)
+        $obj = $rawText | ConvertFrom-Json
     } catch {
         return [pscustomobject]@{
             Path       = $lockPath
@@ -34,6 +36,21 @@ function Read-AiSopStackLock {
             Error      = "Failed to parse tools/ai-sop/ai-stack.lock.json: $($_.Exception.Message)"
             SourceUrl  = ''
             Commit     = ''
+        }
+    }
+    $schemaPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/ai-stack-lock.schema.json'
+    if (Test-Path -LiteralPath $schemaPath -PathType Leaf) {
+        $schemaErr = $null
+        if (-not ($rawText | Test-Json -SchemaFile $schemaPath -ErrorAction SilentlyContinue -ErrorVariable schemaErr)) {
+            $msg = if ($schemaErr) { ($schemaErr | Out-String).Trim() } else { 'schema mismatch' }
+            return [pscustomobject]@{
+                Path       = $lockPath
+                Valid      = $false
+                ErrorCode  = 'STACK_LOCK_INVALID'
+                Error      = "tools/ai-sop/ai-stack.lock.json violates ai-stack-lock.schema.json: $msg"
+                SourceUrl  = if ($obj.PSObject.Properties['sourceUrl']) { [string]$obj.sourceUrl } else { '' }
+                Commit     = if ($obj.PSObject.Properties['commit']) { [string]$obj.commit } else { '' }
+            }
         }
     }
     $url = if ($obj.PSObject.Properties['sourceUrl']) { [string]$obj.sourceUrl } else { '' }

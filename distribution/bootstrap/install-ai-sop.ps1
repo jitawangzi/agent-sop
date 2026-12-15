@@ -143,13 +143,17 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
 $lock = Read-AiSopLock -WorkspaceRoot $WorkspaceRoot
 
 # Git Install: regular submodule update/checkout, never swap .ai-sop (DC-016).
+$previousGitHead = ""
+$gitSwitched = $false
 if ($resolvedMode -eq "Git") {
     $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
     if (Test-Path -LiteralPath (Join-Path $sopRoot ".git")) {
         $currentHead = try { Get-AiSopGitHead -Path $sopRoot } catch { "" }
         if ($currentHead -cne $lock.commit) {
+            $previousGitHead = $currentHead
             Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'fetch','--quiet','origin') -Operation fetch -TimeoutSeconds $GitTimeoutSeconds | Out-Null
             Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'checkout',$lock.commit) -Operation checkout -TimeoutSeconds $GitTimeoutSeconds | Out-Null
+            $gitSwitched = $true
         }
     }
 } else {
@@ -169,7 +173,7 @@ if ($resolvedMode -eq "Git") {
     }
 }
 
-$rollbackPendingSvnInstall = {
+$rollbackPendingInstall = {
     if ($resolvedMode -eq "Svn" -and -not [string]::IsNullOrWhiteSpace($txId) -and -not [string]::IsNullOrWhiteSpace($journalPath)) {
         $txDirLocal = Split-Path -Parent $journalPath
         $markerLocal = Join-Path $txDirLocal "commit.marker"
@@ -180,13 +184,18 @@ $rollbackPendingSvnInstall = {
                 Remove-Item -LiteralPath $txDirLocal -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
+    } elseif ($resolvedMode -eq "Git" -and $gitSwitched -and -not [string]::IsNullOrWhiteSpace($previousGitHead)) {
+        try {
+            & git -C $sopRoot checkout --quiet $previousGitHead 2>$null | Out-Null
+            $gitSwitched = $false
+        } catch {}
     }
 }
 
 # Reload install-ai-sop-core.ps1 from the newly checked-out/swapped .ai-sop so projection generation
 # and Verify run the target version's core logic (after verifying core.blobSha256 fail-closed).
 if (-not (Test-Path -LiteralPath $CorePath -PathType Leaf)) {
-    & $rollbackPendingSvnInstall
+    & $rollbackPendingInstall
     $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
         -SourceUrl $lock.sourceUrl -Commit $lock.commit `
         -Result "CORE_MISSING" -ErrorCode "AI_SOP_CORE_MISSING" -ErrorMessage $CorePath
@@ -199,7 +208,7 @@ if ($expectedCoreSha -match '^[0-9a-f]{64}$') {
     $lfCoreBytes = Get-AiSopNormalizedFileBytes -FilePath $CorePath
     $lfCoreSha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($lfCoreBytes))).ToLowerInvariant()
     if ($rawCoreSha -cne $expectedCoreSha -and $lfCoreSha -cne $expectedCoreSha) {
-        & $rollbackPendingSvnInstall
+        & $rollbackPendingInstall
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_CORE_HASH_MISMATCH" `
@@ -217,7 +226,7 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     try {
         $null = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
     } catch {
-        & $rollbackPendingSvnInstall
+        & $rollbackPendingInstall
         $errMsg = $_.Exception.Message
         $errCode = if ($errMsg -match '^([A-Z][A-Z0-9_]+):') { $Matches[1] } else { 'STACK_RESTORE_FAILED' }
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
@@ -228,7 +237,7 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     }
     $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
     if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
-        & $rollbackPendingSvnInstall
+        & $rollbackPendingInstall
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result $stackManifestCheck.ErrorCode -ErrorCode $stackManifestCheck.ErrorCode -ErrorMessage $stackManifestCheck.Detail
@@ -245,7 +254,7 @@ if (Test-Path -LiteralPath $manifestPath) {
         $generated = Invoke-AiSopGenerateProjections -WorkspaceRoot $WorkspaceRoot `
             -Manifest $manifest -SopRoot $SopRoot
     } catch {
-        & $rollbackPendingSvnInstall
+        & $rollbackPendingInstall
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
             -SourceUrl $lock.sourceUrl -Commit $lock.commit `
             -Result "PROJECTION_GEN_FAILED" -ErrorCode "$($_.Exception.Message)"
@@ -261,8 +270,8 @@ $result = Invoke-AiSopVerify -WorkspaceRoot $WorkspaceRoot -Mode $resolvedMode `
 if ($result.result -eq "VERIFIED" -and $resolvedMode -eq "Svn") {
     $finalSha = (Get-AiSopSha256 -Path (Join-Path $WorkspaceRoot ".ai-sop"))
     Complete-AiSopSvnTransaction -JournalPath $journalPath -FinalStateSha256 $finalSha
-} elseif ($result.result -ne "VERIFIED" -and $resolvedMode -eq "Svn") {
-    & $rollbackPendingSvnInstall
+} elseif ($result.result -ne "VERIFIED") {
+    & $rollbackPendingInstall
 }
 if ($generated) { $result.changedProjections = @($generated) }
 Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat

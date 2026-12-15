@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ai-stack-lock.schema.json",
+  "title": "AI SOP Stack Lock",
+  "description": "Version lock kept in the host project root (tools/ai-sop/ai-stack.lock.json) pinning the Layer 2 technology stack (.ai-stack) to an exact remote sourceUrl and 40-char lowercase Git commit SHA.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sourceUrl",
+    "commit"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "sourceUrl": {
+      "type": "string",
+      "minLength": 1
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    }
+  }
+}

@@ -104,6 +104,7 @@ $schemaMap = @{
     "verification-commands.json" = (Join-Path $schemaRoot "verification-commands.schema.json")
     "verification-inputs.json"   = (Join-Path $schemaRoot "verification-inputs.schema.json")
     "junit-case-map.json"        = (Join-Path $schemaRoot "junit-case-map.schema.json")
+    "ai-stack.lock.json"         = (Join-Path $schemaRoot "ai-stack-lock.schema.json")
 }
 $jsonTargets = [System.Collections.Generic.List[string]]::new()
 $contextDir = Join-Path $ws ".ai-workspace/context"
@@ -115,6 +116,10 @@ $stackPolicy = Resolve-AiSopStackPolicyPath -WorkspaceRoot $ws
 $hasResolvedStackPolicy = (-not [string]::IsNullOrWhiteSpace($stackPolicy)) -and (Test-Path -LiteralPath $stackPolicy -PathType Leaf)
 if ($hasResolvedStackPolicy) {
     $jsonTargets.Add($stackPolicy)
+}
+$stackLockJson = Join-Path $ws "tools/ai-sop/ai-stack.lock.json"
+if (Test-Path -LiteralPath $stackLockJson -PathType Leaf) {
+    $jsonTargets.Add($stackLockJson)
 }
 foreach ($jf in $jsonTargets) {
     $jsonChecked++

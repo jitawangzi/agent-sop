@@ -1060,6 +1060,89 @@ exit 0
     $checkSibCmd = Get-AiSopTaskEntryCommand -CommandText 'pwsh -NoProfile -File ./ai-sop.ps1 Check -Mode Contract -SkipVerify -AllowedExternalSiblings dic_generate,configs' -WorkspacePath $wsSibHost -Agent 'CODEX'
     Assert-True ($null -ne $checkSibCmd -and $checkSibCmd.operation -eq 'Check') 'task-entry-command must whitelist Check -AllowedExternalSiblings'
 
+    # 6zh. Round-7 (#1): L1 default riskPatterns must NOT falsely match +++ b/... diff headers
+    $defPol = Get-AiSopDefaultProjectPolicy
+    $headerOnlyDiff = "diff --git a/src/session/Foo.java b/src/session/Foo.java`n--- a/src/session/Foo.java`n+++ b/src/session/Foo.java`n@@ -1,1 +1,2 @@`n+// harmless comment`n"
+    foreach ($pat in @($defPol.riskPatterns.statePersistenceMutation)) {
+        Assert-True (-not ($headerOnlyDiff -match $pat)) "Default statePersistenceMutation regex must not match +++ b/ diff header: $pat"
+    }
+
+    # 6zi. Round-7 (#2): Direct Install and Verify fail closed on incompatible .ai-stack/stack.json
+    Write-Utf8Lf (Join-Path $wsDirectBoot '.ai-stack/stack.json') (@{
+        schemaVersion = '1.0'
+        name = 'bad-verify-stack'
+        version = '9.0.0'
+        requiredSopFeatures = @('unsupported-feature-z99')
+    } | ConvertTo-Json -Depth 4)
+    $directVerifyBadOut = (& pwsh -NoProfile -File (Join-Path $wsDirectBoot '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Verify -WorkspaceRoot $wsDirectBoot 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $directVerifyBadOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "Action=Verify must fail closed on incompatible stack.json: $directVerifyBadOut"
+    $directInstallBadOut = (& pwsh -NoProfile -File (Join-Path $wsDirectBoot '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsDirectBoot 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $directInstallBadOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "Action=Install must fail closed on incompatible stack.json: $directInstallBadOut"
+
+    # 6zj. Round-7 (#3): Resolve-AiSopStackPolicyPath does NOT silently fall back to stale stack-policy.json when explicit entrypoints.policy is missing
+    $wsStalePol = Join-Path $TestRoot 'ws-stale-stack-policy'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsStalePol '.ai-stack')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsStalePol '.ai-stack/stack-policy.json') (@{ schemaVersion = '1.0'; additionalProductionPatterns = @('^stale-should-not-load/') } | ConvertTo-Json -Depth 4)
+    Write-Utf8Lf (Join-Path $wsStalePol '.ai-stack/stack.json') (@{
+        schemaVersion = '1.0'; name = 'missing-pol'; version = '1.0.0'
+        requiredSopFeatures = @('three-layer-policy-merge')
+        entrypoints = @{ policy = 'policies/nonexistent.json' }
+    } | ConvertTo-Json -Depth 4)
+    Assert-Equal (Resolve-AiSopStackPolicyPath -WorkspaceRoot $wsStalePol) '' 'Explicit missing entrypoints.policy must not silently fall back to stale stack-policy.json'
+    $effNoStale = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $wsStalePol
+    Assert-True ($effNoStale.productionPatterns -notcontains '^stale-should-not-load/') 'Effective policy must not load stale stack-policy.json when explicit entrypoints.policy is missing'
+
+    # 6zk. Round-7 (#4): SyncStack rolls back .ai-stack when git pull --ff-only fails after checkout
+    $stackDivOrigin = Join-Path $TestRoot 'stack-div-origin'
+    [System.IO.Directory]::CreateDirectory($stackDivOrigin) | Out-Null
+    & git init -q $stackDivOrigin | Out-Null
+    & git -C $stackDivOrigin config user.name 'Test' | Out-Null
+    & git -C $stackDivOrigin config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $stackDivOrigin 'README.md') "base`n"
+    & git -C $stackDivOrigin add -A | Out-Null
+    & git -C $stackDivOrigin commit -q -m 'base' | Out-Null
+    $divBaseSha = (& git -C $stackDivOrigin rev-parse HEAD).Trim()
+    & git -C $stackDivOrigin checkout -q -b diverge-branch | Out-Null
+    Write-Utf8Lf (Join-Path $stackDivOrigin 'README.md') "origin-change`n"
+    & git -C $stackDivOrigin add -A | Out-Null
+    & git -C $stackDivOrigin commit -q -m 'origin diverge' | Out-Null
+    $wsDiv = Join-Path $TestRoot 'ws-sync-div'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsDiv '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsDiv ".ai-sop/$sub") -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsDiv 'ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsDiv 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    $null = (& pwsh -NoProfile -File (Join-Path $wsDiv 'ai-sop.ps1') InitHost -Stack $stackDivOrigin -StackRef $divBaseSha -CollaborationMode Solo 2>&1)
+    # Create local branch tracking origin/diverge-branch that has diverged from remote so pull --ff-only fails
+    & git -C (Join-Path $wsDiv '.ai-stack') config user.name 'Test' | Out-Null
+    & git -C (Join-Path $wsDiv '.ai-stack') config user.email 'test@example.com' | Out-Null
+    & git -C (Join-Path $wsDiv '.ai-stack') checkout -q -B diverge-branch $divBaseSha | Out-Null
+    & git -C (Join-Path $wsDiv '.ai-stack') branch --set-upstream-to=origin/diverge-branch diverge-branch 2>$null | Out-Null
+    Write-Utf8Lf (Join-Path $wsDiv '.ai-stack/local-only.txt') "local diverge`n"
+    & git -C (Join-Path $wsDiv '.ai-stack') add local-only.txt | Out-Null
+    & git -C (Join-Path $wsDiv '.ai-stack') commit -q -m 'local diverge' | Out-Null
+    & git -C (Join-Path $wsDiv '.ai-stack') checkout -q $divBaseSha | Out-Null
+    $divSyncOut = (& pwsh -NoProfile -File (Join-Path $wsDiv 'ai-sop.ps1') SyncStack -StackRef diverge-branch 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $divSyncOut -match 'pull --ff-only') "SyncStack on diverged branch must fail pull --ff-only: $divSyncOut"
+    $divHeadAfter = ((& git -C (Join-Path $wsDiv '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $divHeadAfter $divBaseSha "SyncStack must roll back .ai-stack HEAD to pre-sync commit when git pull --ff-only fails"
+
+    # 6zl. Round-7 (#5): InitHost rejects Team<->Solo switch without -Force and warns on Solo->Team tracked files
+    $wsModeSwitch = Join-Path $TestRoot 'ws-mode-switch'
+    [System.IO.Directory]::CreateDirectory($wsModeSwitch) | Out-Null
+    & git init -q $wsModeSwitch | Out-Null
+    & git -C $wsModeSwitch config user.name 'Test' | Out-Null
+    & git -C $wsModeSwitch config user.email 'test@example.com' | Out-Null
+    $null = & (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsModeSwitch -CollaborationMode Solo
+    Assert-Equal $LASTEXITCODE 0 'Initial Solo init-host-generic must succeed'
+    & git -C $wsModeSwitch add .ai-workspace/context/project-policy.json | Out-Null
+    & git -C $wsModeSwitch commit -q -m 'track workspace in solo' | Out-Null
+    $modeMismatchOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsModeSwitch -CollaborationMode Team 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $modeMismatchOut -match 'COLLABORATION_MODE_MISMATCH') "Switching Solo->Team without -Force must fail COLLABORATION_MODE_MISMATCH: $modeMismatchOut"
+    $modeForceOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsModeSwitch -CollaborationMode Team -Force 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $modeForceOut -match 'SOLO_TO_TEAM_TRACKED_FILES') "Switching Solo->Team with -Force must succeed and warn about tracked .ai-workspace files: $modeForceOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

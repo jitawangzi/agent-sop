@@ -365,6 +365,13 @@ function Invoke-AiSopVerify {
                 -Result $stackLockCheck.ErrorCode -ErrorCode $stackLockCheck.ErrorCode `
                 -ErrorMessage $stackLockCheck.Detail
         }
+        $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
+        if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
+            return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
+                -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+                -Result $stackManifestCheck.ErrorCode -ErrorCode $stackManifestCheck.ErrorCode `
+                -ErrorMessage $stackManifestCheck.Detail
+        }
     }
     return New-AiSopInstallResult -Action "Verify" -Mode $Mode `
         -SourceUrl $lock.sourceUrl -Commit $lock.commit -Result "VERIFIED"

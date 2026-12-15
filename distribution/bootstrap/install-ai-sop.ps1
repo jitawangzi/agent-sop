@@ -160,6 +160,14 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
         Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
         exit 1
     }
+    $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
+    if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
+        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
+            -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+            -Result $stackManifestCheck.ErrorCode -ErrorCode $stackManifestCheck.ErrorCode -ErrorMessage $stackManifestCheck.Detail
+        Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
+        exit 1
+    }
 }
 
 # After checkout, generate projections (DC-019) then verify (DC-017).

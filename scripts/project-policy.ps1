@@ -34,10 +34,10 @@ function Get-AiSopDefaultProjectPolicy {
         additionalProductionPatterns = @()
         riskPatterns = [ordered]@{
             statePersistenceMutation = @(
-                '(?im)^\+\s*.*?\b(?:user|account|role|member)\s*\.\s*(?:get\w+\(\)\s*\.\s*)?(?:set|add|cost|reduce|consume|deduct|modify|reset|grant|pay|spend|give|clear|charge)\w*\b',
-                '(?im)^\+\s*.*?\b\w*(?:Dao|Repository|Repo|Mapper|Service|Manager|Store|Cache|Table|Entity|Record|Helper)\s*\.\s*(?:save|saveOrUpdate|saveAll|insert|insertSelective|update|updateById|delete|deleteById|deleteAll|remove|modify|upsert|persist|merge|flush|findAndModify|findByIdAndUpdate|batchUpdate|execute|cost|add|reduce|consume|deduct|grant|reset)\w*\b',
-                '(?im)^\+\s*.*?\b(?:mongoTemplate|redisTemplate|entityManager|session|jdbcTemplate|sqlSession)\b',
-                '(?im)^\+\s*.*?\b(?:resetDaily|resetCycle|resetWeekly|resetMonth|addCurrency|deductCurrency|modifyCurrency|(?:get|set|add|cost|reduce|consume|has)(?:Money|Currency|Point|Score))\b'
+                '(?im)^\+(?!\+\+)\s*.*?\b(?:user|account|role|member)\s*\.\s*(?:get\w+\(\)\s*\.\s*)?(?:set|add|cost|reduce|consume|deduct|modify|reset|grant|pay|spend|give|clear|charge)\w*\b',
+                '(?im)^\+(?!\+\+)\s*.*?\b\w*(?:Dao|Repository|Repo|Mapper|Service|Manager|Store|Cache|Table|Entity|Record|Helper)\s*\.\s*(?:save|saveOrUpdate|saveAll|insert|insertSelective|update|updateById|delete|deleteById|deleteAll|remove|modify|upsert|persist|merge|flush|findAndModify|findByIdAndUpdate|batchUpdate|execute|cost|add|reduce|consume|deduct|grant|reset)\w*\b',
+                '(?im)^\+(?!\+\+)\s*.*?\b(?:mongoTemplate|redisTemplate|entityManager|session|jdbcTemplate|sqlSession)\b',
+                '(?im)^\+(?!\+\+)\s*.*?\b(?:resetDaily|resetCycle|resetWeekly|resetMonth|addCurrency|deductCurrency|modifyCurrency|(?:get|set|add|cost|reduce|consume|has)(?:Money|Currency|Point|Score))\b'
             )
             typeExtension = @()
             publicRouting = @()
@@ -192,6 +192,10 @@ function Resolve-AiSopStackPolicyPath {
                             return $candPhys
                         }
                     }
+                    # Explicit entrypoints.policy declared in stack.json is missing or escapes .ai-stack:
+                    # refuse to silently fall back to a stale .ai-stack/stack-policy.json;
+                    # Test-AiSopStackManifest surfaces STACK_ENTRYPOINT_MISSING / STACK_ENTRYPOINT_ESCAPE.
+                    return ""
                 }
             }
         } catch {}
@@ -251,6 +255,7 @@ function Get-AiSopEffectiveProjectPolicy {
 
     $loadedSources = [System.Collections.Generic.List[string]]::new()
     foreach ($layer in $layers) {
+        if ([string]::IsNullOrWhiteSpace([string]$layer.Path)) { continue }
         $data = Read-AiSopPolicyLayerFile -Path $layer.Path -LayerName $layer.Name
         if ($null -eq $data) { continue }
         $loadedSources.Add($layer.Path)

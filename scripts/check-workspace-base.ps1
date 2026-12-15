@@ -112,7 +112,7 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
         ForEach-Object { $jsonTargets.Add($_.FullName) }
 }
 $stackPolicy = Resolve-AiSopStackPolicyPath -WorkspaceRoot $ws
-$hasResolvedStackPolicy = Test-Path -LiteralPath $stackPolicy -PathType Leaf
+$hasResolvedStackPolicy = (-not [string]::IsNullOrWhiteSpace($stackPolicy)) -and (Test-Path -LiteralPath $stackPolicy -PathType Leaf)
 if ($hasResolvedStackPolicy) {
     $jsonTargets.Add($stackPolicy)
 }

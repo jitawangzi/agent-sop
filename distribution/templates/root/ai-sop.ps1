@@ -456,10 +456,21 @@ function Invoke-SyncStack {
         exit 1
     }
 
-    # Record pre-sync state so incompatible stack.json changes can be rolled back cleanly
+    # Record pre-sync state so failed pull or incompatible stack.json can be rolled back cleanly
     $origBranch = ((& git -C $stackDir symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
     $origWasAttached = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($origBranch))
     $origHead = ((& git -C $stackDir rev-parse HEAD 2>$null) | Out-String).Trim()
+    $rollbackStack = {
+        if (-not [string]::IsNullOrWhiteSpace($origHead)) {
+            Write-Host "Rolling back .ai-stack to pre-sync state ($($origHead.Substring(0, [Math]::Min(7, $origHead.Length))))..." -ForegroundColor Yellow
+            if ($origWasAttached) {
+                & git -C $stackDir checkout --quiet $origBranch 2>&1 | Out-Null
+                & git -C $stackDir reset --hard --quiet $origHead 2>&1 | Out-Null
+            } else {
+                & git -C $stackDir checkout --quiet $origHead 2>&1 | Out-Null
+            }
+        }
+    }
 
     # Fetch from remotes when configured
     $remotes = (& git -C $stackDir remote 2>&1) | Out-String
@@ -488,6 +499,7 @@ function Invoke-SyncStack {
             & git -C $stackDir pull --ff-only 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) {
                 Write-Host "SyncStack failed: git pull --ff-only in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
+                & $rollbackStack
                 exit 1
             }
         } else {
@@ -504,15 +516,7 @@ function Invoke-SyncStack {
         $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
         if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
             Write-Host "SyncStack failed: $($stackManifestCheck.Detail)" -ForegroundColor Red
-            if (-not [string]::IsNullOrWhiteSpace($origHead)) {
-                Write-Host "Rolling back .ai-stack to pre-sync state ($($origHead.Substring(0, [Math]::Min(7, $origHead.Length))))..." -ForegroundColor Yellow
-                if ($origWasAttached) {
-                    & git -C $stackDir checkout --quiet $origBranch 2>&1 | Out-Null
-                    & git -C $stackDir reset --hard --quiet $origHead 2>&1 | Out-Null
-                } else {
-                    & git -C $stackDir checkout --quiet $origHead 2>&1 | Out-Null
-                }
-            }
+            & $rollbackStack
             exit 1
         }
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot

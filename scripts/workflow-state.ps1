@@ -2918,10 +2918,10 @@ function Get-SemanticRiskAssessment {
     # ALL_CAPS token alternative must use -cmatch: PowerShell -match is case-insensitive
     # even with a case-sensitive character class, so "package test;" would look like TYPE_EXTENSION.
     $hitTypeExtension = (
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?enum\s+\w+|public\s+static\s+final\s+int\s+TYPE_|\bTYPE_\w+\b)' -or
-        $codeDiff -cmatch '(?m)^\+\s*.*?\b[A-Z][A-Z0-9_]{2,}\s*(?:\([^)]*\))?\s*[,;]' -or
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?class\s+\w*(?:Processor|Handler|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b' -or
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:implements|extends)\s+\w*(?:Handler|Processor|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b'
+        $codeDiff -match '(?im)^\+(?!\+\+)\s*.*?\b(?:(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?enum\s+\w+|public\s+static\s+final\s+int\s+TYPE_|\bTYPE_\w+\b)' -or
+        $codeDiff -cmatch '(?m)^\+(?!\+\+)\s*.*?\b[A-Z][A-Z0-9_]{2,}\s*(?:\([^)]*\))?\s*[,;]' -or
+        $codeDiff -match '(?im)^\+(?!\+\+)\s*.*?\b(?:public\s+|protected\s+|private\s+)?(?:final\s+|abstract\s+)?class\s+\w*(?:Processor|Handler|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b' -or
+        $codeDiff -match '(?im)^\+(?!\+\+)\s*.*?\b(?:implements|extends)\s+\w*(?:Handler|Processor|Action|Strategy|Listener|Interceptor|Filter|Controller|Dispatcher|Router)\b'
     )
     if (-not $hitTypeExtension) {
         foreach ($pat in @($policyRisk.typeExtension)) {
@@ -2935,8 +2935,8 @@ function Get-SemanticRiskAssessment {
     
     # Trigger 2: PUBLIC_ROUTING (Dispatcher / routing modifications, multi-branch insertions in entry points)
     $hitPublicRouting = (
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:registerHandler|addHandler|router\.add|routes\.put|registerAction|registerProcessor)\b' -or
-        $codeDiff -match '(?im)(?:diff --git a/.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource)|\+\+\+\s+.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource))[\s\S]*?(?:^\+\s*(?:switch\s*\(|case\s+[^:]+:|if\s*\(|else\s+if\s*\(|return\s+new\s+ResponseEntity|@(?:GetMapping|PostMapping|RequestMapping|PatchMapping|DeleteMapping)))'
+        $codeDiff -match '(?im)^\+(?!\+\+)\s*.*?\b(?:registerHandler|addHandler|router\.add|routes\.put|registerAction|registerProcessor)\b' -or
+        $codeDiff -match '(?im)(?:diff --git a/.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource)|\+\+\+\s+.*?(?:Action|Servlet|Router|Dispatcher|Controller|Process|Handler|Protocol|Endpoint|Resource))[\s\S]*?(?:^\+(?!\+\+)\s*(?:switch\s*\(|case\s+[^:]+:|if\s*\(|else\s+if\s*\(|return\s+new\s+ResponseEntity|@(?:GetMapping|PostMapping|RequestMapping|PatchMapping|DeleteMapping)))'
     )
     if (-not $hitPublicRouting) {
         foreach ($pat in @($policyRisk.publicRouting)) {
@@ -2960,7 +2960,7 @@ function Get-SemanticRiskAssessment {
     
     # Trigger 4: COMPAT_CONCURRENCY (Serialization, locks, concurrency primitives)
     $hitCompatConcurrency = (
-        $codeDiff -match '(?im)^\+\s*.*?\b(?:implements\s+Serializable|serialVersionUID|RLock|DistributedLock|synchronized\s*\(|volatile\s+|Atomic(?:Integer|Long|Boolean|Reference))\b'
+        $codeDiff -match '(?im)^\+(?!\+\+)\s*.*?\b(?:implements\s+Serializable|serialVersionUID|RLock|DistributedLock|synchronized\s*\(|volatile\s+|Atomic(?:Integer|Long|Boolean|Reference))\b'
     )
     if (-not $hitCompatConcurrency) {
         foreach ($pat in @($policyRisk.compatConcurrency)) {

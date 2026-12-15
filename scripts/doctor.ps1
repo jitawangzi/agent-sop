@@ -318,7 +318,7 @@ $policyCandidates = @(
 $policyErrors = @()
 $policyFound = 0
 foreach ($pp in $policyCandidates) {
-    if (Test-Path -LiteralPath $pp -PathType Leaf) {
+    if (-not [string]::IsNullOrWhiteSpace($pp) -and (Test-Path -LiteralPath $pp -PathType Leaf)) {
         $policyFound++
         if (Test-Path -LiteralPath $script:AiSopProjectPolicySchemaPath -PathType Leaf) {
             $schemaCheck = Test-AiSopProjectPolicySchema -Path $pp

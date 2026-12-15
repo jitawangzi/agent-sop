@@ -65,6 +65,7 @@
               }
             },
             "structuralConfig": {
+              "description": "Regex patterns evaluated against the full scoped diff (including JSON, YAML, XML, and CSV config/data files).",
               "type": "array",
               "items": {
                 "type": "string",
@@ -72,6 +73,7 @@
               }
             },
             "custom": {
+              "description": "Custom trigger rules evaluated against the code-only diff (excludes pure data/doc files such as .csv, .tsv, .json, .txt, .md, .yml/.yaml; use structuralConfig for config/data file rules).",
               "type": "array",
               "items": {
                 "type": "object",

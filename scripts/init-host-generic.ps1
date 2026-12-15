@@ -247,9 +247,7 @@ $requiredIgnoreEntries = if ($CollaborationMode -eq "Solo") {
     }
     foreach ($e in @(
         ".ai-workspace/",
-        ".ai-workspace/.runtime/",
         ".ai-specs/",
-        ".ai-specs/.runtime/",
         ".ai-sop-staging/",
         ".agents/",
         ".claude/",
@@ -321,11 +319,13 @@ if (($Force -or $CleanSoloGitignore -or $CleanModeGitignore) -and $Collaboration
 } elseif (($Force -or $CleanModeGitignore) -and $CollaborationMode -eq "Team" -and $existingLines.Count -gt 0) {
     # When switching Solo -> Team with -Force, remove redundant Solo-only fine-grained .ai-workspace entries.
     $soloOnlyEntries = @(
+        '.ai-workspace/.runtime',
         '.ai-workspace/.artifacts',
         '.ai-workspace/.external',
         '.ai-workspace/trusted-siblings.json',
         '.ai-workspace/trusted-siblings.local.json',
-        '.ai-workspace/studio-whole-review'
+        '.ai-workspace/studio-whole-review',
+        '.ai-specs/.runtime'
     )
     $filtered = [System.Collections.Generic.List[string]]::new()
     $removedAny = $false

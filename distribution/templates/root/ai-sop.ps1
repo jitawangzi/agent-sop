@@ -103,7 +103,14 @@ function Invoke-Doctor {
     Add-Check "PowerShell 7+" ($PSVersionTable.PSVersion.Major -ge 7) $PSVersionTable.PSVersion.ToString()
 
     # Git
-    try { $g = (git --version 2>&1) | Out-String; Add-Check "Git CLI" $true $g.Trim() }
+    try {
+        $g = (git --version 2>&1) | Out-String
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($g)) {
+            Add-Check "Git CLI" $true $g.Trim()
+        } else {
+            Add-Check "Git CLI" $false "not found or exited with $LASTEXITCODE"
+        }
+    }
     catch { Add-Check "Git CLI" $false "not found" }
 
     # SVN (required only when .svn directory exists; optional for pure Git workspaces)

@@ -1460,6 +1460,38 @@ exit 0
     $genReadmeHead = [System.IO.File]::ReadAllText((Join-Path $wsGenCorrupt '.ai-workspace/context/README.md'))
     Assert-True ($genReadmeHead -match '<!-- context-meta owner:solo reviewedAt:\d{4}-\d{2}-\d{2} expiresAt:\d{4}-\d{2} -->') "init-host-generic must emit aligned context-meta header with owner/reviewedAt/expiresAt: $genReadmeHead"
 
+    # 6zzc. Round-13: Team .gitignore omits redundant .runtime sub-entries; Solo->Team -Force cleans them; minimal Doctor rejects non-zero git shim; polyglot FEATURE_SCOPE_UNRESOLVED regex covers py/rs/cpp/ts
+    $genSwitchTeam = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsGenCorrupt -CollaborationMode Team -Force 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "init-host-generic Solo->Team -Force must succeed: $genSwitchTeam"
+    $genTeamGi = [System.IO.File]::ReadAllText((Join-Path $wsGenCorrupt '.gitignore'))
+    Assert-True (($genTeamGi -match '(?m)^\.ai-workspace/$') -and ($genTeamGi -match '(?m)^\.ai-specs/$')) "Team .gitignore must ignore top-level .ai-workspace/ and .ai-specs/: $genTeamGi"
+    Assert-True (($genTeamGi -notmatch '(?m)^\.ai-workspace/\.runtime/?$') -and ($genTeamGi -notmatch '(?m)^\.ai-specs/\.runtime/?$')) "Team .gitignore must not keep redundant .runtime sub-entries: $genTeamGi"
+
+    $wsMinGit = Join-Path $TestRoot 'ws-minimal-git-shim'
+    [System.IO.Directory]::CreateDirectory($wsMinGit) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsMinGit 'ai-sop.ps1')
+    $fakeGitBin = Join-Path $TestRoot 'fake-git-bin'
+    [System.IO.Directory]::CreateDirectory($fakeGitBin) | Out-Null
+    if ($IsWindows) {
+        Write-Utf8Lf (Join-Path $fakeGitBin 'git.cmd') "@echo off`r`necho broken git shim 1>&2`r`nexit /b 1`r`n"
+    } else {
+        $fakeGitSh = Join-Path $fakeGitBin 'git'
+        Write-Utf8Lf $fakeGitSh "#!/bin/sh`necho broken git shim >&2`nexit 1`n"
+        & chmod +x $fakeGitSh
+    }
+    $savedPathGit = $env:PATH
+    try {
+        $env:PATH = $fakeGitBin + [System.IO.Path]::PathSeparator + $savedPathGit
+        $minGitOut = (& pwsh -NoProfile -File (Join-Path $wsMinGit 'ai-sop.ps1') Doctor 2>&1) | Out-String
+        Assert-True ($LASTEXITCODE -ne 0 -and $minGitOut -match '❌ Git CLI.*exited with 1') "Minimal Doctor must fail Git CLI when git exits non-zero: $minGitOut"
+    } finally {
+        $env:PATH = $savedPathGit
+    }
+
+    $wsStateSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsRoot 'workflow-state.ps1'))
+    $polyMatch = [regex]::Match($wsStateSrc, 'Test-SpecDirHasRequirementOrDesign -SpecDir[^\r\n]+')
+    Assert-True ($polyMatch.Success -and $polyMatch.Value -match '\bcpp\b' -and $polyMatch.Value -match '\brs\b' -and $polyMatch.Value -match '\bpy\b' -and $polyMatch.Value -match '\bts\b' -and $polyMatch.Value -match '\blua\b') "workflow-state.ps1 FEATURE_SCOPE_UNRESOLVED must cover polyglot source extensions (cpp/rs/py/ts/lua)"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

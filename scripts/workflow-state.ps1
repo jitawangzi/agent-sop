@@ -2885,7 +2885,7 @@ function Get-SemanticRiskAssessment {
         $excluded = $prodTotal - $prodKept
         $sample = (@($locators | Select-Object -First 8) -join ", ")
         $details.Add("Feature-scoped semantic scan: kept $prodKept of $prodTotal production diff files matching spec locators ($sample). Excluded $excluded unrelated workspace files.")
-    } elseif ((Test-SpecDirHasRequirementOrDesign -SpecDir $SpecDir) -and ($fullDiff -match '(?i)(?:diff --git |\+\+\+\s+)\S+\.(?:java|kt|kts|groovy|cs|go)\b')) {
+    } elseif ((Test-SpecDirHasRequirementOrDesign -SpecDir $SpecDir) -and ($fullDiff -match '(?i)(?:diff --git |\+\+\+\s+)\S+\.(?:java|kt|kts|groovy|scala|cs|go|cpp|cc|cxx|c|h|hpp|hh|rs|py|ts|tsx|js|jsx|mjs|cjs|lua|rb|php|swift)\b')) {
         $triggersHit.Add("FEATURE_SCOPE_UNRESOLVED")
         $details.Add("Feature specs cite no Class/file locators while the workspace has production source diffs; failing closed rather than attributing unrelated dirt to this feature.")
         $scopedDiff = ""

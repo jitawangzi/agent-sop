@@ -14,6 +14,6 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 - VERIFY（实现与内审完成后）：按路径决策表执行（表征/冷重载 = 路径 A 自动化测试方法；完整业务链路 = 路径 B），通过 `Task Run` 留存真实执行证据（不得手写功能级 `executionEvidence` 或口头“测过了”）
 - `CHARACTERIZATION` 的 `automationCarrier` 必须是可静态定位的路径 A 测试方法（`文件路径#方法名`），且包含符合宿主契约的持久化冷重载调用
 - 若宿主已挂载 `.ai-stack/`，按单跳插槽读取 `.ai-stack/rules/{coding-style-base,architecture-principles,defect-catalog}.md`（存在即加载，无栈项目静默跳过）
-- 按 `.ai-workspace/context/README.md` 索引加载 `.ai-workspace/context/client-test.md`、`verification-commands.json`（及宿主可选的专属验收扩展 Skill）与功能 05 文档
+- 按 `.ai-workspace/context/README.md` 索引加载宿主实际存在的测试文档（如 `verification-commands.json`、可选的 `client-test.md` 及宿主专属验收扩展 Skill，缺失静默跳过）与功能 05 文档
 - 遵循集合枚举全覆盖规则（有限集合逐元素有独立配置时枚举，非抽样）
 - 返回结论给 Superpowers controller，不自行接管编排

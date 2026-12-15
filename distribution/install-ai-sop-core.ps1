@@ -57,7 +57,7 @@ function Get-AiSopGitHead {
 }
 
 function Get-AiSopSchemaRoot {
-    return Join-Path $PSScriptRoot "..\schemas"
+    return Join-Path $PSScriptRoot "../schemas"
 }
 
 function Test-AiSopLock {
@@ -110,7 +110,7 @@ function Get-AiSopGitBlobSha256 {
 
 function Read-AiSopLock {
     param([Parameter(Mandatory)][string]$WorkspaceRoot)
-    $lockPath = Join-Path $WorkspaceRoot "tools\ai-sop\ai-sop.lock.json"
+    $lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
     if (-not (Test-Path -LiteralPath $lockPath)) {
         throw "AI_SOP_LOCK_MISSING"
     }
@@ -135,7 +135,7 @@ function Resolve-AiSopMode {
 
 function Get-AiSopTransactionRoot {
     param([Parameter(Mandatory)][string]$WorkspaceRoot)
-    return Join-Path $WorkspaceRoot ".ai-sop-staging\transactions"
+    return Join-Path $WorkspaceRoot ".ai-sop-staging/transactions"
 }
 
 function New-AiSopInstallResult {
@@ -854,7 +854,7 @@ function Invoke-AiSopSvnInstall {
     $ErrorActionPreference = "Stop"
     $WorkspaceRoot=Resolve-PhysicalPathIdentity $WorkspaceRoot
     $stagingRoot = Join-Path $WorkspaceRoot ".ai-sop-staging"
-    $txDir = Join-Path $stagingRoot ("transactions\" + $TransactionId)
+    $txDir = Join-Path $stagingRoot ("transactions/" + $TransactionId)
     $stagingCheckout = Join-Path $stagingRoot ("staging-" + $TransactionId)
     $backupDir = Join-Path $stagingRoot ("backup-" + $TransactionId)
     $claudeTarget = Join-Path $WorkspaceRoot ".ai-sop"

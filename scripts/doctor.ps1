@@ -473,7 +473,11 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     . $stackContractScript
     $stackLockStatus = Test-AiSopStackLockCompliance -WorkspaceRoot $WorkspaceRoot
     if ($stackLockStatus.HasLock) {
-        Add-Check "Stack Lock" $stackLockStatus.Pass $stackLockStatus.Detail
+        $lockDetail = $stackLockStatus.Detail
+        if ($stackLockStatus.Pass -and $isTeamMode -and (Get-Command Test-AiSopIsLocalStackSourceUrl -ErrorAction SilentlyContinue) -and (Test-AiSopIsLocalStackSourceUrl -SourceUrl $stackLockStatus.SourceUrl)) {
+            $lockDetail = "WARN: STACK_LOCK_LOCAL_SOURCE: ai-stack.lock.json points to local path '$($stackLockStatus.SourceUrl)' under Team mode; switch origin to a shared Git remote URL so other machines can restore .ai-stack"
+        }
+        Add-Check "Stack Lock" $stackLockStatus.Pass $lockDetail
     }
     $stackManifestInfo = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
     if ($stackManifestInfo.Present) {

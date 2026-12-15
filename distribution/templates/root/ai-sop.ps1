@@ -645,17 +645,21 @@ function Invoke-SyncStack {
         }
     } else {
         $headSha = ((& git -C $stackDir rev-parse --short HEAD 2>&1) | Out-String).Trim()
-        $upstreamHint = ""
-        foreach ($candRef in @('refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')) {
-            $candSha = ((& git -C $stackDir rev-parse --short $candRef 2>$null) | Out-String).Trim()
-            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($candSha)) {
-                if ($candSha -ne $headSha) {
-                    $upstreamHint = " Upstream ($($candRef -replace '^refs/remotes/', '')) is at $candSha."
+        if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+            Write-Host "SyncStack: .ai-stack checked out requested ref '$StackRef' ($headSha, detached HEAD); refreshing projections and lock." -ForegroundColor Cyan
+        } else {
+            $upstreamHint = ""
+            foreach ($candRef in @('refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')) {
+                $candSha = ((& git -C $stackDir rev-parse --short $candRef 2>$null) | Out-String).Trim()
+                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($candSha)) {
+                    if ($candSha -ne $headSha) {
+                        $upstreamHint = " Upstream ($($candRef -replace '^refs/remotes/', '')) is at $candSha."
+                    }
+                    break
                 }
-                break
             }
+            Write-Host "SyncStack: .ai-stack is pinned in detached HEAD state ($headSha); skipping git pull and refreshing projections only.$upstreamHint To upgrade to a branch/tag, run './ai-sop.ps1 SyncStack -StackRef <branch|tag|commit>' (e.g. -StackRef main)." -ForegroundColor Yellow
         }
-        Write-Host "SyncStack: .ai-stack is pinned in detached HEAD state ($headSha); skipping git pull and refreshing projections only.$upstreamHint To upgrade to a branch/tag, run './ai-sop.ps1 SyncStack -StackRef <branch|tag|commit>' (e.g. -StackRef main)." -ForegroundColor Yellow
     }
 
     $stackContractPath = Join-Path $sopRoot "scripts/stack-contract.ps1"
@@ -683,6 +687,21 @@ function Invoke-SyncStack {
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot
         if ($writtenLock) {
             Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
+        }
+    }
+
+    $postSyncDoctor = Join-Path $sopRoot "scripts/doctor.ps1"
+    $wsContextDir = Join-Path $WorkspaceRoot ".ai-workspace/context"
+    $wsLockFile = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
+    if ((Test-Path -LiteralPath $postSyncDoctor -PathType Leaf) -and (Test-Path -LiteralPath $wsContextDir -PathType Container) -and (Test-Path -LiteralPath $wsLockFile -PathType Leaf)) {
+        Write-Host ""
+        Write-Host "=== Post-SyncStack self-check ===" -ForegroundColor Cyan
+        $global:LASTEXITCODE = 0
+        & $postSyncDoctor
+        $syncDocCode = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+        if ($syncDocCode -ne 0) {
+            Write-Host "SyncStack updated projections and lock, but Doctor self-check reported failures (exit $syncDocCode)." -ForegroundColor Red
+            exit $syncDocCode
         }
     }
 

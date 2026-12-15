@@ -195,9 +195,9 @@ T3/T4 完整交付中的标准流程为：
 1. `01_server_rules.md` 与 `06_design_contract.md`
 2. `.ai-workspace/context/project-summary.md`
 3. `.ai-workspace/context/coding-style.md`（**默认工程规范**，必须用 Read 打开）
-4. `.ai-workspace/context/business-logic-pattern.md`（及涉及的 `business-patterns/` 专题）
-5. 如涉及协议，加载 `.ai-workspace/context/proto-rules.md`
-6. 如涉及静态配置，加载 `.ai-workspace/context/config-rules.md`
+4. `.ai-workspace/context/business-logic-pattern.md`（若存在，及按 `README.md` 索引涉及的可选 `business-patterns/` 专题；缺失静默跳过）
+5. 如涉及协议且文件存在，按索引加载 `.ai-workspace/context/proto-rules.md`（缺失静默跳过）
+6. 如涉及静态配置且文件存在，按索引加载 `.ai-workspace/context/config-rules.md`（缺失静默跳过）
 7. `.ai-stack/rules/defect-catalog.md`（存在即加载，无栈项目静默跳过）与 `.ai-workspace/context/defect-checkpoints.md`（若存在，加载宿主专项缺陷模式库）
 
 T3/T4 交付审查必须按现行门禁校验 `00_workflow_state.json`（Schema `.ai-sop/schemas/workflow-state.schema.json`），确认适用批准有效且 SHA-256 匹配。T1/T2 依据本次明确需求与适用文档审查，不要求补 T3/T4 批准。`REPORT_ONLY` 记录文档来源与验证缺口，继续有依据的静态检查。

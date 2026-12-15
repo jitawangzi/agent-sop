@@ -33,7 +33,7 @@ param(
 $ErrorActionPreference = "Stop"
 $WorkspaceRoot = [System.IO.Path]::GetFullPath($WorkspaceRoot)
 $SopRoot = Join-Path $WorkspaceRoot ".ai-sop"
-$ExternalBootstrap = Join-Path $SopRoot "distribution\bootstrap\install-ai-sop.ps1"
+$ExternalBootstrap = Join-Path $SopRoot "distribution/bootstrap/install-ai-sop.ps1"
 
 function Remove-AiSopBootstrapDirSafe {
     param([string]$DirPath)
@@ -80,7 +80,7 @@ if (
     $Action -eq "Install" -and
     $isLockBootstrapCandidate
 ) {
-    $lockPath = Join-Path $WorkspaceRoot "tools\ai-sop\ai-sop.lock.json"
+    $lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
     if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
         $lockObj = $null
         try {

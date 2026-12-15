@@ -57,10 +57,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 $ClaudeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-. (Join-Path $ClaudeRoot "scripts\path-identity.ps1")
-. (Join-Path $ClaudeRoot "scripts\workflow-transaction.ps1")
-. (Join-Path $ClaudeRoot "scripts\workflow-session.ps1")
-. (Join-Path $ClaudeRoot "scripts\workflow-command-grant.ps1")
+. (Join-Path $ClaudeRoot "scripts/path-identity.ps1")
+. (Join-Path $ClaudeRoot "scripts/workflow-transaction.ps1")
+. (Join-Path $ClaudeRoot "scripts/workflow-session.ps1")
+. (Join-Path $ClaudeRoot "scripts/workflow-command-grant.ps1")
 
 $ResolvedSpecDirectory = Resolve-PhysicalPathIdentity -Path $SpecDirectory
 $ResolvedWorkspace = Resolve-PhysicalPathIdentity -Path $WorkspaceRoot

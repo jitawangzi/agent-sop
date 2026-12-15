@@ -30,7 +30,7 @@ param(
 $ErrorActionPreference = "Stop"
 $WorkspaceRoot = [System.IO.Path]::GetFullPath($WorkspaceRoot)
 $SopRoot = Join-Path $WorkspaceRoot ".ai-sop"
-$CorePath = Join-Path $SopRoot "distribution\install-ai-sop-core.ps1"
+$CorePath = Join-Path $SopRoot "distribution/install-ai-sop-core.ps1"
 
 if (-not (Test-Path -LiteralPath $CorePath)) {
     $r = [ordered]@{
@@ -59,7 +59,7 @@ if ($Action -eq "Verify") {
 Restore-AiSopInstallTransactions -WorkspaceRoot $WorkspaceRoot -ClaudeRoot $SopRoot
 
 # Install path: if lock is missing, auto-bootstrap it from .ai-sop submodule HEAD
-$lockPath = Join-Path $WorkspaceRoot "tools\ai-sop\ai-sop.lock.json"
+$lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
 if (-not (Test-Path -LiteralPath $lockPath)) {
     $headCommit = ""
     if (Test-Path -LiteralPath (Join-Path $SopRoot ".git")) {
@@ -72,7 +72,7 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
         exit 1
     }
     $headCommit = $headCommit.Trim()
-    $manifestFile = Join-Path $SopRoot "distribution\project-manifest.json"
+        $manifestFile = Join-Path $SopRoot "distribution/project-manifest.json"
     $resolvedSourceUrl = $SourceUrl
     if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
         $detectedOrigin = ((& git -C $SopRoot remote get-url origin 2>$null) | Out-String).Trim()
@@ -106,11 +106,11 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
         return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
     }
     $manifestSha = & $getLfLockSha $manifestFile
-    $coreFile = Join-Path $SopRoot "distribution\install-ai-sop-core.ps1"
+    $coreFile = Join-Path $SopRoot "distribution/install-ai-sop-core.ps1"
     $coreSha = & $getLfLockSha $coreFile
-    $bootstrapFile = Join-Path $SopRoot "distribution\bootstrap\install-ai-sop.ps1"
+    $bootstrapFile = Join-Path $SopRoot "distribution/bootstrap/install-ai-sop.ps1"
     $bootstrapSha = & $getLfLockSha $bootstrapFile
-    $certFile = Join-Path $SopRoot "distribution\harness-certification.json"
+    $certFile = Join-Path $SopRoot "distribution/harness-certification.json"
     $certSha = & $getLfLockSha $certFile
 
     $lockDir = Split-Path -Parent $lockPath

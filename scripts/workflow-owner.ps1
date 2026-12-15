@@ -93,7 +93,7 @@ $ClaudeRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "workflow-command-grant.ps1")
 . (Join-Path $PSScriptRoot "task-context.ps1")
 if ($PSBoundParameters.ContainsKey('Tier') -and $Tier -cnotin @('T1', 'T2', 'T3', 'T4', 'FAST_TRACK')) { throw 'WORKFLOW_TIER_INVALID' }
-$SchemaPath = Join-Path $ClaudeRoot "schemas\workflow-owner.schema.json"
+$SchemaPath = Join-Path $ClaudeRoot "schemas/workflow-owner.schema.json"
 
 function Assert-OwnerSchema {
     param([string]$Json)
@@ -264,13 +264,13 @@ if ([string]::IsNullOrWhiteSpace($ownerWs)) {
 if ([string]::IsNullOrWhiteSpace($SpecDirectory) -and -not [string]::IsNullOrWhiteSpace($Feature)) {
     $candidates = @()
     if (-not [string]::IsNullOrWhiteSpace($ownerWs)) {
-        $candidates += (Join-Path $ownerWs ".ai-specs\features\$Feature")
-        $candidates += (Join-Path $ownerWs ".ai-workspace\specs\features\$Feature")
-        $candidates += (Join-Path $ownerWs ".ai-sop\specs\features\$Feature")
+        $candidates += (Join-Path $ownerWs ".ai-specs/features/$Feature")
+        $candidates += (Join-Path $ownerWs ".ai-workspace/specs/features/$Feature")
+        $candidates += (Join-Path $ownerWs ".ai-sop/specs/features/$Feature")
     }
-    $candidates += (Join-Path (Get-Location).Path ".ai-specs\features\$Feature")
-    $candidates += (Join-Path (Get-Location).Path ".ai-workspace\specs\features\$Feature")
-    $candidates += (Join-Path (Get-Location).Path ".ai-sop\specs\features\$Feature")
+    $candidates += (Join-Path (Get-Location).Path ".ai-specs/features/$Feature")
+    $candidates += (Join-Path (Get-Location).Path ".ai-workspace/specs/features/$Feature")
+    $candidates += (Join-Path (Get-Location).Path ".ai-sop/specs/features/$Feature")
     foreach ($cand in $candidates) {
         if (Test-Path -LiteralPath $cand -PathType Container) {
             $SpecDirectory = $cand

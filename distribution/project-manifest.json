@@ -50,8 +50,8 @@
     {
       "source": "distribution/templates/root/ai-sop.ps1",
       "target": "ai-sop.ps1",
-      "sourceBlobSha256": "e07d7dbfab6462583f72aaf6053c537207b514c537c4086b9e8bb589d5afee0c",
-      "targetSha256": "e07d7dbfab6462583f72aaf6053c537207b514c537c4086b9e8bb589d5afee0c",
+      "sourceBlobSha256": "53aa4694f3d81b3f2d5b58227b1bfb11b90f4b5f864f1db9e8a3f78ad307b49b",
+      "targetSha256": "53aa4694f3d81b3f2d5b58227b1bfb11b90f4b5f864f1db9e8a3f78ad307b49b",
       "legacySha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"
@@ -59,8 +59,8 @@
     {
       "source": "distribution/templates/tools/install-ai-sop.ps1",
       "target": "tools/ai-sop/install-ai-sop.ps1",
-      "sourceBlobSha256": "da40dffc5e0ff15cffe45d8d7816bad5124c0ec0343e282d4103d7ec4a48f18f",
-      "targetSha256": "da40dffc5e0ff15cffe45d8d7816bad5124c0ec0343e282d4103d7ec4a48f18f",
+      "sourceBlobSha256": "454cde37ec27284ee3c750682598aa46bae53e451557037b858427c2d2033dc5",
+      "targetSha256": "454cde37ec27284ee3c750682598aa46bae53e451557037b858427c2d2033dc5",
       "legacySha256": "",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"

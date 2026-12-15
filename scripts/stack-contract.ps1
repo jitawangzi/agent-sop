@@ -75,6 +75,17 @@ function Read-AiSopStackLock {
     }
 }
 
+function Test-AiSopIsLocalStackSourceUrl {
+    param([string]$SourceUrl)
+    if ([string]::IsNullOrWhiteSpace($SourceUrl)) { return $false }
+    $u = $SourceUrl.Trim()
+    if ($u -match '^(?i:https?|ssh|git)://') { return $false }
+    if ($u -match '^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:') { return $false }
+    if ($u -match '^(?i:file)://') { return $true }
+    if ($u -match '^[A-Za-z]:[\\/]' -or $u.StartsWith('\\') -or $u.StartsWith('/') -or $u.StartsWith('./') -or $u.StartsWith('../') -or $u.StartsWith('.\') -or $u.StartsWith('..\')) { return $true }
+    return $false
+}
+
 function Write-AiSopStackLock {
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
@@ -94,6 +105,9 @@ function Write-AiSopStackLock {
     }
     if ([string]::IsNullOrWhiteSpace($originUrl)) {
         return $null
+    }
+    if (Test-AiSopIsLocalStackSourceUrl -SourceUrl $originUrl) {
+        [Console]::Error.WriteLine("[WARN] STACK_LOCK_LOCAL_SOURCE: writing local filesystem path '$originUrl' into tools/ai-sop/ai-stack.lock.json. Other machines/teammates will fail to restore .ai-stack; use a shared remote Git URL before committing to a team repo.")
     }
     $lockPath = Get-AiSopStackLockPath -WorkspaceRoot $WorkspaceRoot
     $lockDir = Split-Path -Parent $lockPath

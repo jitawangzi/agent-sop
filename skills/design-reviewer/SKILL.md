@@ -44,10 +44,10 @@ brainstorming（需求 → 人工确认 01 → design-architect 产出 06）
 审查前先按 `.ai-workspace/context/README.md`（若存在）定位宿主契约槽位，并用 Read 打开实际存在的适用文件，不得只凭记忆或本 Skill 概括：
 - `project-summary.md`（技术栈、架构分层、并发/线程模型、多节点/跨服务拓扑与存储职责）
 - `coding-style.md`（**默认工程规范**；与 `design-architect` / `implementation-engine` / `implementation-auditor` 同一文件。06 不得违反其中硬规则）
-- `business-logic-pattern.md`（可复用业务模式与状态/周期/奖励约定）
-- `proto-rules.md`（宿主协议定义、命名、同步与兼容规则）
-- `config-rules.md`（静态配置载体、代码生成与加载校验，若设计涉及配置）
-- `.ai-workspace/context/business-patterns/` 下与功能相关的专题
+- `business-logic-pattern.md`（若存在，可复用业务模式与状态/周期/奖励约定）
+- `proto-rules.md`（若存在且涉及协议，宿主协议定义、命名、同步与兼容规则；缺失静默跳过）
+- `config-rules.md`（若存在且涉及配置，静态配置载体、代码生成与加载校验；缺失静默跳过）
+- `.ai-workspace/context/business-patterns/` 下与功能相关的专题（若存在；缺失静默跳过）
 - 当前功能的 `01_server_rules.md` 与 `06_design_contract.md`（及 02/03/04 草稿）
 
 ## 审查范围 A：宿主宏观规范守门

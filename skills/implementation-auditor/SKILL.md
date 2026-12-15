@@ -143,10 +143,10 @@ T3/T4 完整交付中的标准流程为：
 必须按 `.ai-workspace/context/README.md` 索引加载当前宿主实际存在的规范源并逐项展开核对：
 - `.ai-workspace/context/project-summary.md`（技术栈、架构分层、并发/线程模型、多节点拓扑）
 - `.ai-workspace/context/coding-style.md`（编码、注释、异常日志、持久化、错误码、时间/随机 API）
-- `.ai-workspace/context/business-logic-pattern.md`（及涉及的 `business-patterns/` 专题）
-- `.ai-workspace/context/config-rules.md`（如功能涉及静态配置）
-- `.ai-workspace/context/proto-rules.md`（如功能涉及协议）
-- `.ai-workspace/context/client-test.md`（如功能涉及自动化验证或测试入口）
+- `.ai-workspace/context/business-logic-pattern.md`（若存在，及涉及的可选 `business-patterns/` 专题）
+- `.ai-workspace/context/config-rules.md`（若存在且功能涉及静态配置；缺失静默跳过）
+- `.ai-workspace/context/proto-rules.md`（若存在且功能涉及协议；缺失静默跳过）
+- `.ai-workspace/context/client-test.md`（若存在且功能涉及自动化验证或测试入口；缺失静默跳过）
 - 对应功能目录下的 `01_server_rules.md` 与 `06_design_contract.md`
 
 **严格要求：不能只做概括性检查，必须把上述宿主文档中“适用于本功能的明确约束”展开成审计清单逐项核对，条款编号、数据模型和 API 一律以当前宿主原文及源码为准，不借用其他项目。**

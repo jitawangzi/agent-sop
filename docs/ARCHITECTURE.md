@@ -423,4 +423,4 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 - [`docs/QUALITY_GATES.md`](QUALITY_GATES.md)（质量保证分层：机器门禁 vs 自报、证据绑定、明确不做）
 - 《AI SOP 使用指南》（使用者）
 - `.ai-sop/SUPERPOWERS_MANUAL.md`（Superpowers 流程）
-- `.ai-specs/features/AiSopPortabilityP0/06_design_contract.md`（P0 完整契约 DC-001~057；旧两层仓库位于 `.ai-workspace/specs/features/...`）
+- `docs/HARNESS_ADAPTERS.md`（多端客户端 Hook 接入与平台兼容矩阵）

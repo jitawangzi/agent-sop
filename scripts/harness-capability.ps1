@@ -24,7 +24,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ClaudeRoot = Split-Path -Parent $PSScriptRoot
-$SchemaPath = Join-Path $ClaudeRoot "schemas\harness-capability.schema.json"
+$SchemaPath = Join-Path $ClaudeRoot "schemas/harness-capability.schema.json"
 
 # Critical capability set (DC-004): all must be true for STRICT.
 # T3 requires independent review, NOT session-resume. So CRITICAL =

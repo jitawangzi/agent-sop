@@ -106,7 +106,7 @@ description: 资深测试开发工程师（SDET），负责测试覆盖规划、
 
 ## Context Strategy
 - 先读取 `.ai-workspace/context/README.md`（若存在）定位宿主测试槽位，按需加载：
-  - `.ai-workspace/context/client-test.md`（测试路径 A/B、模拟客户端/白盒 SDK、GM、时间/随机控制）
+  - `.ai-workspace/context/client-test.md`（若存在，测试路径 A/B、模拟客户端/白盒 SDK、GM、时间/随机控制；缺失静默跳过）
   - `.ai-workspace/context/verification-commands.json`（构建与测试 Profile、宿主自定义 `coldReloadPatterns`）
   - `.ai-workspace/context/state-integrity-testing.md` / `runtime-verification.md` / `verification-effects.md`（若存在，涉及持久化快照/联调/副作用边界时加载）
   - 若宿主在 `.ai-workspace/skills/` 提供了专属验收扩展 Skill（如宿主配置校验/端到端领域验收门禁），在适用场景按宿主约定衔接。

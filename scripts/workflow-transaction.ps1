@@ -10,8 +10,8 @@ $script:WorkflowTransactionSchemaPath = Join-Path (
 $script:WorkflowStateSchemaPaths = @{
     FINDING = Join-Path $script:WorkflowClaudeRoot "schemas/finding.schema.json"
     TASK = Join-Path $script:WorkflowClaudeRoot "schemas/workflow-task.schema.json"
-    SESSION = Join-Path $script:WorkflowClaudeRoot "schemas\workflow-session.schema.json"
-    OWNER = Join-Path $script:WorkflowClaudeRoot "schemas\workflow-owner.schema.json"
+    SESSION = Join-Path $script:WorkflowClaudeRoot "schemas/workflow-session.schema.json"
+    OWNER = Join-Path $script:WorkflowClaudeRoot "schemas/workflow-owner.schema.json"
     COMMAND_GRANT = Join-Path (
         $script:WorkflowClaudeRoot
     ) "schemas\workflow-command-grant.schema.json"

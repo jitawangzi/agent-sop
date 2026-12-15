@@ -1675,6 +1675,43 @@ exit 0
     $syncHintOut = (& pwsh -NoProfile -File (Join-Path $wsSyncHint 'ai-sop.ps1') SyncStack 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -eq 0 -and $syncHintOut -match 'detached HEAD' -and $syncHintOut -match [regex]::Escape($v2Short)) "SyncStack in detached HEAD must mention ahead upstream short SHA ($v2Short): $syncHintOut"
 
+    # 6zzk. Round-18 regressions: zero Join-Path backslash literals in L1 production scripts, local stack-lock WARN in Team mode, SyncStack explicit detached ref wording & Post-SyncStack Doctor
+    $backslashHits = [System.Collections.Generic.List[string]]::new()
+    foreach ($scanDir in @((Join-Path $RepoRoot 'distribution'), (Join-Path $RepoRoot 'scripts'))) {
+        Get-ChildItem -LiteralPath $scanDir -Recurse -File -Filter '*.ps1' |
+            Where-Object { $_.FullName -notmatch '[\\/]tests[\\/]' } |
+            ForEach-Object {
+                $scanLines = [IO.File]::ReadAllLines($_.FullName)
+                for ($li = 0; $li -lt $scanLines.Count; $li++) {
+                    $lineText = $scanLines[$li] -replace "\.Replace\('\\'\s*,\s*'/'\)", ''
+                    if ($lineText -match 'Join-Path\s+[^\r\n]*["''][^"'']*\\[^"'']*["'']') {
+                        $relScan = [IO.Path]::GetRelativePath($RepoRoot, $_.FullName).Replace('\', '/')
+                        $backslashHits.Add("${relScan}:$($li+1)")
+                    }
+                }
+            }
+    }
+    Assert-Equal $backslashHits.Count 0 ("L1 non-test scripts must not hardcode backslashes inside Join-Path: " + ($backslashHits -join ', '))
+
+    # Explicit -StackRef detached checkout must not print misleading "skipping git pull / pass -StackRef" warning
+    $syncExplicitRefOut = (& pwsh -NoProfile -File (Join-Path $wsSyncHint 'ai-sop.ps1') SyncStack -StackRef $v2Sha 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $syncExplicitRefOut -match 'checked out requested ref' -and $syncExplicitRefOut -notmatch 'skipping git pull') "SyncStack -StackRef <sha> must report requested ref checkout without misleading skip-pull warning: $syncExplicitRefOut"
+
+    # Post-SyncStack Doctor runs automatically on initialized workspace (wsSync)
+    $syncFullDocOut = (& pwsh -NoProfile -File (Join-Path $wsSync 'ai-sop.ps1') SyncStack 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $syncFullDocOut -match 'Post-SyncStack self-check' -and $syncFullDocOut -match 'STACK_DOCTOR_OK') "SyncStack must automatically run Post-SyncStack Doctor on initialized workspace: $syncFullDocOut"
+
+    # Write-AiSopStackLock warns on local path & doctor.ps1 warns STACK_LOCK_LOCAL_SOURCE in Team mode
+    $wsTeamLocalStack = Join-Path $TestRoot 'ws-team-local-stack'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsTeamLocalStack '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $wsTeamLocalStack ".ai-sop/$sub") -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsTeamLocalStack 'ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsTeamLocalStack 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    $teamLocalInitOut = (& pwsh -NoProfile -File (Join-Path $wsTeamLocalStack 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Team 2>&1) | Out-String
+    Assert-True ($teamLocalInitOut -match 'STACK_LOCK_LOCAL_SOURCE') "Team InitHost/Doctor with local stack source must emit STACK_LOCK_LOCAL_SOURCE warning: $teamLocalInitOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

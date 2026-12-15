@@ -118,7 +118,7 @@ $RuntimePathWasBound = $PSBoundParameters.ContainsKey("RuntimePath")
 
 $ClaudeRoot = Split-Path -Parent $PSScriptRoot
 $SchemaRoot = Join-Path $ClaudeRoot "schemas"
-$TransitionPath = Join-Path $ClaudeRoot "config\workflow-transitions.json"
+$TransitionPath = Join-Path $ClaudeRoot "config/workflow-transitions.json"
 $TransitionSchemaPath = Join-Path $SchemaRoot "workflow-transitions.schema.json"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $mutationDeadlineMs = 750
@@ -1193,7 +1193,7 @@ function Resolve-AiSopWorkspaceRoot {
         # Nested git/svn under `.ai-workspace` is a spec-store, not the project.
         if (-not (Test-AiSopPathIsInsideWorkspaceLayer -Path $curDir)) {
             if ((Test-Path -LiteralPath (Join-Path $curDir ".ai-sop")) -or
-                (Test-Path -LiteralPath (Join-Path $curDir "tools\ai-sop\ai-sop.lock.json")) -or
+                (Test-Path -LiteralPath (Join-Path $curDir "tools/ai-sop/ai-sop.lock.json")) -or
                 (Test-Path -LiteralPath (Join-Path $curDir ".git")) -or
                 (Test-Path -LiteralPath (Join-Path $curDir ".svn"))) {
                 return $curDir

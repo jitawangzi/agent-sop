@@ -233,7 +233,7 @@ function ConvertFrom-AiSopOwnerCommandIntent {
         }
         $scriptPath = Resolve-PhysicalPathIdentity -Path $scriptCandidate
         $expectedScript = Resolve-PhysicalPathIdentity -Path (
-            Join-Path $workspace ".ai-sop\scripts\workflow-owner.ps1"
+            Join-Path $workspace ".ai-sop/scripts/workflow-owner.ps1"
         )
     } catch {
         throw "COMMAND_AST_INVALID"
@@ -273,7 +273,7 @@ function Get-AiSopWorkflowCommandGrantPath {
         if ($IntentSha256 -notmatch "^[0-9a-f]{64}$") {
             throw "COMMAND_GRANT_ARGUMENT_INVALID"
         }
-        return Join-Path $root "$IntentSha256\records\$GrantId.json"
+        return Join-Path $root "$IntentSha256/records/$GrantId.json"
     }
     if ([System.IO.Directory]::Exists($root)) {
         $matches = @(

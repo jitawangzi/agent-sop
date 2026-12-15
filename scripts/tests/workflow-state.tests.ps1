@@ -2893,7 +2893,7 @@ try {
     [System.IO.File]::WriteAllText($extSrc, "package com.game; public enum ShopEnum { TYPE_OLD, TYPE_MID, TYPE_NEW_GIFT }", $Utf8NoBom)
     $extTestJava = Join-Path $extDir "test/TypeExtTest.java"
     [System.IO.Directory]::CreateDirectory((Split-Path -Parent $extTestJava)) | Out-Null
-    [System.IO.File]::WriteAllText($extTestJava, "package test; import org.junit.Test; public class TypeExtTest { @Test public void testLegacyReset() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); selectById(playerId); } @Test public void testEmptyChar() {} @Test public void testNoReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); } @Test public void testCustomReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } @Test public void testCustomReloadThrows() throws Exception, java.io.IOException { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } @Test void testMultilineThrows()`n    throws Exception { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); CborSnappyUtil.decompress(snapshotBytes); } }", $Utf8NoBom)
+    [System.IO.File]::WriteAllText($extTestJava, "package test; import org.junit.Test; public class TypeExtTest { @Test public void testLegacyReset() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); selectById(playerId); } @Test public void testEmptyChar() {} @Test public void testNoReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); } @Test public void testCustomReload() { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); SampleCodecUtil.decode(snapshotBytes); } @Test public void testCustomReloadThrows() throws Exception, java.io.IOException { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); SampleCodecUtil.decode(snapshotBytes); } @Test void testMultilineThrows()`n    throws Exception { buy(`"BUY_GIFT`", TYPE_OLD, TYPE_NEW_GIFT); SampleCodecUtil.decode(snapshotBytes); } }", $Utf8NoBom)
     & git -C $extDir add src test
 
     $extSpecDir = Join-Path $extDir ".ai-workspace/specs/features/TypeExtFeature"
@@ -3216,7 +3216,7 @@ try {
     $extVerCmdPath = Join-Path $extContextDir "verification-commands.json"
     Write-TestJson -Path $extVerCmdPath -Value ([ordered]@{
         schemaVersion = "1.0"
-        coldReloadPatterns = @("CborSnappyUtil\.decompress\s*\(")
+        coldReloadPatterns = @("SampleCodecUtil\.decode\s*\(")
         commands = [ordered]@{
             compile = [ordered]@{
                 kind = "compile"

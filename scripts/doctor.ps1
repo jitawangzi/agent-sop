@@ -85,34 +85,53 @@ if ($isJavaProject) {
             try {
                 $javaBin = Join-Path (Join-Path $javaHome "bin") "java"
                 if (-not (Test-Path -LiteralPath $javaBin)) { $javaBin = Join-Path (Join-Path $javaHome "bin") "java.exe" }
+                $javacBin = Join-Path (Join-Path $javaHome "bin") "javac"
+                if (-not (Test-Path -LiteralPath $javacBin)) { $javacBin = Join-Path (Join-Path $javaHome "bin") "javac.exe" }
                 if (-not (Test-Path -LiteralPath $javaBin)) {
                     $javaDetail = "JAVA_HOME set but java binary not found under $javaHome/bin"
+                } elseif (-not (Test-Path -LiteralPath $javacBin)) {
+                    $javaDetail = "JAVA_HOME points to JRE only (javac missing under $javaHome/bin)"
                 } else {
+                    $global:LASTEXITCODE = 0
                     $javaOut = (& $javaBin -version 2>&1) | Out-String
-                    if ($LASTEXITCODE -eq 0) {
+                    $javaCode = $LASTEXITCODE
+                    $global:LASTEXITCODE = 0
+                    $javacOut = (& $javacBin -version 2>&1) | Out-String
+                    $javacCode = $LASTEXITCODE
+                    if ($javaCode -eq 0 -and $javacCode -eq 0) {
                         $javaOk = $true
-                        $javaDetail = "Java runtime at $javaHome"
+                        $javaDetail = "JDK at $javaHome"
                     } else {
-                        $javaDetail = "JAVA_HOME set but java exited with $LASTEXITCODE"
+                        $javaDetail = "JAVA_HOME set but java(exit=$javaCode)/javac(exit=$javacCode) failed"
                     }
                 }
             } catch {
-                $javaDetail = "JAVA_HOME set but java not runnable: $_"
+                $javaDetail = "JAVA_HOME set but java/javac not runnable: $_"
             }
         }
     } else {
         $javaCmd = Get-Command java -ErrorAction SilentlyContinue
+        $javacCmd = Get-Command javac -ErrorAction SilentlyContinue
         if ($null -ne $javaCmd) {
-            try {
-                $javaOut = (& $javaCmd.Source -version 2>&1) | Out-String
-                if ($LASTEXITCODE -eq 0) {
-                    $javaOk = $true
-                    $javaDetail = "WARN: JAVA_HOME not set; falling back to PATH java ($($javaCmd.Source))"
-                } else {
-                    $javaDetail = "JAVA_HOME not set and PATH java exited with $LASTEXITCODE"
+            if ($null -eq $javacCmd) {
+                $javaDetail = "JAVA_HOME not set and javac not found on PATH (JRE only: $($javaCmd.Source))"
+            } else {
+                try {
+                    $global:LASTEXITCODE = 0
+                    $javaOut = (& $javaCmd.Source -version 2>&1) | Out-String
+                    $javaCode = $LASTEXITCODE
+                    $global:LASTEXITCODE = 0
+                    $javacOut = (& $javacCmd.Source -version 2>&1) | Out-String
+                    $javacCode = $LASTEXITCODE
+                    if ($javaCode -eq 0 -and $javacCode -eq 0) {
+                        $javaOk = $true
+                        $javaDetail = "WARN: JAVA_HOME not set; falling back to PATH JDK ($($javacCmd.Source))"
+                    } else {
+                        $javaDetail = "JAVA_HOME not set and PATH java(exit=$javaCode)/javac(exit=$javacCode) failed"
+                    }
+                } catch {
+                    $javaDetail = "JAVA_HOME not set and PATH java/javac not runnable: $_"
                 }
-            } catch {
-                $javaDetail = "JAVA_HOME not set and PATH java not runnable: $_"
             }
         }
     }

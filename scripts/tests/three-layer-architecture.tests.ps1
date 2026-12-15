@@ -1632,6 +1632,49 @@ exit 0
     $minGradleDocOut = (& pwsh -NoProfile -File (Join-Path $wsMultiMeta 'ai-sop.ps1') Doctor 2>&1) | Out-String
     Assert-True ($minGradleDocOut -match 'JDK Toolchain') "Minimal Doctor must detect settings.gradle.kts-only Gradle projects as JDK Toolchain: $minGradleDocOut"
 
+    # 6zzj. Round-17 (#4, #9): doctor.ps1 rejects JRE-only JAVA_HOME (missing javac); SyncStack detached HEAD prints upstream SHA hint
+    $wsJreOnly = Join-Path $TestRoot 'ws-jre-only'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsJreOnly '.ai-sop')) | Out-Null
+    Copy-Item -LiteralPath $ScriptsRoot -Destination (Join-Path $wsJreOnly '.ai-sop/scripts') -Recurse -Force
+    Write-Utf8Lf (Join-Path $wsJreOnly 'pom.xml') "<project/>`n"
+    $fakeJre = Join-Path $TestRoot 'fake-jre-home'
+    $fakeJreBin = Join-Path $fakeJre 'bin'
+    [System.IO.Directory]::CreateDirectory($fakeJreBin) | Out-Null
+    if ([System.OperatingSystem]::IsWindows()) {
+        $realJava = (Get-Command java -ErrorAction SilentlyContinue)
+        if ($null -ne $realJava) {
+            Copy-Item -LiteralPath $realJava.Source -Destination (Join-Path $fakeJreBin 'java.exe') -Force
+        } else {
+            Write-Utf8Lf (Join-Path $fakeJreBin 'java.exe') "stub"
+        }
+    } else {
+        $fakeJavaSh = Join-Path $fakeJreBin 'java'
+        Write-Utf8Lf $fakeJavaSh "#!/usr/bin/env sh`necho 'openjdk version 21'`nexit 0`n"
+        & chmod +x $fakeJavaSh
+    }
+    $savedJavaHome = $env:JAVA_HOME
+    try {
+        $env:JAVA_HOME = $fakeJre
+        $jreDocOut = (& pwsh -NoProfile -File (Join-Path $wsJreOnly '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+        Assert-True ($LASTEXITCODE -ne 0 -and $jreDocOut -match 'JDK Toolchain' -and $jreDocOut -match 'JRE only') "doctor.ps1 must fail JDK Toolchain when JAVA_HOME is JRE-only (missing javac): $jreDocOut"
+    } finally {
+        if ($null -eq $savedJavaHome) { Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue } else { $env:JAVA_HOME = $savedJavaHome }
+    }
+
+    # SyncStack detached HEAD prints upstream SHA when origin/HEAD is ahead of pinned commit
+    $wsSyncHint = Join-Path $TestRoot 'ws-sync-detached-hint'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSyncHint '.ai-sop')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'scripts') -Destination (Join-Path $wsSyncHint '.ai-sop/scripts') -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution') -Destination (Join-Path $wsSyncHint '.ai-sop/distribution') -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'skills') -Destination (Join-Path $wsSyncHint '.ai-sop/skills') -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'agents') -Destination (Join-Path $wsSyncHint '.ai-sop/agents') -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsSyncHint 'ai-sop.ps1') -Force
+    & git clone --quiet $stackOrigin (Join-Path $wsSyncHint '.ai-stack') | Out-Null
+    & git -C (Join-Path $wsSyncHint '.ai-stack') checkout --quiet $v1Sha | Out-Null
+    $v2Short = ((& git -C $stackOrigin rev-parse --short $v2Sha 2>&1) | Out-String).Trim()
+    $syncHintOut = (& pwsh -NoProfile -File (Join-Path $wsSyncHint 'ai-sop.ps1') SyncStack 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $syncHintOut -match 'detached HEAD' -and $syncHintOut -match [regex]::Escape($v2Short)) "SyncStack in detached HEAD must mention ahead upstream short SHA ($v2Short): $syncHintOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

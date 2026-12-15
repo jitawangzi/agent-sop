@@ -645,7 +645,17 @@ function Invoke-SyncStack {
         }
     } else {
         $headSha = ((& git -C $stackDir rev-parse --short HEAD 2>&1) | Out-String).Trim()
-        Write-Host "SyncStack: .ai-stack is pinned in detached HEAD state ($headSha); skipping git pull and refreshing projections only. To advance to a branch/tag, run './ai-sop.ps1 SyncStack -StackRef <branch|tag|commit>' (e.g. -StackRef main)." -ForegroundColor Yellow
+        $upstreamHint = ""
+        foreach ($candRef in @('refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')) {
+            $candSha = ((& git -C $stackDir rev-parse --short $candRef 2>$null) | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($candSha)) {
+                if ($candSha -ne $headSha) {
+                    $upstreamHint = " Upstream ($($candRef -replace '^refs/remotes/', '')) is at $candSha."
+                }
+                break
+            }
+        }
+        Write-Host "SyncStack: .ai-stack is pinned in detached HEAD state ($headSha); skipping git pull and refreshing projections only.$upstreamHint To upgrade to a branch/tag, run './ai-sop.ps1 SyncStack -StackRef <branch|tag|commit>' (e.g. -StackRef main)." -ForegroundColor Yellow
     }
 
     $stackContractPath = Join-Path $sopRoot "scripts/stack-contract.ps1"

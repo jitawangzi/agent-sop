@@ -12,7 +12,7 @@
       "const": "1.0"
     },
     "coldReloadPatterns": {
-      "description": "Optional host-specific call or regex patterns recognized as valid persistence cold-reload reads in addition to the engine defaults (e.g. CborSnappyUtil\\.decompress, flushAndColdReload).",
+      "description": "Optional host-specific call or regex patterns recognized as valid persistence cold-reload reads in addition to the engine defaults (e.g. SnapshotCodec\\.decompress, flushAndColdReload).",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

@@ -17,7 +17,9 @@ param(
 
     [switch]$Force,
 
-    [switch]$CleanSoloGitignore
+    [switch]$CleanSoloGitignore,
+
+    [switch]$CleanModeGitignore
 )
 
 $ErrorActionPreference = "Stop"
@@ -51,13 +53,9 @@ function Write-AiSopUtf8LfFile {
     return $true
 }
 
-# 1. Create .ai-specs/features/ and .ai-workspace/context/
+# 0. Pre-flight check: reject conflicting collaboration mode switch without -Force BEFORE touching the filesystem
 $specsFeaturesDir = Join-Path $ws ".ai-specs/features"
 $contextDir = Join-Path $ws ".ai-workspace/context"
-[System.IO.Directory]::CreateDirectory($specsFeaturesDir) | Out-Null
-[System.IO.Directory]::CreateDirectory($contextDir) | Out-Null
-
-# 2. Generate .ai-workspace/context/project-policy.json (idempotent unless -Force)
 $policyPath = Join-Path $contextDir "project-policy.json"
 if (-not $Force -and (Test-Path -LiteralPath $policyPath -PathType Leaf)) {
     try {
@@ -73,6 +71,12 @@ if (-not $Force -and (Test-Path -LiteralPath $policyPath -PathType Leaf)) {
         }
     } catch {}
 }
+
+# 1. Create .ai-specs/features/ and .ai-workspace/context/
+[System.IO.Directory]::CreateDirectory($specsFeaturesDir) | Out-Null
+[System.IO.Directory]::CreateDirectory($contextDir) | Out-Null
+
+# 2. Generate .ai-workspace/context/project-policy.json (idempotent unless -Force)
 $vcsDeliveryPolicy = if ($CollaborationMode -eq "Solo") {
     [ordered]@{
         collaborationMode = "solo-unreviewed"
@@ -291,13 +295,37 @@ $existingLines = if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
     @()
 }
 $gitignoreUpdated = $false
-if (($Force -or $CleanSoloGitignore) -and $CollaborationMode -eq "Solo" -and $existingLines.Count -gt 0) {
+if (($Force -or $CleanSoloGitignore -or $CleanModeGitignore) -and $CollaborationMode -eq "Solo" -and $existingLines.Count -gt 0) {
     # When switching Team -> Solo with -Force, remove whole-dir .ai-workspace/.ai-specs ignores so Solo can commit them.
     $filtered = [System.Collections.Generic.List[string]]::new()
     $removedAny = $false
     foreach ($line in $existingLines) {
         $normLine = $line.Trim().Trim('/')
         if ($normLine -in @('.ai-workspace', '.ai-specs')) {
+            $removedAny = $true
+            continue
+        }
+        $filtered.Add($line)
+    }
+    if ($removedAny) {
+        $existingLines = $filtered.ToArray()
+        [System.IO.File]::WriteAllBytes($gitignorePath, $utf8NoBom.GetBytes((($existingLines -join "`n").TrimEnd("`n") + "`n")))
+        $gitignoreUpdated = $true
+    }
+} elseif (($Force -or $CleanModeGitignore) -and $CollaborationMode -eq "Team" -and $existingLines.Count -gt 0) {
+    # When switching Solo -> Team with -Force, remove redundant Solo-only fine-grained .ai-workspace entries.
+    $soloOnlyEntries = @(
+        '.ai-workspace/.artifacts',
+        '.ai-workspace/.external',
+        '.ai-workspace/trusted-siblings.json',
+        '.ai-workspace/trusted-siblings.local.json',
+        '.ai-workspace/studio-whole-review'
+    )
+    $filtered = [System.Collections.Generic.List[string]]::new()
+    $removedAny = $false
+    foreach ($line in $existingLines) {
+        $normLine = $line.Trim().Trim('/')
+        if ($normLine -in $soloOnlyEntries) {
             $removedAny = $true
             continue
         }

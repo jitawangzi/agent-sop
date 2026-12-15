@@ -1238,6 +1238,64 @@ exit 0
         $env:PATH = $savedPathForMin
     }
 
+    # 6zp. Round-9 (High #1 + Mid #1): InitHost rolls back .ai-stack and preserves ai-stack.lock.json on projection failure; -Stack -Force failed clone preserves existing .ai-stack
+    $initConfOut = (& pwsh -NoProfile -File (Join-Path $wsConf 'ai-sop.ps1') InitHost -StackRef $confBadSha -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $initConfOut -match 'AI_SOP_SKILL_CONFLICT') "InitHost must fail AI_SOP_SKILL_CONFLICT on colliding stack skill: $initConfOut"
+    $initConfHeadAfter = ((& git -C (Join-Path $wsConf '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $initConfHeadAfter $confGoodSha "InitHost must roll back .ai-stack HEAD on projection failure"
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $wsConf 'tools/ai-sop/ai-stack.lock.json'))) $lockBeforeConf "InitHost must NOT overwrite ai-stack.lock.json when projection fails"
+
+    $badForceCloneOut = (& pwsh -NoProfile -File (Join-Path $wsConf 'ai-sop.ps1') InitHost -Stack (Join-Path $TestRoot 'missing-stack-repo.git') -Force -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0) "InitHost -Stack <missing> -Force must fail: $badForceCloneOut"
+    $headAfterBadForce = ((& git -C (Join-Path $wsConf '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $headAfterBadForce $confGoodSha "InitHost -Stack <bad> -Force must preserve existing .ai-stack intact"
+    $leftoverStage = @(Get-ChildItem -LiteralPath $wsConf -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.ai-stack.staging.*' -or $_.Name -like '.ai-stack.backup.*' })
+    Assert-Equal $leftoverStage.Count 0 "InitHost failed staging clone must leave no .ai-stack.staging/.backup directories"
+
+    # 6zq. Round-9 (High #3): SVN Install rolls back PREPARED transaction when final Invoke-AiSopVerify fails
+    $badLockObj = Get-Content -Raw -LiteralPath (Join-Path $wsSvnRb 'tools/ai-sop/ai-sop.lock.json') | ConvertFrom-Json
+    $badLockObj.commit = $sopV1Sha
+    $badLockObj.certification.blobSha256 = ('f' * 64)
+    Write-Utf8Lf (Join-Path $wsSvnRb 'tools/ai-sop/ai-sop.lock.json') ($badLockObj | ConvertTo-Json -Depth 6)
+    $svnVerifyFailOut = (& pwsh -NoProfile -File (Join-Path $wsSvnRb '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Svn -Action Install -WorkspaceRoot $wsSvnRb -OutputFormat Json 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $svnVerifyFailOut -match 'LOCK_HASH_MISMATCH|INSTALL_FAILED') "SVN Install with bad lock cert hash must fail verification: $svnVerifyFailOut"
+    $svnHeadAfterVerifyFail = ((& git -C (Join-Path $wsSvnRb '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $svnHeadAfterVerifyFail $sopV2Sha "SVN Install verification failure must roll .ai-sop back to pre-install commit"
+    $pendingJournalsAfterFail = @(Get-ChildItem -LiteralPath (Join-Path $wsSvnRb '.ai-sop-staging/transactions') -Recurse -Filter 'journal.json' -ErrorAction SilentlyContinue | Where-Object {
+        -not (Test-Path -LiteralPath (Join-Path $_.DirectoryName 'commit.marker'))
+    })
+    Assert-Equal $pendingJournalsAfterFail.Count 0 "SVN Install verification failure must not leave uncommitted PREPARED journal behind"
+
+    # 6zr. Round-9 (High #4): run-all-tests.ps1 auto-discovers .ai-stack/scripts/tests/*.tests.ps1 in installed host layout
+    $wsRunStackTests = Join-Path $TestRoot 'ws-run-stack-tests'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsRunStackTests '.ai-sop/scripts/tests')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsRunStackTests '.ai-stack/scripts/tests')) | Out-Null
+    foreach ($fn in @('run-all-tests.ps1', 'hidden-process.ps1', 'test-execution-environment.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $ScriptsRoot $fn) -Destination (Join-Path $wsRunStackTests ".ai-sop/scripts/$fn")
+    }
+    Write-Utf8Lf (Join-Path $wsRunStackTests '.ai-stack/scripts/tests/stack-smoke-discovery.tests.ps1') "Write-Output 'STACK_TEST_DISCOVERED_OK'; exit 0`n"
+    $runStackDiscOut = (& pwsh -NoProfile -File (Join-Path $wsRunStackTests '.ai-sop/scripts/run-all-tests.ps1') -Suite 'stack-smoke-discovery' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $runStackDiscOut -match 'stack-smoke-discovery\.tests\s+PASSED') "run-all-tests.ps1 must auto-discover and run .ai-stack/scripts/tests/*.tests.ps1: $runStackDiscOut"
+
+    # 6zs. Round-9 (Mid #2): bootstrap/install-ai-sop.ps1 detects .ai-sop origin URL automatically when ai-sop.lock.json is missing
+    $wsAutoOrigin = Join-Path $TestRoot 'ws-auto-origin-lock'
+    [System.IO.Directory]::CreateDirectory($wsAutoOrigin) | Out-Null
+    & git init -q $wsAutoOrigin | Out-Null
+    & git clone --quiet $sopRemote (Join-Path $wsAutoOrigin '.ai-sop') | Out-Null
+    $autoOrigOut = (& pwsh -NoProfile -File (Join-Path $wsAutoOrigin '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsAutoOrigin -OutputFormat Json 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Bootstrap auto-lock install with origin remote must succeed: $autoOrigOut"
+    $autoLockObj = Get-Content -Raw -LiteralPath (Join-Path $wsAutoOrigin 'tools/ai-sop/ai-sop.lock.json') | ConvertFrom-Json
+    Assert-Equal $autoLockObj.sourceUrl $sopRemote "Auto-bootstrapped ai-sop.lock.json must use detected .ai-sop origin remote instead of hardcoded URL"
+
+    # 6zt. Round-9 (Mid #3): init-host-generic.ps1 Solo->Team -Force cleans Solo-only .gitignore entries
+    $wsGenModeSwitch = Join-Path $TestRoot 'ws-gen-solo-to-team'
+    [System.IO.Directory]::CreateDirectory($wsGenModeSwitch) | Out-Null
+    $null = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsGenModeSwitch -CollaborationMode Solo 2>&1)
+    $genTeamSwitchOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsGenModeSwitch -CollaborationMode Team -Force 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "init-host-generic Solo->Team -Force must succeed: $genTeamSwitchOut"
+    $genTeamGi = [System.IO.File]::ReadAllText((Join-Path $wsGenModeSwitch '.gitignore'))
+    Assert-True ($genTeamGi -match '(?m)^\.ai-workspace/$' -and $genTeamGi -notmatch '(?m)^\.ai-workspace/\.artifacts/?$' -and $genTeamGi -notmatch '(?m)^\.ai-workspace/studio-whole-review/?$') "init-host-generic Solo->Team -Force must clean Solo-only .gitignore entries: $genTeamGi"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

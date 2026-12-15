@@ -72,11 +72,11 @@ function Complete-Suite {
 }
 
 # Discover test files. Auto-includes any future *.tests.ps1 with no list
-# maintenance. Standard-flow suites live in .ai-sop/scripts/tests; project-
-# domain suites (e.g. feature-runtime / tomcat) live in .ai-workspace/scripts/tests.
-# The project test root is only appended when TestsRoot is the default
-# (.ai-sop/scripts/tests), so explicit -TestsRoot overrides (used by the
-# run-all-tests self-test with a temp dir) stay isolated.
+# maintenance. Standard-flow suites live in .ai-sop/scripts/tests; L2 stack
+# suites live in .ai-stack/scripts/tests; project-domain suites live in
+# .ai-workspace/scripts/tests. Extra layer test roots are only appended when
+# TestsRoot is the default (.ai-sop/scripts/tests), so explicit -TestsRoot
+# overrides (used by the run-all-tests self-test with a temp dir) stay isolated.
 $defaultTestRoot = Join-Path $PSScriptRoot "tests"
 $testRoots = @($TestsRoot)
 if ($TestsRoot -eq $defaultTestRoot) {
@@ -89,6 +89,8 @@ if ($TestsRoot -eq $defaultTestRoot) {
         ""
     }
     if (-not [string]::IsNullOrWhiteSpace($projectRoot)) {
+        $stackTestRoot = Join-Path $projectRoot ".ai-stack/scripts/tests"
+        if (Test-Path -LiteralPath $stackTestRoot) { $testRoots += $stackTestRoot }
         $projectTestRoot = Join-Path $projectRoot ".ai-workspace/scripts/tests"
         if (Test-Path -LiteralPath $projectTestRoot) { $testRoots += $projectTestRoot }
     }

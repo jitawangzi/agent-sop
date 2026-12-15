@@ -260,8 +260,11 @@ function Restore-AiSopStackFromLock {
 }
 
 function Test-AiSopStackManifest {
-    param([Parameter(Mandatory)][string]$WorkspaceRoot)
-    $stackDir = Join-Path $WorkspaceRoot '.ai-stack'
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [string]$StackRoot = ''
+    )
+    $stackDir = if (-not [string]::IsNullOrWhiteSpace($StackRoot)) { $StackRoot } else { Join-Path $WorkspaceRoot '.ai-stack' }
     $manifestPath = Join-Path $stackDir 'stack.json'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         return [pscustomobject]@{

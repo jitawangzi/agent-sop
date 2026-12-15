@@ -72,15 +72,39 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
         exit 1
     }
     $headCommit = $headCommit.Trim()
-    $resolvedSourceUrl = if (-not [string]::IsNullOrWhiteSpace($SourceUrl)) { $SourceUrl } else { "https://github.com/jitawangzi/agent-sop.git" }
-    
+    $manifestFile = Join-Path $SopRoot "distribution\project-manifest.json"
+    $resolvedSourceUrl = $SourceUrl
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
+        $detectedOrigin = ((& git -C $SopRoot remote get-url origin 2>$null) | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($detectedOrigin)) {
+            $resolvedSourceUrl = $detectedOrigin
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl) -and (Test-Path -LiteralPath $manifestFile -PathType Leaf)) {
+        try {
+            $manifestMeta = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
+            if ($manifestMeta.PSObject.Properties['sourceUrl'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestMeta.sourceUrl)) {
+                $resolvedSourceUrl = ([string]$manifestMeta.sourceUrl).Trim()
+                if ($OutputFormat -ne "Json") {
+                    [Console]::Error.WriteLine("[WARN] .ai-sop has no 'origin' remote and -SourceUrl was omitted; falling back to project-manifest.json sourceUrl '$resolvedSourceUrl'.")
+                }
+            }
+        } catch {}
+    }
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
+        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode -SourceUrl "" `
+            -Commit $headCommit -Result "SOURCE_URL_REQUIRED" -ErrorCode "AI_SOP_SOURCE_URL_REQUIRED" `
+            -ErrorMessage "Unable to detect .ai-sop origin remote; pass -SourceUrl explicitly when bootstrapping ai-sop.lock.json."
+        Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
+        exit 1
+    }
+
     $getLfLockSha = {
         param([string]$p)
         if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return "" }
         $normBytes = Get-AiSopNormalizedFileBytes -FilePath $p
         return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
     }
-    $manifestFile = Join-Path $SopRoot "distribution\project-manifest.json"
     $manifestSha = & $getLfLockSha $manifestFile
     $coreFile = Join-Path $SopRoot "distribution\install-ai-sop-core.ps1"
     $coreSha = & $getLfLockSha $coreFile
@@ -210,6 +234,8 @@ $result = Invoke-AiSopVerify -WorkspaceRoot $WorkspaceRoot -Mode $resolvedMode `
 if ($result.result -eq "VERIFIED" -and $resolvedMode -eq "Svn") {
     $finalSha = (Get-AiSopSha256 -Path (Join-Path $WorkspaceRoot ".ai-sop"))
     Complete-AiSopSvnTransaction -JournalPath $journalPath -FinalStateSha256 $finalSha
+} elseif ($result.result -ne "VERIFIED" -and $resolvedMode -eq "Svn") {
+    & $rollbackPendingSvnInstall
 }
 if ($generated) { $result.changedProjections = @($generated) }
 Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat

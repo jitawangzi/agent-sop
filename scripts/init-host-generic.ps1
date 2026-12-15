@@ -174,12 +174,13 @@ Document project-specific guidance for ``$FileName`` here.
 $createdFiles = [System.Collections.Generic.List[string]]::new()
 if ($policyCreated) { $createdFiles.Add(".ai-workspace/context/project-policy.json") }
 
+$physContextDir = Resolve-PhysicalPathIdentity -Path $contextDir
+$ctxPrefix = $physContextDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+$cmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
 foreach ($cf in @($effectivePolicy.requiredContextFiles)) {
     if ([string]::IsNullOrWhiteSpace($cf)) { continue }
     $cfPath = Join-Path $contextDir $cf
     $resolvedCf = Resolve-PhysicalPathIdentity -Path $cfPath
-    $ctxPrefix = $contextDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
-    $cmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     if (-not $resolvedCf.StartsWith($ctxPrefix, $cmp)) {
         throw "INIT_HOST_CONTEXT_PATH_ESCAPE: $cf"
     }
@@ -341,12 +342,12 @@ $existingSet = [System.Collections.Generic.HashSet[string]]::new([System.StringC
 foreach ($line in $existingLines) {
     $trimmed = $line.Trim()
     if (-not [string]::IsNullOrEmpty($trimmed)) {
-        [void]$existingSet.Add($trimmed.TrimEnd('/'))
+        [void]$existingSet.Add($trimmed.Trim('/'))
     }
 }
 $missingEntries = [System.Collections.Generic.List[string]]::new()
 foreach ($entry in $requiredIgnoreEntries) {
-    if (-not $existingSet.Contains($entry.TrimEnd('/'))) {
+    if (-not $existingSet.Contains($entry.Trim('/'))) {
         $missingEntries.Add($entry)
     }
 }

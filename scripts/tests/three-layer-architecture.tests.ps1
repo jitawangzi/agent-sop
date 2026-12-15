@@ -1296,6 +1296,58 @@ exit 0
     $genTeamGi = [System.IO.File]::ReadAllText((Join-Path $wsGenModeSwitch '.gitignore'))
     Assert-True ($genTeamGi -match '(?m)^\.ai-workspace/$' -and $genTeamGi -notmatch '(?m)^\.ai-workspace/\.artifacts/?$' -and $genTeamGi -notmatch '(?m)^\.ai-workspace/studio-whole-review/?$') "init-host-generic Solo->Team -Force must clean Solo-only .gitignore entries: $genTeamGi"
 
+    # 6zu. Round-10 (High #1): Non-submodule Git host fresh clone bootstraps .ai-sop from ai-sop.lock.json, while submodule Git host stays DC-016 protected
+    $wsGitNoSub = Join-Path $TestRoot 'ws-git-non-submodule-boot'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsGitNoSub 'tools/ai-sop')) | Out-Null
+    & git init -q $wsGitNoSub | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/tools/install-ai-sop.ps1') -Destination (Join-Path $wsGitNoSub 'tools/ai-sop/install-ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsGitNoSub 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopRemote
+        commit = $sopV2Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/install-ai-sop-core.ps1')) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $sopRemote 'distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    $nonSubBootOut = (& pwsh -NoProfile -File (Join-Path $wsGitNoSub 'tools/ai-sop/install-ai-sop.ps1') -Mode Auto -Action Install -WorkspaceRoot $wsGitNoSub -OutputFormat Json 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Non-submodule Git host Install must bootstrap .ai-sop from ai-sop.lock.json: $nonSubBootOut"
+    $nonSubHead = ((& git -C (Join-Path $wsGitNoSub '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $nonSubHead $sopV2Sha "Non-submodule Git host bootstrap must checkout locked commit"
+
+    $wsGitWithSub = Join-Path $TestRoot 'ws-git-submodule-boot-guard'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsGitWithSub 'tools/ai-sop')) | Out-Null
+    & git init -q $wsGitWithSub | Out-Null
+    Write-Utf8Lf (Join-Path $wsGitWithSub '.gitmodules') "[submodule `".ai-sop`"]`n`tpath = .ai-sop`n`turl = $sopRemote`n"
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/tools/install-ai-sop.ps1') -Destination (Join-Path $wsGitWithSub 'tools/ai-sop/install-ai-sop.ps1')
+    Copy-Item -LiteralPath (Join-Path $wsGitNoSub 'tools/ai-sop/ai-sop.lock.json') -Destination (Join-Path $wsGitWithSub 'tools/ai-sop/ai-sop.lock.json')
+    $subGuardOut = (& pwsh -NoProfile -File (Join-Path $wsGitWithSub 'tools/ai-sop/install-ai-sop.ps1') -Mode Auto -Action Install -WorkspaceRoot $wsGitWithSub -OutputFormat Json 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $subGuardOut -match 'BOOTSTRAP_MISSING') "Git host with .gitmodules path=.ai-sop must keep DC-016 BOOTSTRAP_MISSING guard: $subGuardOut"
+
+    # 6zv. Round-10 (Mid #3 + Low #5): init-host-generic supports Junction-mounted .ai-workspace & deduplicates leading-slash .gitignore
+    $wsJuncHost = Join-Path $TestRoot 'ws-junction-host'
+    $wsJuncTarget = Join-Path $TestRoot 'ws-junction-target'
+    [System.IO.Directory]::CreateDirectory($wsJuncHost) | Out-Null
+    [System.IO.Directory]::CreateDirectory($wsJuncTarget) | Out-Null
+    $linkType = if ([System.OperatingSystem]::IsWindows()) { 'Junction' } else { 'SymbolicLink' }
+    $null = New-Item -ItemType $linkType -Path (Join-Path $wsJuncHost '.ai-workspace') -Target $wsJuncTarget
+    Write-Utf8Lf (Join-Path $wsJuncHost '.gitignore') "/.ai-workspace/`n/.ai-stack/`n"
+    $juncInitOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsJuncHost -CollaborationMode Team 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "init-host-generic must succeed when .ai-workspace is a Junction/Symlink: $juncInitOut"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsJuncTarget 'context/README.md') -PathType Leaf) "init-host-generic must write context templates inside mounted .ai-workspace target"
+    $juncGi = [System.IO.File]::ReadAllText((Join-Path $wsJuncHost '.gitignore'))
+    Assert-True (($juncGi -notmatch '(?m)^\.ai-workspace/$') -and ($juncGi -notmatch '(?m)^\.ai-stack/$')) "init-host-generic must deduplicate root-anchored /.ai-workspace/ and /.ai-stack/: $juncGi"
+
+    # 6zw. Round-10 (Low #6): check-workspace-base ignores double-backtick inline code links and preserves leading dot in requiredContextFiles
+    $wsBaseEdge = Join-Path $TestRoot 'ws-base-edge'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBaseEdge '.ai-workspace/context')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsBaseEdge '.ai-workspace/context/project-policy.json') '{"schemaVersion":"1.0","requiredContextFiles":["README.md",".dot-guide.md"]}'
+    Write-Utf8Lf (Join-Path $wsBaseEdge '.ai-workspace/context/README.md') ('<!-- context-meta reviewedAt:2026-12-01 expiresAt:2027-12 -->' + "`n" + 'Inline double-backtick example: ``[fake](missing-file.md)``' + "`n")
+    Write-Utf8Lf (Join-Path $wsBaseEdge '.ai-workspace/context/.dot-guide.md') "# Dot guide without context-meta`n"
+    $baseEdgeOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsBaseEdge -Mode Contract -SkipVerify 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "check-workspace-base must ignore links inside double-backtick inline code spans: $baseEdgeOut"
+    Assert-True ($baseEdgeOut -match '\.dot-guide\.md missing context-meta header') "check-workspace-base must preserve leading dot in requiredContextFiles (.dot-guide.md): $baseEdgeOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

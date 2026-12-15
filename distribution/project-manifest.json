@@ -59,8 +59,8 @@
     {
       "source": "distribution/templates/tools/install-ai-sop.ps1",
       "target": "tools/ai-sop/install-ai-sop.ps1",
-      "sourceBlobSha256": "c578b4b122909e37160809c2376d2e561acc7395c54db82d7da875dc086ce4a2",
-      "targetSha256": "c578b4b122909e37160809c2376d2e561acc7395c54db82d7da875dc086ce4a2",
+      "sourceBlobSha256": "da40dffc5e0ff15cffe45d8d7816bad5124c0ec0343e282d4103d7ec4a48f18f",
+      "targetSha256": "da40dffc5e0ff15cffe45d8d7816bad5124c0ec0343e282d4103d7ec4a48f18f",
       "legacySha256": "",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"

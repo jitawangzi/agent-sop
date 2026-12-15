@@ -194,9 +194,9 @@ $linkFailures = [System.Collections.Generic.List[string]]::new()
 foreach ($mdFile in $mdFiles) {
     $raw = [System.IO.File]::ReadAllText($mdFile)
     $relSource = [System.IO.Path]::GetRelativePath($ws, $mdFile).Replace('\', '/')
-    # Strip fenced code blocks and inline backtick code spans before scanning links
+    # Strip fenced code blocks and inline backtick code spans (including multi-backtick spans) before scanning links
     $stripped = [regex]::Replace(($raw -replace "`r`n", "`n"), '(?ms)^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[ \t]*$', '')
-    $stripped = [regex]::Replace($stripped, '`[^`\r\n]+`', '')
+    $stripped = [regex]::Replace($stripped, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
     $matches = [regex]::Matches($stripped, '(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
     $mdDir = Split-Path -Parent $mdFile
     foreach ($m in $matches) {
@@ -278,7 +278,7 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
     $requiredSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($cf in @($effectivePolicy.requiredContextFiles)) {
         if ([string]::IsNullOrWhiteSpace($cf)) { continue }
-        [void]$requiredSet.Add(($cf -replace '\\', '/').TrimStart('./'))
+        [void]$requiredSet.Add((($cf -replace '\\', '/') -replace '^(\./)+', ''))
         $cfPath = Join-Path $contextDir $cf
         if (-not (Test-Path -LiteralPath $cfPath -PathType Leaf)) {
             $metaFailures.Add("missing required context file: $cf")

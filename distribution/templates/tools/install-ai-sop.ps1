@@ -57,15 +57,28 @@ function Write-AiSopBootstrapFail {
     exit 1
 }
 
-# Pure SVN / hybrid SVN fresh checkout bootstrap: if .ai-sop is not yet present on Install in Auto/Svn mode
-# and tools/ai-sop/ai-sop.lock.json exists with sourceUrl+commit, clone .ai-sop at the locked commit and
-# verify bootstrap.blobSha256 before executing any code from the freshly cloned repository.
-$isSvnBootstrapCandidate = ($Mode -eq "Svn") -or
-    ($Mode -eq "Auto" -and ((Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".svn")) -or -not (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".git"))))
+# Fresh checkout bootstrap: when .ai-sop is not yet present on Install and tools/ai-sop/ai-sop.lock.json exists
+# with sourceUrl+commit, allow lock-pinned clone + bootstrap.blobSha256 verification for:
+#   - SVN / hybrid SVN workspaces (-Mode Svn, or -Mode Auto with .svn or no .git)
+#   - Non-submodule Git hosts (no 'path = .ai-sop' entry in .gitmodules)
+# Git submodule hosts (DC-016) remain managed exclusively by 'git submodule update --init'.
+$hasAiSopSubmodule = $false
+$gitmodulesPath = Join-Path $WorkspaceRoot ".gitmodules"
+if (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) {
+    try {
+        $gmText = [System.IO.File]::ReadAllText($gitmodulesPath)
+        if ($gmText -match '(?m)^\s*path\s*=\s*\.ai-sop\s*$') {
+            $hasAiSopSubmodule = $true
+        }
+    } catch {}
+}
+$isLockBootstrapCandidate = ($Mode -eq "Svn") -or
+    ($Mode -eq "Auto" -and ((Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".svn")) -or -not (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".git")) -or -not $hasAiSopSubmodule)) -or
+    ($Mode -eq "Git" -and -not $hasAiSopSubmodule)
 if (
     -not (Test-Path -LiteralPath $ExternalBootstrap) -and
     $Action -eq "Install" -and
-    $isSvnBootstrapCandidate
+    $isLockBootstrapCandidate
 ) {
     $lockPath = Join-Path $WorkspaceRoot "tools\ai-sop\ai-sop.lock.json"
     if (Test-Path -LiteralPath $lockPath -PathType Leaf) {

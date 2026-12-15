@@ -111,7 +111,7 @@ function Get-AiSopTaskEntryCommand {
             default { @() }
         }
         $values=switch ($action) {
-            Check { @('Mode') }
+            Check { @('Mode','AllowedExternalSiblings') }
             Doctor { @('Feature','SpecDirectory') }
             Status { @('Feature','SpecDirectory','TaskId','OutputFormat','LogTailLines') }
             Inputs { @('InputPath','CandidatePolicy') }
@@ -130,12 +130,18 @@ function Get-AiSopTaskEntryCommand {
         if ($name -notin $values -or $index -ge $parts.Count) { return $null }
         $value=$parts[$index]
         if ($value -is [Management.Automation.Language.StringConstantExpressionAst]) { $parameters[$name]=$value.Value }
+        elseif ($name -eq 'AllowedExternalSiblings' -and $value -is [Management.Automation.Language.ArrayLiteralAst] -and $value.Elements.Count -gt 0 -and (@($value.Elements | Where-Object { $_ -isnot [Management.Automation.Language.StringConstantExpressionAst] }).Count -eq 0)) { $parameters[$name]=($value.Elements | ForEach-Object { $_.Value }) -join ',' }
         elseif ($name -in @('LogTailLines','DelegationMinutes') -and $value -is [Management.Automation.Language.ConstantExpressionAst] -and $value.Value -is [int]) { $parameters[$name]=$value.Value }
         else { return $null }
         $index++
     }
     if ($action -ne 'Task') {
         if ($action -eq 'Check' -and $parameters.ContainsKey('Mode') -and $parameters.Mode -notin @('Syntax','Contract','All')) { return $null }
+        if ($action -eq 'Check' -and $parameters.ContainsKey('AllowedExternalSiblings')) {
+            $sibTokens = @(([string]$parameters.AllowedExternalSiblings) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            if ($sibTokens.Count -eq 0) { return $null }
+            foreach ($st in $sibTokens) { if ($st -in @('.','..') -or $st -notmatch '^[A-Za-z0-9._-]+$') { return $null } }
+        }
         if ($parameters.Feature -and $parameters.Feature -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?$') { return $null }
         if ($parameters.TaskId -and $parameters.TaskId -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$') { return $null }
         foreach ($name in @('SpecDirectory','InputPath','CandidatePolicy','TargetEnginePath')) {

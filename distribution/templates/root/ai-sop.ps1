@@ -28,6 +28,7 @@ param(
     [ValidateSet("Syntax", "Contract", "All")]
     [string]$Mode = "All",
     [switch]$SkipVerify,
+    [string[]]$AllowedExternalSiblings = @(),
 
     [string]$Feature = "",
     [string]$SpecDirectory = "",
@@ -111,16 +112,28 @@ function Invoke-Doctor {
 
     # 最小诊断不假定项目 Java 版本；具体版本要求由宿主构建配置决定。
     $jh = [string]$env:JAVA_HOME
-    $jok = $false; $jd = "JAVA_HOME not set"
+    $jok = $false; $jd = "JAVA_HOME not set and java/javac not found on PATH"
+    $javaBin = $null; $javacBin = $null; $usedPathFallback = $false
     if (-not [string]::IsNullOrWhiteSpace($jh) -and (Test-Path -LiteralPath $jh)) {
+        $javaBin = Join-Path $jh 'bin/java'
+        $javacBin = Join-Path $jh 'bin/javac'
+    } else {
+        $javaCmd = Get-Command java -ErrorAction SilentlyContinue
+        $javacCmd = Get-Command javac -ErrorAction SilentlyContinue
+        if ($null -ne $javaCmd -and $null -ne $javacCmd) {
+            $javaBin = $javaCmd.Source
+            $javacBin = $javacCmd.Source
+            $usedPathFallback = $true
+        }
+    }
+    if ($null -ne $javaBin -and $null -ne $javacBin) {
         try {
-            $javaBin=Join-Path $jh 'bin/java'
-            $javacBin=Join-Path $jh 'bin/javac'
-            $jo=(& $javaBin -version 2>&1) | Out-String
-            $javaExit=$LASTEXITCODE
-            $co=(& $javacBin -version 2>&1) | Out-String
-            $jok=$javaExit -eq 0 -and $LASTEXITCODE -eq 0
-            $jd=($jo.Trim()+"; "+$co.Trim())
+            $jo = (& $javaBin -version 2>&1) | Out-String
+            $javaExit = $LASTEXITCODE
+            $co = (& $javacBin -version 2>&1) | Out-String
+            $jok = ($javaExit -eq 0 -and $LASTEXITCODE -eq 0)
+            $verDetail = (($jo.Trim() -replace '\s+', ' ') + "; " + ($co.Trim() -replace '\s+', ' '))
+            $jd = if ($usedPathFallback) { "WARN: JAVA_HOME unset; using PATH ($verDetail)" } else { $verDetail }
         }
         catch { $jd = "java not runnable: $_" }
     }
@@ -268,6 +281,7 @@ function Invoke-InitHost {
                     Write-Host "STACK_SUBMODULE_PROTECTED: .ai-stack is registered as a Git submodule in .gitmodules; refuse to delete it with -Force. Update the submodule via git instead." -ForegroundColor Red
                     exit 1
                 }
+                Get-ChildItem -LiteralPath $stackDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
                 Remove-Item -LiteralPath $stackDir -Recurse -Force
                 $stackAlreadyExists = $false
             } else {
@@ -442,6 +456,11 @@ function Invoke-SyncStack {
         exit 1
     }
 
+    # Record pre-sync state so incompatible stack.json changes can be rolled back cleanly
+    $origBranch = ((& git -C $stackDir symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
+    $origWasAttached = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($origBranch))
+    $origHead = ((& git -C $stackDir rev-parse HEAD 2>$null) | Out-String).Trim()
+
     # Fetch from remotes when configured
     $remotes = (& git -C $stackDir remote 2>&1) | Out-String
     if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
@@ -485,6 +504,15 @@ function Invoke-SyncStack {
         $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $WorkspaceRoot
         if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
             Write-Host "SyncStack failed: $($stackManifestCheck.Detail)" -ForegroundColor Red
+            if (-not [string]::IsNullOrWhiteSpace($origHead)) {
+                Write-Host "Rolling back .ai-stack to pre-sync state ($($origHead.Substring(0, [Math]::Min(7, $origHead.Length))))..." -ForegroundColor Yellow
+                if ($origWasAttached) {
+                    & git -C $stackDir checkout --quiet $origBranch 2>&1 | Out-Null
+                    & git -C $stackDir reset --hard --quiet $origHead 2>&1 | Out-Null
+                } else {
+                    & git -C $stackDir checkout --quiet $origHead 2>&1 | Out-Null
+                }
+            }
             exit 1
         }
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot
@@ -516,7 +544,7 @@ Actions:
   Update     Re-generate projections (same as Install).
   Verify     Read-only verification of projections vs lock.
   Check      Run generic workspace check (PS AST, JSON Schema, Markdown links/#anchors, context-meta anchors, Verify).
-             -Mode Syntax|Contract|All -SkipVerify
+             -Mode Syntax|Contract|All -SkipVerify -AllowedExternalSiblings <dir1,dir2>
   Status     Show task, ownership, execution evidence and suggested next action.
              -LogTailLines <1..200> optionally reads the last 32 KiB of each unfinished run log.
   Inputs     Read-only scan statistics, large inputs and inclusion/exclusion rules.
@@ -594,7 +622,9 @@ switch ($Action) {
     "Check" {
         $checkScript = Join-Path $WorkspaceRoot '.ai-sop/scripts/check-workspace-base.ps1'
         if (-not [IO.File]::Exists($checkScript)) { throw 'CHECK_ENGINE_MISSING: update .ai-sop engine before running Check.' }
-        & $checkScript -WorkspaceRoot $WorkspaceRoot -Mode $Mode -SkipVerify:$SkipVerify
+        $checkArgs = @{ WorkspaceRoot = $WorkspaceRoot; Mode = $Mode; SkipVerify = $SkipVerify }
+        if ($AllowedExternalSiblings.Count -gt 0) { $checkArgs.AllowedExternalSiblings = $AllowedExternalSiblings }
+        & $checkScript @checkArgs
         exit $LASTEXITCODE
     }
     "InitHost" { Invoke-InitHost }

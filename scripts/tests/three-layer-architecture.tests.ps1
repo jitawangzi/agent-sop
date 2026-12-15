@@ -1012,6 +1012,54 @@ exit 0
     Assert-Equal $directStackHead $v2Sha "Direct bootstrap Install must checkout locked .ai-stack commit"
     Assert-True (([IO.File]::ReadAllText((Join-Path $wsDirectBoot '.claude/skills/s-tool/SKILL.md'))) -match 'v2') "Direct bootstrap Install must project restored L2 stack skill"
 
+    # 6ze. Round-6 (#2): InitHost -Stack <url> -Force clears ReadOnly attributes on existing .ai-stack before deletion
+    $roFile = Join-Path $wsSync '.ai-stack/.git/objects/pack/mock-readonly.pack'
+    [System.IO.Directory]::CreateDirectory((Split-Path -Parent $roFile)) | Out-Null
+    [System.IO.File]::WriteAllText($roFile, 'readonly-pack')
+    (Get-Item -LiteralPath $roFile).Attributes = [System.IO.FileAttributes]::ReadOnly
+    $forceRoOut = (& pwsh -NoProfile -File (Join-Path $wsSync 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Solo -Force 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "InitHost -Stack -Force must remove existing .ai-stack even with ReadOnly files: $forceRoOut"
+
+    # 6zf. Round-6 (#3): SyncStack -StackRef rolls back .ai-stack when target commit has incompatible stack.json
+    $stackBadOrigin = Join-Path $TestRoot 'stack-rollback-origin'
+    [System.IO.Directory]::CreateDirectory($stackBadOrigin) | Out-Null
+    & git init -q $stackBadOrigin | Out-Null
+    & git -C $stackBadOrigin config user.name 'Test' | Out-Null
+    & git -C $stackBadOrigin config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $stackBadOrigin 'stack.json') (@{ schemaVersion = '1.0'; name = 'rb-stack'; version = '1.0.0'; requiredSopFeatures = @('three-layer-policy-merge') } | ConvertTo-Json -Depth 4)
+    & git -C $stackBadOrigin add -A | Out-Null
+    & git -C $stackBadOrigin commit -q -m 'good v1' | Out-Null
+    $rbGoodSha = (& git -C $stackBadOrigin rev-parse HEAD).Trim()
+    Write-Utf8Lf (Join-Path $stackBadOrigin 'stack.json') (@{ schemaVersion = '1.0'; name = 'rb-stack'; version = '2.0.0'; requiredSopFeatures = @('unsupported-future-v99') } | ConvertTo-Json -Depth 4)
+    & git -C $stackBadOrigin add -A | Out-Null
+    & git -C $stackBadOrigin commit -q -m 'bad v2' | Out-Null
+    $rbBadSha = (& git -C $stackBadOrigin rev-parse HEAD).Trim()
+    $wsRollback = Join-Path $TestRoot 'ws-sync-rollback'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsRollback '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsRollback ".ai-sop/$sub") -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsRollback 'ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsRollback 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
+    $rbInitOut = (& pwsh -NoProfile -File (Join-Path $wsRollback 'ai-sop.ps1') InitHost -Stack $stackBadOrigin -StackRef $rbGoodSha -CollaborationMode Solo 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Rollback fixture InitHost at good commit must succeed: $rbInitOut"
+    $rbSyncFailOut = (& pwsh -NoProfile -File (Join-Path $wsRollback 'ai-sop.ps1') SyncStack -StackRef $rbBadSha 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $rbSyncFailOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "SyncStack to incompatible commit must fail STACK_SOP_VERSION_INCOMPATIBLE: $rbSyncFailOut"
+    $rbHeadAfterFail = ((& git -C (Join-Path $wsRollback '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $rbHeadAfterFail $rbGoodSha "SyncStack must roll back .ai-stack HEAD to pre-sync commit on stack.json failure"
+
+    # 6zg. Round-6 (#5): ai-sop.ps1 Check forwards -AllowedExternalSiblings and task-entry-command allows it
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsSibHost 'ai-sop.ps1')
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsSibHost '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsSibHost ".ai-sop/$sub") -Recurse
+    }
+    Write-Utf8Lf (Join-Path $wsSibHost '.ai-workspace/context/doc.md') "[Configs](../../../configs/README.md)`n"
+    $entryCheckSibOut = (& pwsh -NoProfile -File (Join-Path $wsSibHost 'ai-sop.ps1') Check -Mode Contract -SkipVerify -AllowedExternalSiblings 'dic_generate,configs' 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "ai-sop.ps1 Check -AllowedExternalSiblings must forward to check-workspace-base: $entryCheckSibOut"
+    $checkSibCmd = Get-AiSopTaskEntryCommand -CommandText 'pwsh -NoProfile -File ./ai-sop.ps1 Check -Mode Contract -SkipVerify -AllowedExternalSiblings dic_generate,configs' -WorkspacePath $wsSibHost -Agent 'CODEX'
+    Assert-True ($null -ne $checkSibCmd -and $checkSibCmd.operation -eq 'Check') 'task-entry-command must whitelist Check -AllowedExternalSiblings'
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

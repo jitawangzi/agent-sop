@@ -206,17 +206,23 @@ function Invoke-Installer {
             exit 1
         }
     }
-    # Initialize .ai-sop submodule if missing (fresh clone/checkout).
+    # Initialize .ai-sop submodule if missing (fresh clone/checkout), scoped strictly to .ai-sop when declared in .gitmodules.
     $sopDir = Join-Path $WorkspaceRoot ".ai-sop"
     $dispExists = Test-Path -LiteralPath (Join-Path $sopDir "scripts/hook-dispatcher.ps1") -PathType Leaf
     if (-not $dispExists -and $installerAction -ne 'Verify') {
         if (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".git")) {
-            # Git workspace: init submodule.
-            Write-Host "Initializing .ai-sop submodule..." -ForegroundColor Cyan
-            & git -C $WorkspaceRoot submodule update --init --recursive 2>&1 | ForEach-Object { Write-Host $_ }
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "git submodule update failed. Try: git submodule update --init --recursive" -ForegroundColor Red
-                exit 1
+            $gitmodulesPath = Join-Path $WorkspaceRoot ".gitmodules"
+            $hasAiSopSubmodule = (Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) -and (([System.IO.File]::ReadAllText($gitmodulesPath)) -match '(?m)^\s*path\s*=\s*\.ai-sop\s*$')
+            if ($hasAiSopSubmodule) {
+                # Git workspace with .ai-sop submodule: init only .ai-sop so unrelated submodules never block install.
+                Write-Host "Initializing .ai-sop submodule..." -ForegroundColor Cyan
+                & git -C $WorkspaceRoot submodule update --init --recursive -- .ai-sop 2>&1 | ForEach-Object { Write-Host $_ }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "git submodule update failed. Try: git submodule update --init --recursive -- .ai-sop" -ForegroundColor Red
+                    exit 1
+                }
+            } else {
+                Write-Host "No .ai-sop submodule in .gitmodules — delegating to lock-pinned installer bootstrap..." -ForegroundColor Cyan
             }
         } else {
             # No .git — could be SVN checkout or pure SVN workspace.

@@ -1551,6 +1551,27 @@ exit 0
     $badLockCheckOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsBadStackLock -Mode Contract -SkipVerify 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $badLockCheckOut -match 'ai-stack\.lock\.json') "check-workspace-base.ps1 must fail JSON Schema check on invalid tools/ai-sop/ai-stack.lock.json: $badLockCheckOut"
 
+    # 6zzg. Round-15 (#3): ai-sop.ps1 Install on a non-submodule Git host skips unrelated broken .gitmodules entries and bootstraps .ai-sop via lock
+    $wsUnrelSubmod = Join-Path $TestRoot 'ws-non-submod-unrelated-gitmodules'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsUnrelSubmod 'tools/ai-sop')) | Out-Null
+    & git init -q $wsUnrelSubmod | Out-Null
+    & git -C $wsUnrelSubmod config user.name 'Test' | Out-Null
+    & git -C $wsUnrelSubmod config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $wsUnrelSubmod '.gitmodules') "[submodule `"vendor/broken`"]`n`tpath = vendor/broken`n`turl = https://127.0.0.1:1/nonexistent-broken-submodule.git`n"
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsUnrelSubmod 'ai-sop.ps1')
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/tools/install-ai-sop.ps1') -Destination (Join-Path $wsUnrelSubmod 'tools/ai-sop/install-ai-sop.ps1')
+    Write-Utf8Lf (Join-Path $wsUnrelSubmod 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopReloadRemote
+        commit = $reloadV1Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/install-ai-sop-core.ps1')) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    $unrelOut = (& pwsh -NoProfile -File (Join-Path $wsUnrelSubmod 'ai-sop.ps1') Install 2>&1) | Out-String
+    Assert-True ($unrelOut -match 'delegating to lock-pinned installer bootstrap' -and (Test-Path -LiteralPath (Join-Path $wsUnrelSubmod '.ai-sop/scripts/hook-dispatcher.ps1') -PathType Leaf)) "ai-sop.ps1 Install on non-submodule Git host must skip unrelated .gitmodules and bootstrap .ai-sop via lock: $unrelOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

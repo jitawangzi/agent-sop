@@ -34,8 +34,10 @@ Add-Check "PowerShell 7+" ($PSVersionTable.PSVersion.Major -ge 7) $psVer
 
 # 2. Git available
 try {
+    $global:LASTEXITCODE = 0
     $gitVer = (git --version 2>&1) | Out-String
-    Add-Check "Git CLI" $true $gitVer.Trim()
+    $gitOk = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitVer))
+    Add-Check "Git CLI" $gitOk $(if ($gitOk) { $gitVer.Trim() } else { "git exited with $LASTEXITCODE" })
 } catch {
     Add-Check "Git CLI" $false "not found"
 }
@@ -44,15 +46,18 @@ try {
 $hasSvnWorkingCopy = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".svn")
 if ($hasSvnWorkingCopy) {
     try {
+        $global:LASTEXITCODE = 0
         $svnVer = (svn --version --quiet 2>&1) | Out-String
-        Add-Check "SVN CLI" (-not [string]::IsNullOrWhiteSpace($svnVer)) $svnVer.Trim()
+        $svnOk = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($svnVer))
+        Add-Check "SVN CLI" $svnOk $(if ($svnOk) { $svnVer.Trim() } else { "svn exited with $LASTEXITCODE (required for .svn working copy)" })
     } catch {
         Add-Check "SVN CLI" $false "not found (required for .svn working copy)"
     }
 } else {
     try {
+        $global:LASTEXITCODE = 0
         $svnVer = (svn --version --quiet 2>&1) | Out-String
-        if (-not [string]::IsNullOrWhiteSpace($svnVer)) {
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($svnVer)) {
             Add-Check "SVN CLI" $true "$($svnVer.Trim()) (optional)"
         }
     } catch { }
@@ -120,8 +125,10 @@ $isGoProject = Test-Path -LiteralPath (Join-Path $WorkspaceRoot "go.mod")
 if ($isGoProject) {
     $detectedToolchain = $true
     try {
+        $global:LASTEXITCODE = 0
         $goVer = (go version 2>&1) | Out-String
-        Add-Check "Go Toolchain" (-not [string]::IsNullOrWhiteSpace($goVer)) $goVer.Trim()
+        $goOk = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($goVer))
+        Add-Check "Go Toolchain" $goOk $(if ($goOk) { $goVer.Trim() } else { "go exited with $LASTEXITCODE" })
     } catch {
         Add-Check "Go Toolchain" $false "go CLI not found"
     }
@@ -131,8 +138,10 @@ $isNodeProject = Test-Path -LiteralPath (Join-Path $WorkspaceRoot "package.json"
 if ($isNodeProject) {
     $detectedToolchain = $true
     try {
+        $global:LASTEXITCODE = 0
         $nodeVer = (node -v 2>&1) | Out-String
-        Add-Check "Node.js" (-not [string]::IsNullOrWhiteSpace($nodeVer)) $nodeVer.Trim()
+        $nodeOk = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($nodeVer))
+        Add-Check "Node.js" $nodeOk $(if ($nodeOk) { $nodeVer.Trim() } else { "node exited with $LASTEXITCODE" })
     } catch {
         Add-Check "Node.js" $false "node not found"
     }
@@ -143,8 +152,10 @@ $isPythonProject = (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "pyproject.
 if ($isPythonProject) {
     $detectedToolchain = $true
     try {
+        $global:LASTEXITCODE = 0
         $pyVer = (python --version 2>&1) | Out-String
-        Add-Check "Python" (-not [string]::IsNullOrWhiteSpace($pyVer)) $pyVer.Trim()
+        $pyOk = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($pyVer))
+        Add-Check "Python" $pyOk $(if ($pyOk) { $pyVer.Trim() } else { "python exited with $LASTEXITCODE" })
     } catch {
         Add-Check "Python" $false "python not found"
     }
@@ -154,8 +165,10 @@ $isRustProject = Test-Path -LiteralPath (Join-Path $WorkspaceRoot "Cargo.toml")
 if ($isRustProject) {
     $detectedToolchain = $true
     try {
+        $global:LASTEXITCODE = 0
         $cargoVer = (cargo --version 2>&1) | Out-String
-        Add-Check "Rust/Cargo" (-not [string]::IsNullOrWhiteSpace($cargoVer)) $cargoVer.Trim()
+        $cargoOk = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($cargoVer))
+        Add-Check "Rust/Cargo" $cargoOk $(if ($cargoOk) { $cargoVer.Trim() } else { "cargo exited with $LASTEXITCODE" })
     } catch {
         Add-Check "Rust/Cargo" $false "cargo not found"
     }

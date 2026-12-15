@@ -927,8 +927,10 @@ function Invoke-AiSopSvnInstall {
     }
 
     # 2. Prepare the journal (PREPARED) before any destructive replace.
-    # beforeSha256 captures the existing .claude HEAD commit if it is a git
-    # checkout (empty when .claude is absent or not a git repo).
+    # beforeSha256 captures the existing .ai-sop HEAD commit if it is a git
+    # checkout (empty when .ai-sop is absent or not a git repo).
+    # backupPath is empty when no prior .ai-sop directory exists (fresh install, per schema).
+    $hadExistingTarget = Test-Path -LiteralPath $claudeTarget
     $beforeSha = ""
     if (Test-Path -LiteralPath (Join-Path $claudeTarget ".git")) {
         $beforeSha = Get-AiSopGitHead $claudeTarget
@@ -950,7 +952,7 @@ function Invoke-AiSopSvnInstall {
             targetPath = ".ai-sop"
             beforeSha256 = $beforeSha
             afterSha256 = $Lock.commit
-            backupPath = "backup"
+            backupPath = $(if ($hadExistingTarget) { "backup" } else { "" })
             applied = $false
         })
     }
@@ -996,7 +998,8 @@ function Complete-AiSopSvnTransaction {
 }
 
 function Invoke-AiSopSvnRollback {
-    # DC-018: rollback a PREPARED svn-directory transaction by restoring backup.
+    # DC-018: rollback a PREPARED svn-directory transaction by restoring backup,
+    # or removing the newly promoted .ai-sop on a fresh install (empty backupPath & beforeSha256).
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [Parameter(Mandatory)][string]$TransactionId
@@ -1004,13 +1007,36 @@ function Invoke-AiSopSvnRollback {
     $stagingRoot = Join-Path $WorkspaceRoot ".ai-sop-staging"
     $backupDir = Join-Path $stagingRoot ("backup-" + $TransactionId)
     $claudeTarget = Join-Path $WorkspaceRoot ".ai-sop"
-    if (-not (Test-Path -LiteralPath $backupDir)) { return $false }
-    if (Test-Path -LiteralPath $claudeTarget) {
-        Get-ChildItem -LiteralPath $claudeTarget -Recurse -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReadOnly } |
-            ForEach-Object { $_.Attributes = $_.Attributes -bxor [System.IO.FileAttributes]::ReadOnly }
-        Remove-Item -Recurse -Force -LiteralPath $claudeTarget
+    if (Test-Path -LiteralPath $backupDir) {
+        if (Test-Path -LiteralPath $claudeTarget) {
+            Get-ChildItem -LiteralPath $claudeTarget -Recurse -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReadOnly } |
+                ForEach-Object { $_.Attributes = $_.Attributes -bxor [System.IO.FileAttributes]::ReadOnly }
+            Remove-Item -Recurse -Force -LiteralPath $claudeTarget
+        }
+        Move-Item -LiteralPath $backupDir -Destination $claudeTarget -Force
+        return $true
     }
-    Move-Item -LiteralPath $backupDir -Destination $claudeTarget -Force
-    return $true
+    # Fresh SVN install (no prior .ai-sop): journal records backupPath="" and beforeSha256="".
+    $txJournalPath = Join-Path (Join-Path (Join-Path $stagingRoot "transactions") $TransactionId) "journal.json"
+    if (-not (Test-Path -LiteralPath $txJournalPath -PathType Leaf)) { return $false }
+    try {
+        $j = Get-Content -Raw -LiteralPath $txJournalPath | ConvertFrom-Json
+        if (
+            [string]$j.phase -ceq "PREPARED" -and
+            @($j.items).Count -gt 0 -and
+            [string]$j.items[0].kind -ceq "svn-directory" -and
+            [string]::IsNullOrWhiteSpace([string]$j.items[0].backupPath) -and
+            [string]::IsNullOrWhiteSpace([string]$j.items[0].beforeSha256)
+        ) {
+            if (Test-Path -LiteralPath $claudeTarget) {
+                Get-ChildItem -LiteralPath $claudeTarget -Recurse -Force -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReadOnly } |
+                    ForEach-Object { $_.Attributes = $_.Attributes -bxor [System.IO.FileAttributes]::ReadOnly }
+                Remove-Item -Recurse -Force -LiteralPath $claudeTarget
+            }
+            return $true
+        }
+    } catch {}
+    return $false
 }

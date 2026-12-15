@@ -164,18 +164,64 @@ try {
     }
     if ($IncludeCompile) {
         $projectRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $gradlew=Join-Path $projectRoot 'gradlew.bat'
-        if (-not (Test-Path -LiteralPath $gradlew)) { $gradlew=Join-Path $projectRoot 'gradlew' }
-        if (Test-Path -LiteralPath $gradlew) {
-            # Use a script with argument arrays, never interpolate a shell command.
+        $compileSpec=$null
+        # 1. Prefer host-declared compile profile in .ai-workspace/context/verification-commands.json (domain/build-tool agnostic)
+        $vcPath=Join-Path $projectRoot '.ai-workspace/context/verification-commands.json'
+        if (Test-Path -LiteralPath $vcPath -PathType Leaf) {
+            try {
+                $vcDoc=Get-Content -LiteralPath $vcPath -Raw | ConvertFrom-Json
+                if ($vcDoc.PSObject.Properties['commands'] -and $null -ne $vcDoc.commands -and $vcDoc.commands.PSObject.Properties['compile'] -and $null -ne $vcDoc.commands.compile) {
+                    $c=$vcDoc.commands.compile
+                    if ($c.PSObject.Properties['executable'] -and -not [string]::IsNullOrWhiteSpace([string]$c.executable)) {
+                        $cArgs=if ($c.PSObject.Properties['arguments'] -and $null -ne $c.arguments) { @($c.arguments | ForEach-Object { [string]$_ }) } else { @() }
+                        $cWorkDir=if ($c.PSObject.Properties['workingDirectory'] -and -not [string]::IsNullOrWhiteSpace([string]$c.workingDirectory)) {
+                            if ([IO.Path]::IsPathRooted([string]$c.workingDirectory)) { [string]$c.workingDirectory } else { Join-Path $projectRoot ([string]$c.workingDirectory) }
+                        } else { $projectRoot }
+                        $compileSpec=@{ Name='compile'; Executable=[string]$c.executable; Arguments=$cArgs; WorkingDirectory=$cWorkDir }
+                    }
+                }
+            } catch {}
+        }
+        # 2. Fall back to Gradle wrapper
+        if ($null -eq $compileSpec) {
+            $gradlew=Join-Path $projectRoot 'gradlew.bat'
+            if (-not (Test-Path -LiteralPath $gradlew)) { $gradlew=Join-Path $projectRoot 'gradlew' }
+            if (Test-Path -LiteralPath $gradlew) {
+                $compileSpec=@{ Name='compileJava'; Executable=$gradlew; Arguments=@('compileJava'); WorkingDirectory=$projectRoot }
+            }
+        }
+        # 3. Fall back to Maven (mvnw/mvn) when pom.xml exists
+        if ($null -eq $compileSpec -and (Test-Path -LiteralPath (Join-Path $projectRoot 'pom.xml') -PathType Leaf)) {
+            $mvnExec=$null
+            if ([OperatingSystem]::IsWindows()) {
+                foreach ($cand in @('mvnw.cmd','mvnw.bat')) {
+                    $p=Join-Path $projectRoot $cand
+                    if (Test-Path -LiteralPath $p -PathType Leaf) { $mvnExec=$p; break }
+                }
+            } else {
+                $p=Join-Path $projectRoot 'mvnw'
+                if (Test-Path -LiteralPath $p -PathType Leaf) { $mvnExec=$p }
+            }
+            if (-not $mvnExec) {
+                $mvnCmd=Get-Command mvn -ErrorAction SilentlyContinue
+                if ($null -ne $mvnCmd) { $mvnExec=$mvnCmd.Source }
+            }
+            if ($mvnExec) {
+                $compileSpec=@{ Name='compileJava'; Executable=$mvnExec; Arguments=@('-B','-DskipTests','compile'); WorkingDirectory=$projectRoot }
+            }
+        }
+        if ($null -ne $compileSpec) {
+            # Pass executable + argument array via JSON file so arguments with quotes/spaces are never shell-interpolated.
+            $specFile=Join-Path $script:LogRoot 'compile-spec.json'
+            [IO.File]::WriteAllText($specFile, ($compileSpec | ConvertTo-Json -Depth 6))
             $worker=Join-Path $script:LogRoot 'compile.ps1'
-            [IO.File]::WriteAllText($worker, 'param([string]$Wrapper,[string]$Root) $ErrorActionPreference="Stop"; Set-Location -LiteralPath $Root; & $Wrapper compileJava; exit $LASTEXITCODE')
-            $job=Start-Suite -File $worker -Name 'compileJava' -ExtraArguments @($gradlew,$projectRoot) -Limit $CompileTimeoutSeconds
+            [IO.File]::WriteAllText($worker, 'param([string]$SpecFile) $ErrorActionPreference="Stop"; $s=Get-Content -LiteralPath $SpecFile -Raw | ConvertFrom-Json; Set-Location -LiteralPath $s.WorkingDirectory; $a=@($s.Arguments); & $s.Executable @a; exit $LASTEXITCODE')
+            $job=Start-Suite -File $worker -Name $compileSpec.Name -ExtraArguments @($specFile) -Limit $CompileTimeoutSeconds
             $jobs.Add($job)
             if ($job.process) { $job.process.WaitForExit() }
             Complete-Suite $job
             [void]$jobs.Remove($job)
-        } else { Write-Host "gradlew not found under $projectRoot; skipping compile." -ForegroundColor Yellow }
+        } else { Write-Host "No supported build entry (verification-commands.json compile / gradlew / pom.xml) found under $projectRoot; skipping compile." -ForegroundColor Yellow }
     }
 } finally {
     # Also runs on interruption/runner error; Dispose never waits indefinitely.

@@ -35,7 +35,7 @@ description: 资深测试开发工程师（SDET），负责测试覆盖规划、
 
 ## 工具准备
 - **自动化运行入口、模拟客户端/白盒测试 SDK、GM 能力、时间/随机控制能力、宿主专属验收扩展 Skill**：统一按宿主 `.ai-workspace/context/README.md` 与 `client-test.md`、`verification-commands.json` 定位。
-- **原则**：本 Skill 定义测试方法论与覆盖要求；具体脚本、类名、命令与环境前置一律以宿主 context 为准。若宿主提供模块级扩展验收 Skill（如全量配表矩阵扫描或真实集群双轨验收），在对应场景按宿主说明衔接。
+- **原则**：本 Skill 定义测试方法论与覆盖要求；具体脚本、类名、命令与环境前置一律以宿主 context 为准。若宿主提供模块级扩展验收 Skill（如宿主配置校验或端到端领域验收门禁），在对应场景按宿主说明衔接。
 
 ## Core Workflow: Targeted Feature Testing
 
@@ -109,7 +109,7 @@ description: 资深测试开发工程师（SDET），负责测试覆盖规划、
   - `.ai-workspace/context/client-test.md`（测试路径 A/B、模拟客户端/白盒 SDK、GM、时间/随机控制）
   - `.ai-workspace/context/verification-commands.json`（构建与测试 Profile、宿主自定义 `coldReloadPatterns`）
   - `.ai-workspace/context/state-integrity-testing.md` / `runtime-verification.md` / `verification-effects.md`（若存在，涉及持久化快照/联调/副作用边界时加载）
-  - 若宿主在 `.ai-workspace/skills/` 提供了专属验收扩展 Skill（如全量配表矩阵扫描/模块双轨验收），在适用场景按宿主约定衔接。
+  - 若宿主在 `.ai-workspace/skills/` 提供了专属验收扩展 Skill（如宿主配置校验/端到端领域验收门禁），在适用场景按宿主约定衔接。
 - T3/T4 遵守 `.ai-sop/workflows/superpowers-adapter.md` 阶段约定；T1/T2 读取相关测试上下文即可。
 
 ## AI 自动化业务测试要求

@@ -210,6 +210,23 @@ try {
         [IO.File]::WriteAllText((Join-Path $hostRoot 'gradlew.bat'), "@echo off`r`npwsh -NoProfile -Command `"Write-Output compile-start; Start-Sleep 60`"`r`nexit /b %ERRORLEVEL%`r`n")
         $observed=Invoke-ObservedRunner -Entry (Join-Path $installed 'run-all-tests.ps1') -Extra @('-IncludeCompile','-CompileTimeoutSeconds','3','-Quiet')
         if ($observed.exitCode -eq 0 -or $observed.records.Count -ne 1 -or $observed.records[0].Name -ne 'compileJava' -or $observed.records[0].Outcome -ne 'TIMED_OUT') { throw 'Optional compile escaped deadline/failure summary' }
+
+        # Maven host (pom.xml + mvnw.cmd) should run -IncludeCompile instead of skipping
+        $mvnHost=Join-Path $TestRoot 'maven compile host'
+        $mvnInstalled=Join-Path $mvnHost '.ai-sop/scripts'
+        [IO.Directory]::CreateDirectory($mvnInstalled) | Out-Null
+        Copy-Item -LiteralPath $RunnerScript,(Join-Path $ScriptsRoot 'hidden-process.ps1'),(Join-Path $ScriptsRoot 'test-execution-environment.ps1') -Destination $mvnInstalled
+        [IO.File]::WriteAllText((Join-Path $mvnHost 'pom.xml'), '<project/>')
+        [IO.File]::WriteAllText((Join-Path $mvnHost 'mvnw.cmd'), "@echo off`r`necho MVN_COMPILE_OK %*`r`nexit /b 0`r`n")
+        $obsMvn=Invoke-ObservedRunner -Entry (Join-Path $mvnInstalled 'run-all-tests.ps1') -Extra @('-IncludeCompile','-CompileTimeoutSeconds','15')
+        if ($obsMvn.exitCode -ne 0 -or $obsMvn.records.Count -ne 1 -or $obsMvn.records[0].Name -ne 'compileJava' -or $obsMvn.records[0].Outcome -ne 'PASSED') { throw "Maven -IncludeCompile failed: $($obsMvn.output)" }
+
+        # Host-declared verification-commands.json compile profile takes priority over build-tool defaults
+        $vcDir=Join-Path $mvnHost '.ai-workspace/context'
+        [IO.Directory]::CreateDirectory($vcDir) | Out-Null
+        '{"schemaVersion":"1.0","commands":{"compile":{"executable":"pwsh","arguments":["-NoProfile","-Command","Write-Output CUSTOM_COMPILE_OK; exit 0"]}}}' | Set-Content -LiteralPath (Join-Path $vcDir 'verification-commands.json')
+        $obsVc=Invoke-ObservedRunner -Entry (Join-Path $mvnInstalled 'run-all-tests.ps1') -Extra @('-IncludeCompile','-CompileTimeoutSeconds','15')
+        if ($obsVc.exitCode -ne 0 -or $obsVc.records.Count -ne 1 -or $obsVc.records[0].Name -ne 'compile' -or $obsVc.records[0].Outcome -ne 'PASSED') { throw "verification-commands.json -IncludeCompile failed: $($obsVc.output)" }
     }
 
     Write-Output "All run-all-tests tests passed."

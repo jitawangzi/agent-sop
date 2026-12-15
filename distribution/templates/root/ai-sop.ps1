@@ -457,76 +457,79 @@ function Invoke-InitHost {
         $stackSwitchedRef = $true
     }
 
-    # Validate .ai-stack/stack.json BEFORE executing any L2 init-host script or writing ai-stack.lock.json (fail-closed).
-    $stackInitCandidates = [System.Collections.Generic.List[string]]::new()
-    if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
-        $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys
-        if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
-            Write-Host "InitHost failed: $($stackManifestCheck.Detail)" -ForegroundColor Red
-            & $rollbackInitStack
-            exit 1
-        }
-        if ($stackManifestCheck.Present -and $stackManifestCheck.Pass -and $stackManifestCheck.Entrypoints.ContainsKey('initHost')) {
-            $stackInitCandidates.Add([string]$stackManifestCheck.Entrypoints['initHost'])
-        }
-    }
-
-    $stackInitCandidates.Add((Join-Path $wsPhys ".ai-stack/scripts/init-host.ps1"))
-    $stackInit = $null
-    foreach ($candidate in $stackInitCandidates) {
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            $stackInit = $candidate
-            break
-        }
-    }
-
-    $stackInitRan = $false
-    if (-not [string]::IsNullOrWhiteSpace($stackInit)) {
-        $physStackRoot = Resolve-PhysicalPathIdentity -Path (Join-Path $wsPhys ".ai-stack")
-        $physStackInit = Resolve-PhysicalPathIdentity -Path $stackInit
-        $cmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-        $stackPrefix = $physStackRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
-        if (-not $physStackInit.StartsWith($stackPrefix, $cmp)) {
-            Write-Host "InitHost failed: STACK_INIT_PATH_ESCAPE ($stackInit resolves outside .ai-stack)." -ForegroundColor Red
-            & $rollbackInitStack
-            exit 1
-        }
-        $global:LASTEXITCODE = 0
-        & $physStackInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:$Force
-        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-            $initCode = $LASTEXITCODE
-            & $rollbackInitStack
-            exit $initCode
-        }
-        $stackInitRan = $true
-    }
-
-    # Backfill missing generic files and .gitignore idempotently; do not overwrite stack-generated templates.
-    $global:LASTEXITCODE = 0
-    & $genericInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:($Force -and -not $stackInitRan) -CleanSoloGitignore:($Force -and $CollaborationMode -eq 'Solo') -CleanModeGitignore:$Force
-    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-        $genCode = $LASTEXITCODE
-        & $rollbackInitStack
-        exit $genCode
-    }
-
+    # Validate .ai-stack/stack.json, run scaffolding, refresh projections, and write lock atomically.
+    # Any terminating error or non-zero exit triggers $rollbackInitStack so .ai-stack.backup.* is never orphaned.
+    $projectionsAttempted = $false
     try {
+        $stackInitCandidates = [System.Collections.Generic.List[string]]::new()
+        if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
+            $stackManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys
+            if ($stackManifestCheck.Present -and -not $stackManifestCheck.Pass) {
+                Write-Host "InitHost failed: $($stackManifestCheck.Detail)" -ForegroundColor Red
+                & $rollbackInitStack
+                exit 1
+            }
+            if ($stackManifestCheck.Present -and $stackManifestCheck.Pass -and $stackManifestCheck.Entrypoints.ContainsKey('initHost')) {
+                $stackInitCandidates.Add([string]$stackManifestCheck.Entrypoints['initHost'])
+            }
+        }
+
+        $stackInitCandidates.Add((Join-Path $wsPhys ".ai-stack/scripts/init-host.ps1"))
+        $stackInit = $null
+        foreach ($candidate in $stackInitCandidates) {
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $stackInit = $candidate
+                break
+            }
+        }
+
+        $stackInitRan = $false
+        if (-not [string]::IsNullOrWhiteSpace($stackInit)) {
+            $physStackRoot = Resolve-PhysicalPathIdentity -Path (Join-Path $wsPhys ".ai-stack")
+            $physStackInit = Resolve-PhysicalPathIdentity -Path $stackInit
+            $cmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+            $stackPrefix = $physStackRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+            if (-not $physStackInit.StartsWith($stackPrefix, $cmp)) {
+                Write-Host "InitHost failed: STACK_INIT_PATH_ESCAPE ($stackInit resolves outside .ai-stack)." -ForegroundColor Red
+                & $rollbackInitStack
+                exit 1
+            }
+            $global:LASTEXITCODE = 0
+            & $physStackInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:$Force
+            if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+                $initCode = $LASTEXITCODE
+                & $rollbackInitStack
+                exit $initCode
+            }
+            $stackInitRan = $true
+        }
+
+        # Backfill missing generic files and .gitignore idempotently; do not overwrite stack-generated templates.
+        $global:LASTEXITCODE = 0
+        & $genericInit -WorkspaceRoot $wsPhys -CollaborationMode $CollaborationMode -Force:($Force -and -not $stackInitRan) -CleanSoloGitignore:($Force -and $CollaborationMode -eq 'Solo') -CleanModeGitignore:$Force
+        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+            $genCode = $LASTEXITCODE
+            & $rollbackInitStack
+            exit $genCode
+        }
+
+        $projectionsAttempted = $true
         Invoke-RefreshThreeLayerProjections
+
+        # Only commit ai-stack.lock.json and discard backup after scaffolding and 3-layer projections succeed.
+        if ((Get-Command Write-AiSopStackLock -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
+            $writtenLock = Write-AiSopStackLock -WorkspaceRoot $wsPhys -FallbackSourceUrl $Stack
+            if ($writtenLock) {
+                Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
+            }
+        }
+        & $removeDirForce $stackBackupDir
+        $stackBackupDir = $null
     } catch {
-        Write-Host "InitHost failed during 3-layer projection refresh: $($_.Exception.Message)" -ForegroundColor Red
-        & $rollbackInitStack -RefreshProjections
+        Write-Host "InitHost failed: $($_.Exception.Message)" -ForegroundColor Red
+        & $rollbackInitStack -RefreshProjections:$projectionsAttempted
         exit 1
     }
-
-    # Only commit ai-stack.lock.json and discard backup after scaffolding and 3-layer projections succeed.
-    if ((Get-Command Write-AiSopStackLock -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
-        $writtenLock = Write-AiSopStackLock -WorkspaceRoot $wsPhys -FallbackSourceUrl $Stack
-        if ($writtenLock) {
-            Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
-        }
-    }
-    & $removeDirForce $stackBackupDir
-    $stackBackupDir = $null
 
     $postDoctor = Join-Path $wsPhys ".ai-sop/scripts/doctor.ps1"
     $docCode = 0

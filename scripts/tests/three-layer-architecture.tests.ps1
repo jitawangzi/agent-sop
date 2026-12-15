@@ -1348,6 +1348,61 @@ exit 0
     Assert-Equal $LASTEXITCODE 0 "check-workspace-base must ignore links inside double-backtick inline code spans: $baseEdgeOut"
     Assert-True ($baseEdgeOut -match '\.dot-guide\.md missing context-meta header') "check-workspace-base must preserve leading dot in requiredContextFiles (.dot-guide.md): $baseEdgeOut"
 
+    # 6zx. Round-11 (High #1): InitHost -Stack -Force rolls back .ai-stack and cleans .ai-stack.backup.* on terminating throw inside L2 init-host.ps1
+    $stackThrowOrigin = Join-Path $TestRoot 'stack-throw-origin'
+    [System.IO.Directory]::CreateDirectory((Join-Path $stackThrowOrigin 'scripts')) | Out-Null
+    & git init -q $stackThrowOrigin | Out-Null
+    & git -C $stackThrowOrigin config user.name 'Test' | Out-Null
+    & git -C $stackThrowOrigin config user.email 'test@example.com' | Out-Null
+    Write-Utf8Lf (Join-Path $stackThrowOrigin 'scripts/init-host.ps1') "param([string]`$WorkspaceRoot,[string]`$CollaborationMode,[switch]`$Force)`nthrow 'SIMULATED_INIT_HOST_THROW'`n"
+    & git -C $stackThrowOrigin add -A | Out-Null
+    & git -C $stackThrowOrigin commit -q -m 'throw stack' | Out-Null
+    $throwInitOut = (& pwsh -NoProfile -File (Join-Path $wsConf 'ai-sop.ps1') InitHost -Stack $stackThrowOrigin -Force -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $throwInitOut -match 'SIMULATED_INIT_HOST_THROW') "InitHost must report terminating throw from L2 init-host.ps1: $throwInitOut"
+    $confHeadAfterThrow = ((& git -C (Join-Path $wsConf '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-Equal $confHeadAfterThrow $confGoodSha "InitHost terminating throw must roll .ai-stack back to prior installation"
+    $leftoverThrowBackup = @(Get-ChildItem -LiteralPath $wsConf -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.ai-stack.staging.*' -or $_.Name -like '.ai-stack.backup.*' })
+    Assert-Equal $leftoverThrowBackup.Count 0 "InitHost terminating throw must not leave orphan .ai-stack.backup.* or .ai-stack.staging.* directories"
+
+    # 6zy. Round-11 (High #2): Fresh SVN install (no prior .ai-sop) sets empty backupPath and rolls back cleanly without PREPARED deadlock
+    . (Join-Path $RepoRoot 'distribution/install-ai-sop-core.ps1')
+    $wsFreshSvn = Join-Path $TestRoot 'ws-fresh-svn-rb'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshSvn '.svn')) | Out-Null
+    $freshLock = [pscustomobject]@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopRemote
+        commit = $sopV1Sha
+    }
+    $freshJp = Invoke-AiSopSvnInstall -WorkspaceRoot $wsFreshSvn -Lock $freshLock -TransactionId 'fresh-svn-tx'
+    Assert-True (Test-AiSopInstallTransaction -Path $freshJp) "Fresh SVN install journal must pass schema validation"
+    $freshJ = Get-Content -Raw -LiteralPath $freshJp | ConvertFrom-Json
+    Assert-Equal ([string]$freshJ.items[0].backupPath) '' "Fresh SVN install without prior .ai-sop must record empty backupPath"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsFreshSvn '.ai-sop') -PathType Container) "Fresh SVN install must promote .ai-sop"
+    $freshRbOk = Invoke-AiSopSvnRollback -WorkspaceRoot $wsFreshSvn -TransactionId 'fresh-svn-tx'
+    Assert-True $freshRbOk "Invoke-AiSopSvnRollback must return true for fresh SVN install without backupDir"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsFreshSvn '.ai-sop'))) "Invoke-AiSopSvnRollback must remove newly promoted .ai-sop on fresh install"
+
+    # 6zz. Round-11 (Mid #4): doctor.ps1 fails Python probe when shim prints stderr text and exits non-zero (e.g. Windows Store 9009)
+    if ([System.OperatingSystem]::IsWindows()) {
+        $wsPyShim = Join-Path $TestRoot 'ws-doctor-py-shim'
+        $fakeBin = Join-Path $TestRoot 'fake-py-bin'
+        [System.IO.Directory]::CreateDirectory((Join-Path $wsPyShim '.ai-sop')) | Out-Null
+        [System.IO.Directory]::CreateDirectory($fakeBin) | Out-Null
+        foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+            Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $wsPyShim ".ai-sop/$sub") -Recurse
+        }
+        Write-Utf8Lf (Join-Path $wsPyShim 'pyproject.toml') "[project]`nname = `"demo`"`n"
+        [System.IO.File]::WriteAllText((Join-Path $fakeBin 'python.cmd'), "@echo off`r`necho Python was not found; run without arguments to install from the Microsoft Store. 1>&2`r`nexit /b 9009`r`n")
+        $savedPathPy = $env:PATH
+        try {
+            $env:PATH = "$fakeBin$([IO.Path]::PathSeparator)$savedPathPy"
+            $pyShimDocOut = (& pwsh -NoProfile -File (Join-Path $wsPyShim '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+            Assert-True ($pyShimDocOut -match '❌ Python.*exited with 9009') "doctor.ps1 must fail Python check when shim exits 9009 with stderr output: $pyShimDocOut"
+        } finally {
+            $env:PATH = $savedPathPy
+        }
+    }
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

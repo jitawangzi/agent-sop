@@ -1403,6 +1403,63 @@ exit 0
         }
     }
 
+    # 6zza. Round-12 (High #2): bootstrap/install-ai-sop.ps1 reloads target install-ai-sop-core.ps1 after Git checkout upgrade
+    $sopReloadRemote = Join-Path $TestRoot 'sop-reload-remote'
+    [System.IO.Directory]::CreateDirectory($sopReloadRemote) | Out-Null
+    & git init -q $sopReloadRemote | Out-Null
+    & git -C $sopReloadRemote config user.name 'Test' | Out-Null
+    & git -C $sopReloadRemote config user.email 'test@example.com' | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $wsSync ".ai-sop/$sub") -Destination (Join-Path $sopReloadRemote $sub) -Recurse
+    }
+    Remove-Item -LiteralPath (Join-Path $sopReloadRemote 'scripts/tests') -Recurse -Force -ErrorAction SilentlyContinue
+    & git -C $sopReloadRemote add -A | Out-Null
+    & git -C $sopReloadRemote commit -q -m 'core v1' | Out-Null
+    $reloadV1Sha = (& git -C $sopReloadRemote rev-parse HEAD).Trim()
+    $coreV2Path = Join-Path $sopReloadRemote 'distribution/install-ai-sop-core.ps1'
+    $coreV2Text = [System.IO.File]::ReadAllText($coreV2Path)
+    $markerNeedle = 'function Invoke-AiSopGenerateProjections {'
+    Assert-True ($coreV2Text.Contains($markerNeedle)) 'install-ai-sop-core.ps1 must contain Invoke-AiSopGenerateProjections'
+    $coreV2Patched = $coreV2Text.Replace(
+        '    $changed = @()',
+        '    $changed = @(); [System.IO.File]::WriteAllText((Join-Path $WorkspaceRoot ".core-v2-reloaded.marker"), "v2")'
+    )
+    Assert-True ($coreV2Patched -cne $coreV2Text) 'v2 core patch must modify Invoke-AiSopGenerateProjections'
+    Write-Utf8Lf $coreV2Path $coreV2Patched
+    & git -C $sopReloadRemote add distribution/install-ai-sop-core.ps1 | Out-Null
+    & git -C $sopReloadRemote commit -q -m 'core v2' | Out-Null
+    $reloadV2Sha = (& git -C $sopReloadRemote rev-parse HEAD).Trim()
+
+    $wsReload = Join-Path $TestRoot 'ws-core-reload'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsReload 'tools/ai-sop')) | Out-Null
+    & git init -q $wsReload | Out-Null
+    & git clone --quiet $sopReloadRemote (Join-Path $wsReload '.ai-sop') | Out-Null
+    & git -C (Join-Path $wsReload '.ai-sop') checkout --quiet $reloadV1Sha | Out-Null
+    Write-Utf8Lf (Join-Path $wsReload 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopReloadRemote
+        commit = $reloadV2Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/install-ai-sop-core.ps1')) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    $reloadOut = (& pwsh -NoProfile -File (Join-Path $wsReload '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsReload -OutputFormat Json 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Cross-version Git Install must succeed after reloading target core: $reloadOut"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsReload '.core-v2-reloaded.marker') -PathType Leaf) "Install must execute newly checked-out v2 install-ai-sop-core.ps1 rather than stale in-memory v1 core"
+
+    # 6zzb. Round-12 (Mid #3 + Low #5): init-host-generic fails closed on corrupted project-policy.json without -Force and emits full context-meta header
+    $wsGenCorrupt = Join-Path $TestRoot 'ws-gen-corrupt-policy'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsGenCorrupt '.ai-workspace/context')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsGenCorrupt '.ai-workspace/context/project-policy.json') '{ "schemaVersion": "1.0", bad_json'
+    $genCorruptFail = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsGenCorrupt -CollaborationMode Solo 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $genCorruptFail -match 'PROJECT_POLICY_INVALID') "init-host-generic must fail closed PROJECT_POLICY_INVALID on corrupted project-policy.json: $genCorruptFail"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsGenCorrupt '.ai-specs'))) "init-host-generic PROJECT_POLICY_INVALID must not create .ai-specs"
+    $genCorruptForce = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'init-host-generic.ps1') -WorkspaceRoot $wsGenCorrupt -CollaborationMode Solo -Force 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "init-host-generic -Force must recover corrupted project-policy.json: $genCorruptForce"
+    $genReadmeHead = [System.IO.File]::ReadAllText((Join-Path $wsGenCorrupt '.ai-workspace/context/README.md'))
+    Assert-True ($genReadmeHead -match '<!-- context-meta owner:solo reviewedAt:\d{4}-\d{2}-\d{2} expiresAt:\d{4}-\d{2} -->') "init-host-generic must emit aligned context-meta header with owner/reviewedAt/expiresAt: $genReadmeHead"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

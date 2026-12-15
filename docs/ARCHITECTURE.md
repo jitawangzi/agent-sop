@@ -314,7 +314,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 ├── .claude/ .agents/          【多工具投影目录】(installer 三层叠加生成，gitignored)
 ├── .codex/ .cursor/ .github/ .pi/ 各 AI 工具 Hook/扩展投影 (gitignored)
 ├── AGENTS.md CLAUDE.md ...    根指令与 ai-sop.ps1 统一入口 (installer 投影生成)
-├── tools/ai-sop/              installer 根入口 + ai-sop.lock.json
+├── tools/ai-sop/              installer 根入口 + ai-sop.lock.json + ai-stack.lock.json（可选）
 └── .gitmodules .gitattributes .gitignore
 ```
 
@@ -359,7 +359,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 ### Installer（tools/ai-sop/ + .ai-sop/distribution/）
 - `Action=Install`：从 lock 指定 commit checkout `.ai-sop`，生成所有投影（根 md + hooks + .claude/skills + .agents/skills），hash 校验。
 - `Action=Verify`：只读校验 lock/commit/manifest/projections 一致性（报告 PROJECTION_DRIFT 等）。
-- Lock（`tools/ai-sop/ai-sop.lock.json`）：pin 子模块 commit + manifest/core/bootstrap/certification blob hash。
+- Lock（`tools/ai-sop/ai-sop.lock.json` 与可选 `tools/ai-sop/ai-stack.lock.json`）：前者 pin L1 子模块/受控克隆 commit 与 manifest/core/bootstrap/certification blob hash；后者 pin L2 `.ai-stack` 的 `sourceUrl` 与 commit，供 `Install` 自动还原与 `Verify`/`Doctor` 校验。
 - Manifest（`.ai-sop/distribution/project-manifest.json`）：声明全部单文件投影的 source/target/hash；目录级三层投影由 `install-ai-sop-core.ps1` 在 Install/Verify 阶段统一校验。
 
 ### Owner/Session（.ai-sop/scripts/workflow-owner.ps1 等）
@@ -396,7 +396,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 
 - 宿主业务仓：支持纯 Git 仓、Monorepo 或 SVN 工作副本（由 `vcsDeliveryPolicy` 声明交付策略）。
 - `.ai-sop`：Git submodule（或 SVN 宿主下的独立受控 clone），通过 `tools/ai-sop/ai-sop.lock.json` 锁定 commit 与组件哈希。
-- `.ai-stack`（可选）：L2 技术栈规则包（由 `InitHost -Stack` / `SyncStack` 管理，宿主侧只读）。
+- `.ai-stack`（可选）：L2 技术栈规则包（由 `InitHost -Stack` / `SyncStack` 管理，通过 `tools/ai-sop/ai-stack.lock.json` 锁定源地址与 commit，`Install` 自动还原，宿主侧只读）。
 - `.ai-workspace` 与 `.ai-specs`：Team 模式下为独立 Git 仓（宿主 `.gitignore` 忽略）；Solo 模式下统一由宿主仓跟踪（仅忽略 `.runtime/` 等本地状态）。
 - `.agents`/`.claude`/`.codex`/`.cursor`/`.github/hooks/ai-sop.json`/`.pi`：由 installer 投影生成，默认 gitignored。
 - 分发：fresh clone 经 `./ai-sop.ps1 Install`（及新项目 `./ai-sop.ps1 InitHost`）复现全套 SOP 与三层投影。

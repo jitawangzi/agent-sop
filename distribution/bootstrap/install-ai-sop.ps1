@@ -183,6 +183,33 @@ $rollbackPendingSvnInstall = {
     }
 }
 
+# Reload install-ai-sop-core.ps1 from the newly checked-out/swapped .ai-sop so projection generation
+# and Verify run the target version's core logic (after verifying core.blobSha256 fail-closed).
+if (-not (Test-Path -LiteralPath $CorePath -PathType Leaf)) {
+    & $rollbackPendingSvnInstall
+    $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
+        -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+        -Result "CORE_MISSING" -ErrorCode "AI_SOP_CORE_MISSING" -ErrorMessage $CorePath
+    Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
+    exit 1
+}
+$expectedCoreSha = if ($null -ne $lock.core -and -not [string]::IsNullOrWhiteSpace([string]$lock.core.blobSha256)) { ([string]$lock.core.blobSha256).ToLowerInvariant() } else { "" }
+if ($expectedCoreSha -match '^[0-9a-f]{64}$') {
+    $rawCoreSha = (Get-AiSopSha256 -Path $CorePath).ToLowerInvariant()
+    $lfCoreBytes = Get-AiSopNormalizedFileBytes -FilePath $CorePath
+    $lfCoreSha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($lfCoreBytes))).ToLowerInvariant()
+    if ($rawCoreSha -cne $expectedCoreSha -and $lfCoreSha -cne $expectedCoreSha) {
+        & $rollbackPendingSvnInstall
+        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
+            -SourceUrl $lock.sourceUrl -Commit $lock.commit `
+            -Result "LOCK_HASH_MISMATCH" -ErrorCode "AI_SOP_CORE_HASH_MISMATCH" `
+            -ErrorMessage "Checked-out install-ai-sop-core.ps1 hash mismatch: actual=$lfCoreSha expected=$expectedCoreSha"
+        Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
+        exit 1
+    }
+}
+. $CorePath
+
 # After .ai-sop checkout, restore/align optional locked .ai-stack before generating 3-layer projections.
 $stackContractScript = Join-Path $SopRoot "scripts/stack-contract.ps1"
 if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {

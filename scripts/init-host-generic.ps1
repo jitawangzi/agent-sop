@@ -69,7 +69,10 @@ if (-not $Force -and (Test-Path -LiteralPath $policyPath -PathType Leaf)) {
             [Console]::Error.WriteLine("COLLABORATION_MODE_MISMATCH: existing .ai-workspace/context/project-policy.json uses '$existingMode', which conflicts with requested -CollaborationMode '$CollaborationMode'. Pass -Force to switch collaboration mode.")
             exit 1
         }
-    } catch {}
+    } catch {
+        [Console]::Error.WriteLine("PROJECT_POLICY_INVALID: failed to parse existing .ai-workspace/context/project-policy.json: $($_.Exception.Message). Fix the JSON or pass -Force to overwrite.")
+        exit 1
+    }
 }
 
 # 1. Create .ai-specs/features/ and .ai-workspace/context/
@@ -102,12 +105,14 @@ $policyCreated = Write-AiSopUtf8LfFile -Path $policyPath -Content $policyJson -O
 
 # 3. Resolve effective policy (includes L2 .ai-stack/stack-policy.json if present)
 $effectivePolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $ws
+$reviewedAt = ([DateTimeOffset]::UtcNow).ToString("yyyy-MM-dd")
 $expiresAt = ([DateTimeOffset]::UtcNow.AddMonths(6)).ToString("yyyy-MM")
+$metaOwner = if ($CollaborationMode -eq "Solo") { "solo" } else { "team" }
 $projectName = Split-Path -Leaf $ws
 
 function Get-DefaultContextTemplate {
     param([string]$FileName)
-    $meta = "<!-- context-meta: expiresAt: $expiresAt -->"
+    $meta = "<!-- context-meta owner:$metaOwner reviewedAt:$reviewedAt expiresAt:$expiresAt -->"
     switch ($FileName.ToLowerInvariant()) {
         "readme.md" {
             return @"

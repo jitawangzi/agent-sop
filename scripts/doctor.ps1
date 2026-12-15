@@ -69,6 +69,8 @@ $detectedToolchain = $false
 $isJavaProject = (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "pom.xml")) -or 
                  (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "build.gradle")) -or 
                  (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "build.gradle.kts")) -or
+                 (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "settings.gradle")) -or
+                 (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "settings.gradle.kts")) -or
                  (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "gradlew.bat")) -or
                  (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "gradlew"))
 if ($isJavaProject) {

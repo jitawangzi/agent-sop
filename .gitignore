@@ -11,6 +11,7 @@ settings.local.json
 
 # Guard manual switch file (machine-local runtime toggle).
 .guard-disabled
+.harness-capability-override.json
 
 # Temporary test and staging files
 .ai-workspace-test/

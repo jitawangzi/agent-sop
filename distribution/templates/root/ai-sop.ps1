@@ -154,7 +154,15 @@ function Invoke-Doctor {
         }
         catch { $jd = "java not runnable: $_" }
     }
-    if ((Test-Path (Join-Path $WorkspaceRoot 'pom.xml')) -or (Test-Path (Join-Path $WorkspaceRoot 'build.gradle')) -or (Test-Path (Join-Path $WorkspaceRoot 'build.gradle.kts'))) {
+    if (
+        (Test-Path (Join-Path $WorkspaceRoot 'pom.xml')) -or
+        (Test-Path (Join-Path $WorkspaceRoot 'build.gradle')) -or
+        (Test-Path (Join-Path $WorkspaceRoot 'build.gradle.kts')) -or
+        (Test-Path (Join-Path $WorkspaceRoot 'settings.gradle')) -or
+        (Test-Path (Join-Path $WorkspaceRoot 'settings.gradle.kts')) -or
+        (Test-Path (Join-Path $WorkspaceRoot 'gradlew.bat')) -or
+        (Test-Path (Join-Path $WorkspaceRoot 'gradlew'))
+    ) {
         Add-Check "JDK Toolchain" $jok $jd
     }
 
@@ -298,37 +306,39 @@ function Invoke-InitHost {
 
     $needCloneToStaging = $false
     $willReplaceExisting = $false
-    $stackStagingDir = $null
-    $stackBackupDir = $null
-    $stackCreatedFresh = $false
-    $stackSwitchedRef = $false
-    $origBranch = ""
-    $origWasAttached = $false
-    $origHead = ""
+    $initStackState = @{
+        StagingDir   = $null
+        BackupDir    = $null
+        CreatedFresh = $false
+        SwitchedRef  = $false
+        OrigBranch   = ""
+        OrigAttached = $false
+        OrigHead     = ""
+    }
 
     $rollbackInitStack = {
         param([switch]$RefreshProjections)
-        & $removeDirForce $stackStagingDir
-        $stackStagingDir = $null
-        if (-not [string]::IsNullOrWhiteSpace($stackBackupDir) -and (Test-Path -LiteralPath $stackBackupDir)) {
+        & $removeDirForce $initStackState.StagingDir
+        $initStackState.StagingDir = $null
+        if (-not [string]::IsNullOrWhiteSpace($initStackState.BackupDir) -and (Test-Path -LiteralPath $initStackState.BackupDir)) {
             Write-Host "Rolling back .ai-stack to previous installation..." -ForegroundColor Yellow
             & $removeDirForce $stackDir
-            Move-Item -LiteralPath $stackBackupDir -Destination $stackDir -Force
-            $stackBackupDir = $null
+            Move-Item -LiteralPath $initStackState.BackupDir -Destination $stackDir -Force
+            $initStackState.BackupDir = $null
             if ($RefreshProjections) { try { Invoke-RefreshThreeLayerProjections } catch {} }
-        } elseif ($stackCreatedFresh) {
+        } elseif ($initStackState.CreatedFresh) {
             Write-Host "Cleaning up newly staged .ai-stack after InitHost failure..." -ForegroundColor Yellow
             & $removeDirForce $stackDir
-            $stackCreatedFresh = $false
-        } elseif ($stackSwitchedRef -and -not [string]::IsNullOrWhiteSpace($origHead)) {
-            Write-Host "Rolling back .ai-stack to pre-InitHost state ($($origHead.Substring(0, [Math]::Min(7, $origHead.Length))))..." -ForegroundColor Yellow
-            if ($origWasAttached) {
-                & git -C $stackDir checkout --quiet $origBranch 2>&1 | Out-Null
-                & git -C $stackDir reset --hard --quiet $origHead 2>&1 | Out-Null
+            $initStackState.CreatedFresh = $false
+        } elseif ($initStackState.SwitchedRef -and -not [string]::IsNullOrWhiteSpace($initStackState.OrigHead)) {
+            Write-Host "Rolling back .ai-stack to pre-InitHost state ($($initStackState.OrigHead.Substring(0, [Math]::Min(7, $initStackState.OrigHead.Length))))..." -ForegroundColor Yellow
+            if ($initStackState.OrigAttached) {
+                & git -C $stackDir checkout --quiet $initStackState.OrigBranch 2>&1 | Out-Null
+                & git -C $stackDir reset --hard --quiet $initStackState.OrigHead 2>&1 | Out-Null
             } else {
-                & git -C $stackDir checkout --quiet $origHead 2>&1 | Out-Null
+                & git -C $stackDir checkout --quiet $initStackState.OrigHead 2>&1 | Out-Null
             }
-            $stackSwitchedRef = $false
+            $initStackState.SwitchedRef = $false
             if ($RefreshProjections) { try { Invoke-RefreshThreeLayerProjections } catch {} }
         }
     }
@@ -391,39 +401,42 @@ function Invoke-InitHost {
         }
 
         if ($needCloneToStaging) {
-            $stackStagingDir = Join-Path $wsPhys (".ai-stack.staging." + [guid]::NewGuid().ToString("N").Substring(0, 8))
+            $initStackState.StagingDir = Join-Path $wsPhys (".ai-stack.staging." + [guid]::NewGuid().ToString("N").Substring(0, 8))
             Write-Host "Cloning stack layer from '$Stack' into staging directory..." -ForegroundColor Cyan
-            & git clone $Stack $stackStagingDir 2>&1 | ForEach-Object { Write-Host $_ }
+            & git clone $Stack $initStackState.StagingDir 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) {
-                & $removeDirForce $stackStagingDir
+                & $removeDirForce $initStackState.StagingDir
+                $initStackState.StagingDir = $null
                 Write-Host "InitHost failed: git clone of stack '$Stack' exited with $LASTEXITCODE." -ForegroundColor Red
                 exit 1
             }
             if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
-                & git -C $stackStagingDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
+                & git -C $initStackState.StagingDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
                 if ($LASTEXITCODE -ne 0) {
-                    & $removeDirForce $stackStagingDir
+                    & $removeDirForce $initStackState.StagingDir
+                    $initStackState.StagingDir = $null
                     Write-Host "InitHost failed: git checkout '$StackRef' in staged .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
                     exit 1
                 }
             }
             if (Get-Command Test-AiSopStackManifest -ErrorAction SilentlyContinue) {
-                $stagedManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys -StackRoot $stackStagingDir
+                $stagedManifestCheck = Test-AiSopStackManifest -WorkspaceRoot $wsPhys -StackRoot $initStackState.StagingDir
                 if ($stagedManifestCheck.Present -and -not $stagedManifestCheck.Pass) {
-                    & $removeDirForce $stackStagingDir
+                    & $removeDirForce $initStackState.StagingDir
+                    $initStackState.StagingDir = $null
                     Write-Host "InitHost failed: $($stagedManifestCheck.Detail)" -ForegroundColor Red
                     exit 1
                 }
             }
             if ($willReplaceExisting) {
-                $stackBackupDir = Join-Path $wsPhys (".ai-stack.backup." + [guid]::NewGuid().ToString("N").Substring(0, 8))
-                Move-Item -LiteralPath $stackDir -Destination $stackBackupDir -Force
+                $initStackState.BackupDir = Join-Path $wsPhys (".ai-stack.backup." + [guid]::NewGuid().ToString("N").Substring(0, 8))
+                Move-Item -LiteralPath $stackDir -Destination $initStackState.BackupDir -Force
             } else {
-                $stackCreatedFresh = $true
+                $initStackState.CreatedFresh = $true
             }
             try {
-                Move-Item -LiteralPath $stackStagingDir -Destination $stackDir -Force
-                $stackStagingDir = $null
+                Move-Item -LiteralPath $initStackState.StagingDir -Destination $stackDir -Force
+                $initStackState.StagingDir = $null
             } catch {
                 & $rollbackInitStack
                 Write-Host "InitHost failed while activating staged .ai-stack: $($_.Exception.Message)" -ForegroundColor Red
@@ -450,9 +463,9 @@ function Invoke-InitHost {
             Write-Host "STACK_DIRTY: existing .ai-stack has uncommitted changes; clean local edits or use -Force / SyncStack -StackRef '$StackRef'." -ForegroundColor Red
             exit 1
         }
-        $origBranch = ((& git -C $stackDir symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
-        $origWasAttached = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($origBranch))
-        $origHead = ((& git -C $stackDir rev-parse HEAD 2>$null) | Out-String).Trim()
+        $initStackState.OrigBranch = ((& git -C $stackDir symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
+        $initStackState.OrigAttached = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($initStackState.OrigBranch))
+        $initStackState.OrigHead = ((& git -C $stackDir rev-parse HEAD 2>$null) | Out-String).Trim()
 
         $remotes = (& git -C $stackDir remote 2>&1) | Out-String
         if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
@@ -467,7 +480,7 @@ function Invoke-InitHost {
             Write-Host "InitHost failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
             exit 1
         }
-        $stackSwitchedRef = $true
+        $initStackState.SwitchedRef = $true
     }
 
     # Validate .ai-stack/stack.json, run scaffolding, refresh projections, and write lock atomically.
@@ -536,8 +549,8 @@ function Invoke-InitHost {
                 Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
             }
         }
-        & $removeDirForce $stackBackupDir
-        $stackBackupDir = $null
+        & $removeDirForce $initStackState.BackupDir
+        $initStackState.BackupDir = $null
     } catch {
         Write-Host "InitHost failed: $($_.Exception.Message)" -ForegroundColor Red
         & $rollbackInitStack -RefreshProjections:$projectionsAttempted

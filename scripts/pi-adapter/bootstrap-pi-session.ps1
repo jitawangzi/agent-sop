@@ -8,8 +8,8 @@
 # secrets, performs no authorization, and does not bypass dedup/policy.
 #
 # Usage:
-#   pwsh -NoProfile -File ./.claude/scripts/pi-adapter/bootstrap-pi-session.ps1 `
-#     -SpecDirectory ".claude/specs/features/PiAdapterP1" `
+#   pwsh -NoProfile -File ./.ai-sop/scripts/pi-adapter/bootstrap-pi-session.ps1 `
+#     -SpecDirectory ".ai-specs/features/PiAdapterP1" `
 #     -Feature PiAdapterP1 -Workflow SUPERPOWERS -Agent PI `
 #     -OwnerId "pi-adapter-0001" -NativeSessionId "<pi-native-session-id>" `
 #     -OwnerOperation Claim -WorkspaceRoot . -OutputFormat Json

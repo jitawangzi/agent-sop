@@ -187,11 +187,17 @@ function Get-AiSopMarkdownHeadingAnchors {
 }
 
 $mdFiles = [System.Collections.Generic.List[string]]::new()
-foreach ($sub in @(".ai-workspace/context", ".ai-workspace/skills", ".ai-workspace/agents", ".ai-stack/rules", ".ai-stack/skills", ".ai-stack/agents")) {
+foreach ($sub in @(".ai-workspace/context", ".ai-workspace/skills", ".ai-workspace/agents", ".ai-workspace/workflows", ".ai-stack/rules", ".ai-stack/skills", ".ai-stack/agents")) {
     $subPath = Join-Path $ws $sub
     if (Test-Path -LiteralPath $subPath -PathType Container) {
         Get-ChildItem -LiteralPath $subPath -Recurse -File -Filter "*.md" -ErrorAction SilentlyContinue |
             ForEach-Object { $mdFiles.Add($_.FullName) }
+    }
+}
+foreach ($rootDoc in @(".ai-workspace/README.md", ".ai-stack/README.md")) {
+    $rootDocPath = Join-Path $ws $rootDoc
+    if (Test-Path -LiteralPath $rootDocPath -PathType Leaf) {
+        $mdFiles.Add($rootDocPath)
     }
 }
 $anchorCache = @{}
@@ -304,7 +310,7 @@ if (Test-Path -LiteralPath $contextDir -PathType Container) {
             }
             continue
         }
-        $metaBody = $metaMatch.Groups[1].Value
+        $metaBody = ($metaMatch.Groups[1].Value -replace '\s+', ' ').Trim()
         if ($metaBody -match '\bexpiresAt:\s*(\S+)') {
             $rawDate = $Matches[1].Trim()
             if ($rawDate -notmatch '^\d{4}-\d{2}$') {

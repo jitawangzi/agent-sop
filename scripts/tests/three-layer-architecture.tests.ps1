@@ -1572,6 +1572,66 @@ exit 0
     $unrelOut = (& pwsh -NoProfile -File (Join-Path $wsUnrelSubmod 'ai-sop.ps1') Install 2>&1) | Out-String
     Assert-True ($unrelOut -match 'delegating to lock-pinned installer bootstrap' -and (Test-Path -LiteralPath (Join-Path $wsUnrelSubmod '.ai-sop/scripts/hook-dispatcher.ps1') -PathType Leaf)) "ai-sop.ps1 Install on non-submodule Git host must skip unrelated .gitmodules and bootstrap .ai-sop via lock: $unrelOut"
 
+    # 6zzh. Round-16 (#1 + #2): Git offline rollback succeeds without origin remote; failed Install after stack align rolls back both .ai-stack and .ai-sop
+    $wsOfflineRb = Join-Path $TestRoot 'ws-git-offline-rollback'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsOfflineRb 'tools/ai-sop')) | Out-Null
+    & git init -q $wsOfflineRb | Out-Null
+    & git clone --quiet $sopReloadRemote (Join-Path $wsOfflineRb '.ai-sop') | Out-Null
+    & git -C (Join-Path $wsOfflineRb '.ai-sop') checkout --quiet $reloadV2Sha | Out-Null
+    # Remove origin remote completely so any unconditional 'git fetch origin' would fail offline!
+    & git -C (Join-Path $wsOfflineRb '.ai-sop') remote remove origin | Out-Null
+    Write-Utf8Lf (Join-Path $wsOfflineRb 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopReloadRemote
+        commit = $reloadV1Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/install-ai-sop-core.ps1')) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $wsSync '.ai-sop/distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    $offOut = (& pwsh -NoProfile -File (Join-Path $wsOfflineRb '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsOfflineRb -OutputFormat Json 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Offline Git Install to locally present commit without origin remote must succeed: $offOut"
+    Assert-Equal ((& git -C (Join-Path $wsOfflineRb '.ai-sop') rev-parse HEAD).Trim()) $reloadV1Sha "Offline Git Install must checkout $reloadV1Sha"
+
+    # Full rollback test (#1): Install switches .ai-stack to v2, then hits L3 skill collision during projection -> must roll back BOTH .ai-stack (to v1) and .ai-sop (to v1)
+    & git -C (Join-Path $wsOfflineRb '.ai-sop') remote add origin $sopReloadRemote | Out-Null
+    & git clone --quiet $stackOrigin (Join-Path $wsOfflineRb '.ai-stack') | Out-Null
+    & git -C (Join-Path $wsOfflineRb '.ai-stack') checkout --quiet $v1Sha | Out-Null
+    Write-Utf8Lf (Join-Path $wsOfflineRb 'tools/ai-sop/ai-stack.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $stackOrigin
+        commit = $v2Sha
+    } | ConvertTo-Json -Depth 4)
+    # Create an L3 skill colliding with core skill 'design-architect' so Invoke-AiSopGenerateProjections throws AI_SOP_SKILL_CONFLICT
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsOfflineRb '.ai-workspace/skills/design-architect')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsOfflineRb '.ai-workspace/skills/design-architect/SKILL.md') "# colliding"
+    Write-Utf8Lf (Join-Path $wsOfflineRb 'tools/ai-sop/ai-sop.lock.json') (@{
+        schemaVersion = '1.0'
+        sourceUrl = $sopReloadRemote
+        commit = $reloadV2Sha
+        manifest = @{ path = 'distribution/project-manifest.json'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/project-manifest.json')) }
+        core = @{ path = 'distribution/install-ai-sop-core.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/install-ai-sop-core.ps1')) }
+        bootstrap = @{ path = 'distribution/bootstrap/install-ai-sop.ps1'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/bootstrap/install-ai-sop.ps1')) }
+        certification = @{ path = 'distribution/harness-certification.json'; blobSha256 = (& $lfShaOf (Join-Path $sopReloadRemote 'distribution/harness-certification.json')) }
+    } | ConvertTo-Json -Depth 6)
+    $splitRbOut = (& pwsh -NoProfile -File (Join-Path $wsOfflineRb '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsOfflineRb -OutputFormat Json 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $splitRbOut -match 'PROJECTION_GEN_FAILED') "Install with colliding L3 skill must fail PROJECTION_GEN_FAILED: $splitRbOut"
+    Assert-Equal ((& git -C (Join-Path $wsOfflineRb '.ai-sop') rev-parse HEAD).Trim()) $reloadV1Sha "Failed Install after projection error must roll .ai-sop back to $reloadV1Sha"
+    Assert-Equal ((& git -C (Join-Path $wsOfflineRb '.ai-stack') rev-parse HEAD).Trim()) $v1Sha "Failed Install after projection error must roll .ai-stack back to $v1Sha"
+
+    # 6zzi. Round-16 (#7, #8, #9): settings.gradle-only Doctor detection, multiline context-meta anchors, and .ai-workspace/workflows broken link check
+    $wsMultiMeta = Join-Path $TestRoot 'ws-multiline-meta-and-workflows'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsMultiMeta '.ai-workspace/context')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsMultiMeta '.ai-workspace/workflows')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsMultiMeta 'settings.gradle.kts') "rootProject.name = `"settings-only-gradle`"`n"
+    Write-Utf8Lf (Join-Path $wsMultiMeta '.ai-workspace/context/README.md') "<!-- context-meta`n  owner:solo`n  expiresAt:2099-12`n  anchors:settings.gradle.kts,`n    nonexistent-second-anchor.txt`n-->`n# Multi-line meta`n"
+    Write-Utf8Lf (Join-Path $wsMultiMeta '.ai-workspace/workflows/sample.md') "[broken](../context/does-not-exist.md)`n"
+    $multiCheckOut = (& pwsh -NoProfile -File (Join-Path $ScriptsRoot 'check-workspace-base.ps1') -WorkspaceRoot $wsMultiMeta -Mode Contract -SkipVerify 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $multiCheckOut -match 'nonexistent-second-anchor\.txt' -and $multiCheckOut -match 'workflows/sample\.md') "check-workspace-base.ps1 must catch multiline context-meta anchors and .ai-workspace/workflows broken links: $multiCheckOut"
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/root/ai-sop.ps1') -Destination (Join-Path $wsMultiMeta 'ai-sop.ps1')
+    $minGradleDocOut = (& pwsh -NoProfile -File (Join-Path $wsMultiMeta 'ai-sop.ps1') Doctor 2>&1) | Out-String
+    Assert-True ($minGradleDocOut -match 'JDK Toolchain') "Minimal Doctor must detect settings.gradle.kts-only Gradle projects as JDK Toolchain: $minGradleDocOut"
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

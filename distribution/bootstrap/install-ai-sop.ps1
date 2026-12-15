@@ -151,7 +151,19 @@ if ($resolvedMode -eq "Git") {
         $currentHead = try { Get-AiSopGitHead -Path $sopRoot } catch { "" }
         if ($currentHead -cne $lock.commit) {
             $previousGitHead = $currentHead
-            Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'fetch','--quiet','origin') -Operation fetch -TimeoutSeconds $GitTimeoutSeconds | Out-Null
+            # Fetch when any remote is configured (preferring 'origin', else '--all' for non-origin remotes);
+            # a failed fetch against a configured remote must fail closed without checking out even a local commit.
+            # When no remote exists at all (pure local/offline repo), skip fetch and rely on local object DB.
+            $remotes = ((& git -C $sopRoot remote 2>$null) | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes)) {
+                $remoteList = @($remotes -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                $fetchArgs = if ($remoteList -contains 'origin') {
+                    @('-C',$sopRoot,'fetch','--quiet','origin')
+                } else {
+                    @('-C',$sopRoot,'fetch','--quiet','--all')
+                }
+                Invoke-AiSopInstallGit -Arguments $fetchArgs -Operation fetch -TimeoutSeconds $GitTimeoutSeconds | Out-Null
+            }
             Invoke-AiSopInstallGit -Arguments @('-C',$sopRoot,'checkout',$lock.commit) -Operation checkout -TimeoutSeconds $GitTimeoutSeconds | Out-Null
             $gitSwitched = $true
         }
@@ -173,7 +185,52 @@ if ($resolvedMode -eq "Git") {
     }
 }
 
+# Snapshot pre-install .ai-stack state so mid-install failures never leave split (.ai-sop / .ai-stack / projections) state.
+$installRollbackState = @{
+    GitSwitched         = $gitSwitched
+    StackExisted        = (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-stack/.git"))
+    StackPrevHead       = ""
+    StackPrevBranch     = ""
+    StackWasAttached    = $false
+    StackChanged        = $false
+    ProjectionsModified = $false
+}
+if ($installRollbackState.StackExisted) {
+    $stackDirPre = Join-Path $WorkspaceRoot ".ai-stack"
+    $preHead = ((& git -C $stackDirPre rev-parse HEAD 2>$null) | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $preHead -match '^[0-9a-f]{40}$') {
+        $installRollbackState.StackPrevHead = $preHead
+    }
+    $preBranch = ((& git -C $stackDirPre symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($preBranch)) {
+        $installRollbackState.StackPrevBranch = $preBranch
+        $installRollbackState.StackWasAttached = $true
+    }
+}
+
 $rollbackPendingInstall = {
+    # 1. Roll back .ai-stack if Restore-AiSopStackFromLock created or switched it.
+    if ($installRollbackState.StackChanged) {
+        $stackDirRb = Join-Path $WorkspaceRoot ".ai-stack"
+        try {
+            if (-not $installRollbackState.StackExisted) {
+                if (Test-Path -LiteralPath $stackDirRb) {
+                    Get-ChildItem -LiteralPath $stackDirRb -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
+                    Remove-Item -LiteralPath $stackDirRb -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            } elseif (-not [string]::IsNullOrWhiteSpace($installRollbackState.StackPrevHead) -and (Test-Path -LiteralPath (Join-Path $stackDirRb ".git"))) {
+                if ($installRollbackState.StackWasAttached -and -not [string]::IsNullOrWhiteSpace($installRollbackState.StackPrevBranch)) {
+                    & git -C $stackDirRb checkout --quiet $installRollbackState.StackPrevBranch 2>$null | Out-Null
+                    & git -C $stackDirRb reset --hard --quiet $installRollbackState.StackPrevHead 2>$null | Out-Null
+                } else {
+                    & git -C $stackDirRb checkout --quiet $installRollbackState.StackPrevHead 2>$null | Out-Null
+                }
+            }
+        } catch {}
+        $installRollbackState.StackChanged = $false
+    }
+
+    # 2. Roll back .ai-sop (SVN transaction or Git checkout).
     if ($resolvedMode -eq "Svn" -and -not [string]::IsNullOrWhiteSpace($txId) -and -not [string]::IsNullOrWhiteSpace($journalPath)) {
         $txDirLocal = Split-Path -Parent $journalPath
         $markerLocal = Join-Path $txDirLocal "commit.marker"
@@ -184,11 +241,25 @@ $rollbackPendingInstall = {
                 Remove-Item -LiteralPath $txDirLocal -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
-    } elseif ($resolvedMode -eq "Git" -and $gitSwitched -and -not [string]::IsNullOrWhiteSpace($previousGitHead)) {
+    } elseif ($resolvedMode -eq "Git" -and $installRollbackState.GitSwitched -and -not [string]::IsNullOrWhiteSpace($previousGitHead)) {
         try {
             & git -C $sopRoot checkout --quiet $previousGitHead 2>$null | Out-Null
-            $gitSwitched = $false
+            $installRollbackState.GitSwitched = $false
         } catch {}
+    }
+
+    # 3. Best-effort projection refresh against the rolled-back .ai-sop + .ai-stack if projections were already overwritten.
+    if ($installRollbackState.ProjectionsModified) {
+        try {
+            $rbCore = Join-Path $SopRoot "distribution/install-ai-sop-core.ps1"
+            $rbManifestPath = Join-Path $SopRoot "distribution/project-manifest.json"
+            if ((Test-Path -LiteralPath $rbCore -PathType Leaf) -and (Test-Path -LiteralPath $rbManifestPath -PathType Leaf)) {
+                . $rbCore
+                $rbManifest = Get-Content -Raw -LiteralPath $rbManifestPath | ConvertFrom-Json
+                [void](Invoke-AiSopGenerateProjections -WorkspaceRoot $WorkspaceRoot -Manifest $rbManifest -SopRoot $SopRoot)
+            }
+        } catch {}
+        $installRollbackState.ProjectionsModified = $false
     }
 }
 
@@ -224,7 +295,10 @@ $stackContractScript = Join-Path $SopRoot "scripts/stack-contract.ps1"
 if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     . $stackContractScript
     try {
-        $null = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
+        $stackRestoreRes = Restore-AiSopStackFromLock -WorkspaceRoot $WorkspaceRoot
+        if ($null -ne $stackRestoreRes -and $stackRestoreRes.Changed) {
+            $installRollbackState.StackChanged = $true
+        }
     } catch {
         & $rollbackPendingInstall
         $errMsg = $_.Exception.Message
@@ -251,6 +325,7 @@ $manifestPath = Join-Path $SopRoot $lock.manifest.path
 if (Test-Path -LiteralPath $manifestPath) {
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
     try {
+        $installRollbackState.ProjectionsModified = $true
         $generated = Invoke-AiSopGenerateProjections -WorkspaceRoot $WorkspaceRoot `
             -Manifest $manifest -SopRoot $SopRoot
     } catch {

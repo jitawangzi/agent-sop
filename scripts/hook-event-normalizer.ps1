@@ -7,16 +7,16 @@
 
 $script:HookEventSchemaPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
-) "schemas\hook-event.schema.json"
+) "schemas/hook-event.schema.json"
 $script:HookToolPolicyPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
-) "config\hook-tool-policy.json"
+) "config/hook-tool-policy.json"
 $script:HookToolPolicySchemaPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
-) "schemas\hook-tool-policy.schema.json"
+) "schemas/hook-tool-policy.schema.json"
 $script:HookDedupSchemaPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
-) "schemas\hook-dedup.schema.json"
+) "schemas/hook-dedup.schema.json"
 $script:PathIdentityScript = Join-Path $PSScriptRoot "path-identity.ps1"
 $script:WorkspaceIdentityScript = Join-Path $PSScriptRoot "workspace-identity.ps1"
 if (-not (Get-Command Get-AiSopWorkspaceScopeHash -ErrorAction SilentlyContinue)) {

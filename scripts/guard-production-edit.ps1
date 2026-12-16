@@ -13,7 +13,7 @@ $script:GuardTransactionScript = Join-Path (
 $script:GuardSessionScript = Join-Path $PSScriptRoot "workflow-session.ps1"
 $script:GuardOwnerSchema = Join-Path (
     $script:GuardClaudeRoot
-) "schemas\workflow-owner.schema.json"
+) "schemas/workflow-owner.schema.json"
 
 if (-not (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue)) {
     . $script:GuardPathIdentityScript

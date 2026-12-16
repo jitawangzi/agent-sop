@@ -6,7 +6,7 @@
 $script:WorkflowSessionClaudeRoot = Split-Path -Parent $PSScriptRoot
 $script:WorkflowSessionSchemaPath = Join-Path (
     $script:WorkflowSessionClaudeRoot
-) "schemas\workflow-session.schema.json"
+) "schemas/workflow-session.schema.json"
 $script:WorkflowTransactionScriptPath = Join-Path (
     $PSScriptRoot
 ) "workflow-transaction.ps1"

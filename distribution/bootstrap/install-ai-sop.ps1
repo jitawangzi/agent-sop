@@ -138,7 +138,9 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
             blobSha256 = $certSha
         }
     }
-    $initialLock | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $lockPath -Encoding utf8
+    $initialLockJson = (($initialLock | ConvertTo-Json -Depth 10) -replace "`r`n", "`n")
+    if (-not $initialLockJson.EndsWith("`n")) { $initialLockJson += "`n" }
+    [System.IO.File]::WriteAllText($lockPath, $initialLockJson, [System.Text.UTF8Encoding]::new($false))
 }
 $lock = Read-AiSopLock -WorkspaceRoot $WorkspaceRoot
 

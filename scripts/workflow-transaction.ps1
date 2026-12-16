@@ -6,7 +6,7 @@
 $script:WorkflowClaudeRoot = Split-Path -Parent $PSScriptRoot
 $script:WorkflowTransactionSchemaPath = Join-Path (
     $script:WorkflowClaudeRoot
-) "schemas\workflow-transaction.schema.json"
+) "schemas/workflow-transaction.schema.json"
 $script:WorkflowStateSchemaPaths = @{
     FINDING = Join-Path $script:WorkflowClaudeRoot "schemas/finding.schema.json"
     TASK = Join-Path $script:WorkflowClaudeRoot "schemas/workflow-task.schema.json"
@@ -14,7 +14,7 @@ $script:WorkflowStateSchemaPaths = @{
     OWNER = Join-Path $script:WorkflowClaudeRoot "schemas/workflow-owner.schema.json"
     COMMAND_GRANT = Join-Path (
         $script:WorkflowClaudeRoot
-    ) "schemas\workflow-command-grant.schema.json"
+    ) "schemas/workflow-command-grant.schema.json"
 }
 $script:WorkflowUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $script:AiSopLastIndeterminateJournalPath = ""

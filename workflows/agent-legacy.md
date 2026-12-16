@@ -1,6 +1,6 @@
 # 旧流程兼容与诊断参考
 
-> 仅在处理无 taskId 的存量归属、feature-state.json 或旧功能级证据时读取。新修改与已有 taskId 的接管遵循项目根 AGENTS.md 的 Task 入口；不从本文件创建新的功能级流程。
+> 仅在处理无 taskId 的存量归属、feature-state.json 或旧功能级证据时读取。新修改与已有 taskId 的接管遵循项目根 AGENTS.md 的 Task 入口；不从本文件创建新的功能级流程。新三层平铺项目的规格目录位于 `.ai-specs/features/<FeatureName>`（下方示例保留历史两层路径 `.ai-workspace/specs/features/<FeatureName>` 仅供存量兼容参考）。
 
 ## 旧功能级命令兼容
 

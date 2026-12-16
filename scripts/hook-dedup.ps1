@@ -6,7 +6,7 @@
 
 $script:HookDedupSchemaPath = Join-Path (
     Split-Path -Parent $PSScriptRoot
-) "schemas\hook-dedup.schema.json"
+) "schemas/hook-dedup.schema.json"
 $script:HookEventNormalizerPath = Join-Path $PSScriptRoot "hook-event-normalizer.ps1"
 $script:HookWorkspaceIdentityPath = Join-Path $PSScriptRoot "workspace-identity.ps1"
 

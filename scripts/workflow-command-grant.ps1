@@ -8,10 +8,10 @@
 $script:WorkflowGrantClaudeRoot = Split-Path -Parent $PSScriptRoot
 $script:WorkflowGrantSchemaPath = Join-Path (
     $script:WorkflowGrantClaudeRoot
-) "schemas\workflow-command-grant.schema.json"
+) "schemas/workflow-command-grant.schema.json"
 $script:WorkflowGrantOwnerSchemaPath = Join-Path (
     $script:WorkflowGrantClaudeRoot
-) "schemas\workflow-owner.schema.json"
+) "schemas/workflow-owner.schema.json"
 $script:WorkflowGrantTransactionScript = Join-Path (
     $PSScriptRoot
 ) "workflow-transaction.ps1"
@@ -309,7 +309,7 @@ function Get-AiSopWorkflowCommandGrantMarkerPath {
 
     return Join-Path (
         Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
-    ) "$IntentSha256\$MarkerKind\$GrantId.ref"
+    ) "$IntentSha256/$MarkerKind/$GrantId.ref"
 }
 
 function Get-AiSopWorkflowCommandGrantActiveIndexPath {
@@ -324,7 +324,7 @@ function Get-AiSopWorkflowCommandGrantActiveIndexPath {
     }
     return Join-Path (
         Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
-    ) "$IntentSha256\active-index.json"
+    ) "$IntentSha256/active-index.json"
 }
 
 function Get-AiSopWorkflowCommandGrantSessionIndexPath {
@@ -343,7 +343,7 @@ function Get-AiSopWorkflowCommandGrantSessionIndexPath {
     }
     return Join-Path (
         Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
-    ) "sessions\$SessionKey\$SessionEpochId.json"
+    ) "sessions/$SessionKey/$SessionEpochId.json"
 }
 
 function New-AiSopWorkflowCommandGrantIndexEntry {
@@ -1086,7 +1086,7 @@ function Invoke-AiSopWorkflowCommandGrantScavenge {
 
     $recordsRoot = Join-Path (
         Get-AiSopWorkflowCommandGrantRegistryRoot -WorkspacePath $WorkspacePath
-    ) "$IntentSha256\records"
+    ) "$IntentSha256/records"
     if (-not [System.IO.Directory]::Exists($recordsRoot)) {
         return
     }

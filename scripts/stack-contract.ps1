@@ -180,6 +180,17 @@ function Test-AiSopStackLockCompliance {
             SourceUrl = $lock.SourceUrl
         }
     }
+    $porcelain = ((& git -C $stackDir status --porcelain 2>&1) | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not [string]::IsNullOrWhiteSpace($porcelain)) {
+        return [pscustomobject]@{
+            HasLock   = $true
+            Pass      = $false
+            ErrorCode = 'STACK_DIRTY'
+            Detail    = "STACK_DIRTY: .ai-stack has uncommitted local modifications; .ai-stack is a read-only governance layer — clean or revert local changes in .ai-stack."
+            Commit    = $lock.Commit
+            SourceUrl = $lock.SourceUrl
+        }
+    }
     return [pscustomobject]@{
         HasLock   = $true
         Pass      = $true
@@ -237,13 +248,12 @@ function Restore-AiSopStackFromLock {
         if ($LASTEXITCODE -ne 0) {
             throw "STACK_GIT_FAILED: unable to read .ai-stack HEAD."
         }
-        if ($actualHead -ceq $lock.Commit) {
-            return [pscustomobject]@{ Restored = $true; Changed = $false; Detail = "already at $($actualHead.Substring(0,7))" }
-        }
-
         $porcelain = ((& git -C $stackDir status --porcelain 2>&1) | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or -not [string]::IsNullOrWhiteSpace($porcelain)) {
-            throw "STACK_DIRTY: .ai-stack has local changes and differs from lock ($($lock.Commit.Substring(0,7))); clean .ai-stack before Install/Update."
+            throw "STACK_DIRTY: .ai-stack has uncommitted local changes; clean .ai-stack before Install/Update."
+        }
+        if ($actualHead -ceq $lock.Commit) {
+            return [pscustomobject]@{ Restored = $true; Changed = $false; Detail = "already at $($actualHead.Substring(0,7))" }
         }
         $existingOrigin = ((& git -C $stackDir remote get-url origin 2>$null) | Out-String).Trim()
         if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingOrigin)) {
@@ -308,7 +318,8 @@ function Test-AiSopStackManifest {
         }
     }
     try {
-        $manifest = [System.IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
+        $manifestRaw = [System.IO.File]::ReadAllText($manifestPath)
+        $manifest = $manifestRaw | ConvertFrom-Json -ErrorAction Stop
     } catch {
         return [pscustomobject]@{
             Present     = $true
@@ -317,6 +328,19 @@ function Test-AiSopStackManifest {
             Detail      = "STACK_MANIFEST_INVALID: failed to parse .ai-stack/stack.json: $($_.Exception.Message)"
             Manifest    = $null
             Entrypoints = @{}
+        }
+    }
+    $stackSchemaPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'schemas/stack.schema.json'
+    if (Test-Path -LiteralPath $stackSchemaPath -PathType Leaf) {
+        if (-not (Test-Json -Json $manifestRaw -SchemaFile $stackSchemaPath -ErrorAction SilentlyContinue)) {
+            return [pscustomobject]@{
+                Present     = $true
+                Pass        = $false
+                ErrorCode   = 'STACK_MANIFEST_INVALID'
+                Detail      = 'STACK_MANIFEST_INVALID: .ai-stack/stack.json violates schemas/stack.schema.json'
+                Manifest    = $manifest
+                Entrypoints = @{}
+            }
         }
     }
 
@@ -384,6 +408,73 @@ function Test-AiSopStackManifest {
             Pass        = $false
             ErrorCode   = 'STACK_ENTRYPOINT_MISSING'
             Detail      = "STACK_ENTRYPOINT_MISSING: .ai-stack/stack.json declares missing entrypoint(s): [$($missingEntrypoints -join ', ')]."
+            Manifest    = $manifest
+            Entrypoints = $entrypoints
+        }
+    }
+
+    # Validate optional declared rules[], skills[], and templates.* paths exist and stay inside .ai-stack
+    $physStackRoot2 = if (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue) {
+        Resolve-PhysicalPathIdentity -Path $stackDir
+    } else {
+        [System.IO.Path]::GetFullPath($stackDir)
+    }
+    $stackCmp2 = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $stackPrefix2 = $physStackRoot2.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $missingAssets = [System.Collections.Generic.List[string]]::new()
+    foreach ($assetCheck in @(
+        @{ Field = 'rules'; Items = $(if ($manifest.PSObject.Properties['rules'] -and $null -ne $manifest.rules) { @($manifest.rules) } else { @() }); ExpectType = 'Leaf' },
+        @{ Field = 'skills'; Items = $(if ($manifest.PSObject.Properties['skills'] -and $null -ne $manifest.skills) { @($manifest.skills) } else { @() }); ExpectType = 'Leaf' }
+    )) {
+        foreach ($relItem in $assetCheck.Items) {
+            $rel = ([string]$relItem).Trim()
+            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
+            $full = Join-Path $stackDir $rel
+            if (-not (Test-Path -LiteralPath $full -PathType $assetCheck.ExpectType)) {
+                $missingAssets.Add("$($assetCheck.Field):$rel")
+                continue
+            }
+            $physItem = if (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue) { Resolve-PhysicalPathIdentity -Path $full } else { [System.IO.Path]::GetFullPath($full) }
+            if (-not $physItem.StartsWith($stackPrefix2, $stackCmp2)) {
+                return [pscustomobject]@{
+                    Present     = $true
+                    Pass        = $false
+                    ErrorCode   = 'STACK_ASSET_ESCAPE'
+                    Detail      = "STACK_ASSET_ESCAPE: stack.json $($assetCheck.Field) path '$rel' resolves outside .ai-stack."
+                    Manifest    = $manifest
+                    Entrypoints = $entrypoints
+                }
+            }
+        }
+    }
+    if ($manifest.PSObject.Properties['templates'] -and $null -ne $manifest.templates) {
+        foreach ($tProp in $manifest.templates.PSObject.Properties) {
+            $rel = ([string]$tProp.Value).Trim()
+            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
+            $full = Join-Path $stackDir $rel
+            if (-not (Test-Path -LiteralPath $full)) {
+                $missingAssets.Add("templates.$($tProp.Name):$rel")
+                continue
+            }
+            $physItem = if (Get-Command Resolve-PhysicalPathIdentity -ErrorAction SilentlyContinue) { Resolve-PhysicalPathIdentity -Path $full } else { [System.IO.Path]::GetFullPath($full) }
+            if (-not $physItem.StartsWith($stackPrefix2, $stackCmp2)) {
+                return [pscustomobject]@{
+                    Present     = $true
+                    Pass        = $false
+                    ErrorCode   = 'STACK_ASSET_ESCAPE'
+                    Detail      = "STACK_ASSET_ESCAPE: stack.json templates.$($tProp.Name) path '$rel' resolves outside .ai-stack."
+                    Manifest    = $manifest
+                    Entrypoints = $entrypoints
+                }
+            }
+        }
+    }
+    if ($missingAssets.Count -gt 0) {
+        return [pscustomobject]@{
+            Present     = $true
+            Pass        = $false
+            ErrorCode   = 'STACK_ASSET_MISSING'
+            Detail      = "STACK_ASSET_MISSING: .ai-stack/stack.json declares missing asset path(s): [$($missingAssets -join ', ')]."
             Manifest    = $manifest
             Entrypoints = $entrypoints
         }

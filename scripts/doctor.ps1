@@ -510,7 +510,7 @@ if (-not $stackManifestFailed -and (Test-Path -LiteralPath $stackDoctor -PathTyp
             $otherLines = @($stackLines | Where-Object { $_ -notmatch '^\[(FAIL|WARN)\]' })
             $orderedLines = @($failLines + $warnLines + $otherLines)
             $stackSummary = ($orderedLines -join " " -replace "\s+", " ").Trim()
-            if ($stackSummary.Length -gt 240) { $stackSummary = $stackSummary.Substring(0, 240) + "..." }
+            if ($stackSummary.Length -gt 600) { $stackSummary = $stackSummary.Substring(0, 600) + "..." }
             if ([string]::IsNullOrWhiteSpace($stackSummary)) { $stackSummary = if ($stackDocOk) { "PASS" } else { "exit code $stackDocCode" } }
             if ($stackDocOk -and $warnLines.Count -gt 0 -and $stackSummary -notmatch '^WARN\b') {
                 $stackSummary = "WARN: $stackSummary"

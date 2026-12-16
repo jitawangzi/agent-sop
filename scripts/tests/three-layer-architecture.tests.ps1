@@ -1067,17 +1067,22 @@ exit 0
         Assert-True (-not ($headerOnlyDiff -match $pat)) "Default statePersistenceMutation regex must not match +++ b/ diff header: $pat"
     }
 
-    # 6zi. Round-7 (#2): Direct Install and Verify fail closed on incompatible .ai-stack/stack.json
+    # 6zi. Round-7 (#2) + Round-19 (#7): Uncommitted .ai-stack edit fails STACK_DIRTY; clean committed incompatible .ai-stack/stack.json fails STACK_SOP_VERSION_INCOMPATIBLE on both Verify and Install
     Write-Utf8Lf (Join-Path $wsDirectBoot '.ai-stack/stack.json') (@{
         schemaVersion = '1.0'
         name = 'bad-verify-stack'
         version = '9.0.0'
         requiredSopFeatures = @('unsupported-feature-z99')
     } | ConvertTo-Json -Depth 4)
+    $directVerifyDirtyOut = (& pwsh -NoProfile -File (Join-Path $wsDirectBoot '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Verify -WorkspaceRoot $wsDirectBoot 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $directVerifyDirtyOut -match 'STACK_DIRTY') "Action=Verify must fail closed with STACK_DIRTY on dirty .ai-stack even when HEAD matches lock: $directVerifyDirtyOut"
+    & git -C (Join-Path $wsDirectBoot '.ai-stack') add stack.json | Out-Null
+    & git -C (Join-Path $wsDirectBoot '.ai-stack') -c user.email=t@e.com -c user.name=T commit -q -m 'commit incompatible stack.json' | Out-Null
+    $null = Write-AiSopStackLock -WorkspaceRoot $wsDirectBoot
     $directVerifyBadOut = (& pwsh -NoProfile -File (Join-Path $wsDirectBoot '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Verify -WorkspaceRoot $wsDirectBoot 2>&1) | Out-String
-    Assert-True ($LASTEXITCODE -ne 0 -and $directVerifyBadOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "Action=Verify must fail closed on incompatible stack.json: $directVerifyBadOut"
+    Assert-True ($LASTEXITCODE -ne 0 -and $directVerifyBadOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "Action=Verify must fail closed on clean incompatible stack.json: $directVerifyBadOut"
     $directInstallBadOut = (& pwsh -NoProfile -File (Join-Path $wsDirectBoot '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Git -Action Install -WorkspaceRoot $wsDirectBoot 2>&1) | Out-String
-    Assert-True ($LASTEXITCODE -ne 0 -and $directInstallBadOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "Action=Install must fail closed on incompatible stack.json: $directInstallBadOut"
+    Assert-True ($LASTEXITCODE -ne 0 -and $directInstallBadOut -match 'STACK_SOP_VERSION_INCOMPATIBLE') "Action=Install must fail closed on clean incompatible stack.json: $directInstallBadOut"
 
     # 6zj. Round-7 (#3): Resolve-AiSopStackPolicyPath does NOT silently fall back to stale stack-policy.json when explicit entrypoints.policy is missing
     $wsStalePol = Join-Path $TestRoot 'ws-stale-stack-policy'
@@ -1675,23 +1680,30 @@ exit 0
     $syncHintOut = (& pwsh -NoProfile -File (Join-Path $wsSyncHint 'ai-sop.ps1') SyncStack 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -eq 0 -and $syncHintOut -match 'detached HEAD' -and $syncHintOut -match [regex]::Escape($v2Short)) "SyncStack in detached HEAD must mention ahead upstream short SHA ($v2Short): $syncHintOut"
 
-    # 6zzk. Round-18 regressions: zero Join-Path backslash literals in L1 production scripts, local stack-lock WARN in Team mode, SyncStack explicit detached ref wording & Post-SyncStack Doctor
+    # 6zzk. Round-18/19 regressions: AST-verified zero Join-Path backslash literals in L1 production scripts, local stack-lock WARN in Team mode, SyncStack explicit detached ref wording & Post-SyncStack Doctor, STACK_DIRTY on matching HEAD, stack.schema.json & asset checks
     $backslashHits = [System.Collections.Generic.List[string]]::new()
     foreach ($scanDir in @((Join-Path $RepoRoot 'distribution'), (Join-Path $RepoRoot 'scripts'))) {
         Get-ChildItem -LiteralPath $scanDir -Recurse -File -Filter '*.ps1' |
             Where-Object { $_.FullName -notmatch '[\\/]tests[\\/]' } |
             ForEach-Object {
-                $scanLines = [IO.File]::ReadAllLines($_.FullName)
-                for ($li = 0; $li -lt $scanLines.Count; $li++) {
-                    $lineText = $scanLines[$li] -replace "\.Replace\('\\'\s*,\s*'/'\)", ''
-                    if ($lineText -match 'Join-Path\s+[^\r\n]*["''][^"'']*\\[^"'']*["'']') {
-                        $relScan = [IO.Path]::GetRelativePath($RepoRoot, $_.FullName).Replace('\', '/')
-                        $backslashHits.Add("${relScan}:$($li+1)")
+                $astTokens = $null; $astErrors = $null
+                $astDoc = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$astTokens, [ref]$astErrors)
+                $jpCmds = $astDoc.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Join-Path' }, $true)
+                foreach ($jpCmd in $jpCmds) {
+                    foreach ($el in ($jpCmd.CommandElements | Select-Object -Skip 1)) {
+                        $strNodes = $el.FindAll({ param($s) $s -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $s -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true)
+                        foreach ($sn in $strNodes) {
+                            if ($sn.Value -match '\\') {
+                                if ($sn.Parent -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $sn.Parent.Member.Value -ieq 'Replace') { continue }
+                                $relScan = [IO.Path]::GetRelativePath($RepoRoot, $_.FullName).Replace('\', '/')
+                                $backslashHits.Add("${relScan}:$($sn.Extent.StartLineNumber)")
+                            }
+                        }
                     }
                 }
             }
     }
-    Assert-Equal $backslashHits.Count 0 ("L1 non-test scripts must not hardcode backslashes inside Join-Path: " + ($backslashHits -join ', '))
+    Assert-Equal $backslashHits.Count 0 ("L1 non-test scripts must not hardcode backslashes inside Join-Path (AST verified): " + ($backslashHits -join ', '))
 
     # Explicit -StackRef detached checkout must not print misleading "skipping git pull / pass -StackRef" warning
     $syncExplicitRefOut = (& pwsh -NoProfile -File (Join-Path $wsSyncHint 'ai-sop.ps1') SyncStack -StackRef $v2Sha 2>&1) | Out-String
@@ -1700,6 +1712,26 @@ exit 0
     # Post-SyncStack Doctor runs automatically on initialized workspace (wsSync)
     $syncFullDocOut = (& pwsh -NoProfile -File (Join-Path $wsSync 'ai-sop.ps1') SyncStack 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -eq 0 -and $syncFullDocOut -match 'Post-SyncStack self-check' -and $syncFullDocOut -match 'STACK_DOCTOR_OK') "SyncStack must automatically run Post-SyncStack Doctor on initialized workspace: $syncFullDocOut"
+
+    # Dirty .ai-stack must fail Test-AiSopStackLockCompliance AND Restore-AiSopStackFromLock with STACK_DIRTY even when HEAD == lock.commit
+    Write-Utf8Lf (Join-Path $wsSync '.ai-stack/untracked-dirty.txt') 'dirty'
+    try {
+        $dirtyMatchLock = Test-AiSopStackLockCompliance -WorkspaceRoot $wsSync
+        Assert-True ($dirtyMatchLock.HasLock -and -not $dirtyMatchLock.Pass -and $dirtyMatchLock.ErrorCode -ceq 'STACK_DIRTY') "Test-AiSopStackLockCompliance must reject dirty .ai-stack even when HEAD == lock.commit: $($dirtyMatchLock.Detail)"
+        Assert-Throws { Restore-AiSopStackFromLock -WorkspaceRoot $wsSync } 'STACK_DIRTY' 'Restore-AiSopStackFromLock must reject dirty .ai-stack even when HEAD == lock.commit'
+    } finally {
+        Remove-Item -LiteralPath (Join-Path $wsSync '.ai-stack/untracked-dirty.txt') -Force -ErrorAction SilentlyContinue
+    }
+
+    # stack.schema.json validation and missing rules[] asset path rejection in Test-AiSopStackManifest
+    $wsBadStackManifest = Join-Path $TestRoot 'ws-bad-stack-schema'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsBadStackManifest '.ai-stack')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsBadStackManifest '.ai-stack/stack.json') '{"schemaVersion":"9.9","name":"bad"}'
+    $badSchemaCheck = Test-AiSopStackManifest -WorkspaceRoot $wsBadStackManifest
+    Assert-True ($badSchemaCheck.Present -and -not $badSchemaCheck.Pass -and $badSchemaCheck.ErrorCode -ceq 'STACK_MANIFEST_INVALID') "Test-AiSopStackManifest must reject stack.json violating stack.schema.json: $($badSchemaCheck.Detail)"
+    Write-Utf8Lf (Join-Path $wsBadStackManifest '.ai-stack/stack.json') '{"schemaVersion":"1.0","name":"missing-rule","rules":["rules/nonexistent.md"]}'
+    $missingRuleCheck = Test-AiSopStackManifest -WorkspaceRoot $wsBadStackManifest
+    Assert-True ($missingRuleCheck.Present -and -not $missingRuleCheck.Pass -and $missingRuleCheck.ErrorCode -ceq 'STACK_ASSET_MISSING') "Test-AiSopStackManifest must reject missing rules[] asset path: $($missingRuleCheck.Detail)"
 
     # Write-AiSopStackLock warns on local path & doctor.ps1 warns STACK_LOCK_LOCAL_SOURCE in Team mode
     $wsTeamLocalStack = Join-Path $TestRoot 'ws-team-local-stack'

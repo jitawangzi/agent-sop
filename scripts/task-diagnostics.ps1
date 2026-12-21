@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 
 function Get-AiSopRunProgress {
     param($Record, [string]$WorkspacePath, [string]$SpecDirectory, [string]$TaskId, [ValidateRange(0,200)][int]$LogTailLines=0)
@@ -150,6 +150,68 @@ function Write-AiSopTaskOperationResult {
         'Complete' { @{code='COMPLETED';status='DONE';ownership='released'} }
     }
     Write-Output "TASK_$($result.code):$Feature/$TaskId tier=$Tier status=$($result.status); ownership $($result.ownership)"
+}
+
+function Write-AiSopVcsDeliveryAdvisory {
+    param([string]$WorkspacePath)
+    if ([string]::IsNullOrWhiteSpace($WorkspacePath)) { return }
+    try {
+        $policy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspacePath
+        $vcs = $policy.vcsDeliveryPolicy
+        if ($null -eq $vcs) { return }
+        $mode = [string]$vcs.collaborationMode
+        $hostCode = [string]$vcs.hostCode
+        $aiWorkspace = [string]$vcs.aiWorkspace
+        $aiSpecs = [string]$vcs.aiSpecs
+        $isSvn = Test-Path -LiteralPath (Join-Path $WorkspacePath '.svn')
+        $sourceNote = if (-not $policy.sources -or @($policy.sources).Count -eq 0) { ' (source=default)' } else { '' }
+
+        $autoPush = [Collections.Generic.List[string]]::new()
+        $localCommit = [Collections.Generic.List[string]]::new()
+        $manual = [Collections.Generic.List[string]]::new()
+        $sharedFollowsHost = [Collections.Generic.List[string]]::new()
+        $notes = [Collections.Generic.List[string]]::new()
+
+        foreach ($entry in @(
+            @{ Name = 'hostCode'; Value = $hostCode },
+            @{ Name = 'aiWorkspace'; Value = $aiWorkspace },
+            @{ Name = 'aiSpecs'; Value = $aiSpecs }
+        )) {
+            if ($entry.Name -ceq 'hostCode' -and $isSvn) {
+                $notes.Add('hostCode is SVN (never run svn commit)')
+                continue
+            }
+            switch ($entry.Value) {
+                'auto-push' { $autoPush.Add($entry.Name) }
+                'local-commit-only' { $localCommit.Add($entry.Name) }
+                'manual' { $manual.Add($entry.Name) }
+                { $_ -in @('shared-repo', 'solo-unreviewed') } { $sharedFollowsHost.Add($entry.Name) }
+            }
+        }
+
+        $actions = [Collections.Generic.List[string]]::new()
+        if ($autoPush.Count -gt 0) {
+            $actions.Add("commit & push [$($autoPush -join ', ')]")
+        }
+        if ($localCommit.Count -gt 0) {
+            $actions.Add("local commit only, no push [$($localCommit -join ', ')]")
+        }
+        if ($manual.Count -gt 0) {
+            $actions.Add("no commit/push [$($manual -join ', ')]")
+        }
+        if ($sharedFollowsHost.Count -gt 0) {
+            $verb = if ($sharedFollowsHost.Count -eq 1) { 'follows' } else { 'follow' }
+            $actions.Add("shared-repo [$($sharedFollowsHost -join ', ')] $verb hostCode")
+        }
+        foreach ($n in $notes) {
+            $actions.Add($n)
+        }
+
+        $actionSuffix = if ($actions.Count -gt 0) { " — action: $($actions -join '; ')" } else { '' }
+        Write-Output "NEXT_VCS_DELIVERY: collaborationMode=$mode, hostCode=$hostCode, aiWorkspace=$aiWorkspace, aiSpecs=$aiSpecs$sourceNote$actionSuffix"
+    } catch {
+        Write-Output "NEXT_VCS_DELIVERY_ADVISORY: unable to inspect vcsDeliveryPolicy ($($_.Exception.Message))."
+    }
 }
 
 function Get-AiSopRunInputDiagnostics {

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Discover','Status','FollowUps','Recover','Start','Resume','Checkpoint','Suspend','Cancel','Run','RetryEvidence','ReviewImpact','Verify','Complete','ChangeTier','RecordSync','SetApplicability','AddFollowUp','CloseFollowUp','ReopenFollowUp','Changes','SetBaseline','SetCaseScope','InspectRecovery','Join','Delegate','RevokeDelegation')][string]$Operation,
@@ -288,7 +288,12 @@ if ($Operation -in @('Checkpoint','Suspend','Cancel','Complete')) {
     if ($Operation -eq 'Checkpoint') { & $ownerScript -Operation $Operation @ownerArgs; exit $LASTEXITCODE }
     & $ownerScript -Operation $Operation @ownerArgs | Where-Object { $_ -cne $ownerPath -and $_ -cne 'VALID' }
     $operationExit=$LASTEXITCODE
-    if ($operationExit -eq 0) { Write-AiSopTaskOperationResult $Operation $Feature $TaskId $task.tier }
+    if ($operationExit -eq 0) {
+        Write-AiSopTaskOperationResult $Operation $Feature $TaskId $task.tier
+        if ($Operation -eq 'Complete') {
+            Write-AiSopVcsDeliveryAdvisory $WorkspacePath
+        }
+    }
     exit $operationExit
 }
 if ($Operation -eq 'Verify') {

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 $ErrorActionPreference = 'Stop'
 $scripts = Split-Path -Parent $PSScriptRoot
 $entry = Join-Path $scripts 'workflow-task.ps1'
@@ -14,7 +14,7 @@ function MustFail([scriptblock]$action, [string]$message) {
     $output=[Collections.Generic.List[string]]::new()
     try { & $action | ForEach-Object { $output.Add([string]$_) }; if ($LASTEXITCODE -ne 0) { $failed=$true } } catch { $failed=$true }
     Assert $failed $message
-    Assert (-not @($output | Where-Object { $_ -match '^TASK_(COMPLETED|RESUMED|SUSPENDED|CANCELLED):' }).Count) 'Failed operation printed a success summary'
+    Assert (-not @($output | Where-Object { $_ -match '^TASK_(COMPLETED|RESUMED|SUSPENDED|CANCELLED):|^NEXT_VCS_DELIVERY:' }).Count) 'Failed operation printed a success summary'
 }
 function Task([string]$op, [string]$id, [hashtable]$extra=@{}) {
     & $entry -Operation $op -WorkspacePath $workspace -Feature Example -TaskId $id -Agent CODEX @extra
@@ -98,18 +98,19 @@ try {
     Remove-Item -LiteralPath (Join-Path $workspace 'yarn.lock')
     $feedback=Task Complete fix-a | Out-String
     Assert ($feedback -match 'TASK_COMPLETED:Example/fix-a tier=T2 status=DONE; ownership released' -and $feedback -notmatch 'example\.json') 'Complete did not summarize the committed task result'
+    Assert ($feedback -match 'NEXT_VCS_DELIVERY: collaborationMode=team-reviewed, hostCode=manual, aiWorkspace=auto-push, aiSpecs=auto-push \(source=default\)') "Complete did not echo default vcsDeliveryPolicy: $feedback"
     Assert ((Read-AiSopTask $spec 'fix-a').status -eq 'DONE') 'Task not completed'
     Assert ([IO.File]::ReadAllText((Join-Path $spec '06_design_contract.md')) -eq 'legacy design') 'Historical design was modified'
     Task Start fix-b @{ Tier='T1'; UserRequest='本测试明确选择 T1'; Objective='Quick independent change' } | Out-Null
     Assert ((Read-AiSopTask $spec 'fix-b').verifications.Count -eq 0) 'New task inherited old evidence'
     Task Run fix-b @{ Kind='compile'; Executable='pwsh'; Arguments=@('-NoProfile','-Command','exit 0') } | Out-Null
     $feedback=Task Suspend fix-b @{ NextAction='Resume implementation'; Notes='Waiting for input' } | Out-String
-    Assert ($feedback -match 'TASK_SUSPENDED:Example/fix-b tier=T1 status=PAUSED; ownership released') 'Suspend did not summarize release'
+    Assert ($feedback -match 'TASK_SUSPENDED:Example/fix-b tier=T1 status=PAUSED; ownership released' -and $feedback -notmatch 'NEXT_VCS_DELIVERY:') 'Suspend did not summarize release or unexpectedly emitted VCS delivery hint'
     Assert ((Read-AiSopTask $spec 'fix-b').status -eq 'PAUSED') 'Suspend must not mark task DONE'
     # An unrelated sequential task may finish while the previous one is paused.
     Task Start fix-c @{ Tier='T1'; UserRequest='本测试明确选择 T1'; Objective='Another independent fix' } | Out-Null
     $feedback=Task Cancel fix-c | Out-String
-    Assert ($feedback -match 'TASK_CANCELLED:Example/fix-c tier=T1 status=CANCELLED; ownership released') 'Cancel did not summarize release'
+    Assert ($feedback -match 'TASK_CANCELLED:Example/fix-c tier=T1 status=CANCELLED; ownership released' -and $feedback -notmatch 'NEXT_VCS_DELIVERY:') 'Cancel did not summarize release or unexpectedly emitted VCS delivery hint'
     $env:CODEX_SESSION_ID='task-session-b'
     $feedback=Task Resume fix-b | Out-String
     Assert ($feedback -match 'TASK_RESUMED:Example/fix-b tier=T1 status=ACTIVE; ownership bound to current session') 'Resume lost the inherited tier or session result'
@@ -161,6 +162,39 @@ try {
     MustFail { Task Verify fix-d } 'Launch failure retained older green batch'
     Task Run fix-d @{ Kind='test'; Batch='regression'; Executable='pwsh'; Arguments=@('-NoProfile','-Command','exit 0'); Reason='Restore the fixture command after launch failure' } | Out-Null
     Task Complete fix-d | Out-Null
+    # Verify Task Complete echoes explicit L3 vcsDeliveryPolicy (auto-push / local-commit-only / solo shared-repo / SVN guard).
+    $l3PolicyDir = Join-Path $workspace '.ai-workspace/context'
+    $l3PolicyPath = Join-Path $l3PolicyDir 'project-policy.json'
+    [IO.Directory]::CreateDirectory($l3PolicyDir) | Out-Null
+    [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"auto-push","aiWorkspace":"auto-push","aiSpecs":"auto-push"}}')
+    try {
+        Task Start vcs-hint @{ Tier='T2'; Objective='Echo auto-push policy on complete' } | Out-Null
+        Task RecordSync vcs-hint @{ Documentation='UNCHANGED'; Tests='UNCHANGED'; Summary='Verify NEXT_VCS_DELIVERY echoes L3 policy.' } | Out-Null
+        Task Run vcs-hint @{ Kind='compile'; Executable='pwsh'; Arguments=@('-NoProfile','-Command','exit 0') } | Out-Null
+        Task Run vcs-hint @{ Kind='test'; Executable='pwsh'; Arguments=@('-NoProfile','-Command','exit 0') } | Out-Null
+        $vcsComplete = Task Complete vcs-hint | Out-String
+        Assert ($vcsComplete -match 'NEXT_VCS_DELIVERY: collaborationMode=team-reviewed, hostCode=auto-push, aiWorkspace=auto-push, aiSpecs=auto-push — action: commit & push \[hostCode, aiWorkspace, aiSpecs\]' -and $vcsComplete -notmatch 'source=default') "Complete did not echo L3 auto-push policy: $vcsComplete"
+
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","hostCode":"auto-push"}}')
+        $soloHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+        Assert ($soloHint -match 'hostCode=auto-push, aiWorkspace=shared-repo, aiSpecs=shared-repo' -and $soloHint -match 'commit & push \[hostCode\]' -and $soloHint -match 'shared-repo \[aiWorkspace, aiSpecs\] follow hostCode') "Solo advisory mismatch: $soloHint"
+
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"local-commit-only","aiWorkspace":"auto-push","aiSpecs":"manual"}}')
+        $mixedHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+        Assert ($mixedHint -match 'commit & push \[aiWorkspace\]' -and $mixedHint -match 'local commit only, no push \[hostCode\]' -and $mixedHint -match 'no commit/push \[aiSpecs\]') "Mixed advisory mismatch: $mixedHint"
+
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"auto-push","aiWorkspace":"auto-push","aiSpecs":"auto-push"}}')
+        $svnDir = Join-Path $workspace '.svn'
+        [IO.Directory]::CreateDirectory($svnDir) | Out-Null
+        try {
+            $svnHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+            Assert ($svnHint -match 'hostCode is SVN \(never run svn commit\)' -and $svnHint -match 'commit & push \[aiWorkspace, aiSpecs\]' -and $svnHint -notmatch 'commit & push \[hostCode') "SVN advisory mismatch: $svnHint"
+        } finally {
+            Remove-Item -LiteralPath $svnDir -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        Remove-Item -LiteralPath $l3PolicyPath -Force -ErrorAction SilentlyContinue
+    }
     # 同一真实命令经历 RED/GREEN：修复输入后复用批次，保留失败历史且能够收尾。
     Task Start tdd-cycle @{ Tier='T2'; Objective='Stable verification batch across repair' } | Out-Null
     Task RecordSync tdd-cycle @{ Documentation='UNCHANGED'; Tests='UNCHANGED'; Summary='Verify the existing input contract after repair.' } | Out-Null

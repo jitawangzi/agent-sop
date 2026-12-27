@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 
 function Get-AiSopRunProgress {
     param($Record, [string]$WorkspacePath, [string]$SpecDirectory, [string]$TaskId, [ValidateRange(0,200)][int]$LogTailLines=0)
@@ -152,19 +152,57 @@ function Write-AiSopTaskOperationResult {
     Write-Output "TASK_$($result.code):$Feature/$TaskId tier=$Tier status=$($result.status); ownership $($result.ownership)"
 }
 
+function Format-AiSopSingleLineText {
+    param([AllowNull()][string]$Text)
+    if ($null -eq $Text) { return '' }
+    return ([regex]::Replace($Text, '[\p{Cc}\p{Zl}\p{Zp}]+', ' ')).Trim()
+}
+
 function Write-AiSopVcsDeliveryAdvisory {
     param([string]$WorkspacePath)
     if ([string]::IsNullOrWhiteSpace($WorkspacePath)) { return }
     try {
         $policy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspacePath
+        $invalidSources = if ($null -ne $policy -and $policy.PSObject.Properties['invalidSources']) { @($policy.invalidSources) } else { @() }
+        if ($invalidSources.Count -gt 0) {
+            $layerDetails = @($invalidSources | ForEach-Object {
+                $layerLabel = Format-AiSopSingleLineText ([string]$_.layer)
+                $errLabel = Format-AiSopSingleLineText ([string]$_.error)
+                if ([string]::IsNullOrWhiteSpace($errLabel)) { $layerLabel } else { "${layerLabel}: $errLabel" }
+            }) -join '; '
+            Write-Output "NEXT_VCS_DELIVERY_ADVISORY: policy file failed to parse ($layerDetails); treat all targets as manual (do not commit/push) and run ./ai-sop.ps1 Doctor."
+            return
+        }
         $vcs = $policy.vcsDeliveryPolicy
         if ($null -eq $vcs) { return }
-        $mode = [string]$vcs.collaborationMode
-        $hostCode = [string]$vcs.hostCode
-        $aiWorkspace = [string]$vcs.aiWorkspace
-        $aiSpecs = [string]$vcs.aiSpecs
+
+        $rawMode = [string]$vcs.collaborationMode
+        $rawHostCode = [string]$vcs.hostCode
+        $rawAiWorkspace = [string]$vcs.aiWorkspace
+        $rawAiSpecs = [string]$vcs.aiSpecs
+
+        $mode = Format-AiSopSingleLineText $rawMode
+        $hostCode = Format-AiSopSingleLineText $rawHostCode
+        $aiWorkspace = Format-AiSopSingleLineText $rawAiWorkspace
+        $aiSpecs = Format-AiSopSingleLineText $rawAiSpecs
+
         $isSvn = Test-Path -LiteralPath (Join-Path $WorkspacePath '.svn')
-        $sourceNote = if (-not $policy.sources -or @($policy.sources).Count -eq 0) { ' (source=default)' } else { '' }
+        $vcsSources = if ($policy.PSObject.Properties['vcsDeliveryPolicySources']) { @($policy.vcsDeliveryPolicySources) } else { @() }
+        $sourceNote = if ($vcsSources.Count -eq 0) { ' (source=default)' } else { '' }
+
+        $isTeamMode = $rawMode -cin @('team-reviewed', 'Team')
+        $isSoloMode = $rawMode -cin @('solo-unreviewed', 'Solo')
+        $hasStandaloneWsGit = Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-workspace/.git')
+        $specsRelRoot = if (Get-Command Get-AiSopSpecsRelativeRoot -ErrorAction SilentlyContinue) {
+            Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
+        } elseif (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-specs')) {
+            '.ai-specs'
+        } elseif (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-workspace/specs')) {
+            '.ai-workspace/specs'
+        } else {
+            '.ai-specs'
+        }
+        $hasStandaloneSpecsGit = (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-specs/.git')) -or (Test-Path -LiteralPath (Join-Path $WorkspacePath "$specsRelRoot/.git"))
 
         $autoPush = [Collections.Generic.List[string]]::new()
         $localCommit = [Collections.Generic.List[string]]::new()
@@ -172,20 +210,85 @@ function Write-AiSopVcsDeliveryAdvisory {
         $sharedFollowsHost = [Collections.Generic.List[string]]::new()
         $notes = [Collections.Generic.List[string]]::new()
 
+        if (-not $isTeamMode -and -not $isSoloMode) {
+            $notes.Add("invalid policy for collaborationMode='$mode' (treat as manual, do not commit/push; run Doctor)")
+        }
+
         foreach ($entry in @(
-            @{ Name = 'hostCode'; Value = $hostCode },
-            @{ Name = 'aiWorkspace'; Value = $aiWorkspace },
-            @{ Name = 'aiSpecs'; Value = $aiSpecs }
+            @{ Name = 'hostCode'; Raw = $rawHostCode; Safe = $hostCode },
+            @{ Name = 'aiWorkspace'; Raw = $rawAiWorkspace; Safe = $aiWorkspace },
+            @{ Name = 'aiSpecs'; Raw = $rawAiSpecs; Safe = $aiSpecs }
         )) {
-            if ($entry.Name -ceq 'hostCode' -and $isSvn) {
-                $notes.Add('hostCode is SVN (never run svn commit)')
+            if ($entry.Name -ceq 'hostCode') {
+                $hostValid = $entry.Raw -cin @('auto-push', 'local-commit-only', 'manual')
+                if (-not $hostValid) {
+                    $notes.Add("invalid policy for hostCode='$($entry.Safe)' (treat as manual, do not commit/push; run Doctor)")
+                    if ($isSvn) {
+                        $notes.Add('hostCode is SVN (never run svn commit)')
+                    }
+                    continue
+                }
+                if ($isSvn) {
+                    $notes.Add('hostCode is SVN (never run svn commit)')
+                    continue
+                }
+                if (-not $isTeamMode -and -not $isSoloMode -and $entry.Raw -cin @('auto-push', 'local-commit-only')) {
+                    $notes.Add('hostCode held back due to invalid collaborationMode (do not commit/push; run Doctor)')
+                    continue
+                }
+                switch -CaseSensitive ($entry.Raw) {
+                    'auto-push' { $autoPush.Add('hostCode') }
+                    'local-commit-only' { $localCommit.Add('hostCode') }
+                    'manual' { $manual.Add('hostCode') }
+                }
                 continue
             }
-            switch ($entry.Value) {
-                'auto-push' { $autoPush.Add($entry.Name) }
-                'local-commit-only' { $localCommit.Add($entry.Name) }
-                'manual' { $manual.Add($entry.Name) }
-                { $_ -in @('shared-repo', 'solo-unreviewed') } { $sharedFollowsHost.Add($entry.Name) }
+
+            $isWs = $entry.Name -ceq 'aiWorkspace'
+            $hasStandaloneGit = if ($isWs) { $hasStandaloneWsGit } else { $hasStandaloneSpecsGit }
+            $repoRelPath = if ($isWs) { '.ai-workspace/.git' } else { "$specsRelRoot/.git" }
+
+            switch -CaseSensitive ($entry.Raw) {
+                { $_ -cin @('auto-push', 'local-commit-only') } {
+                    if ($isSoloMode) {
+                        $notes.Add("policy conflict: collaborationMode=$mode conflicts with $($entry.Name)=$($entry.Safe) (do not commit/push; run Doctor)")
+                    } elseif (-not $isTeamMode) {
+                        $notes.Add("$($entry.Name) held back due to invalid collaborationMode (do not commit/push; run Doctor)")
+                    } elseif (-not $hasStandaloneGit) {
+                        $notes.Add("$($entry.Name) has no standalone $repoRelPath repo yet (do not commit/push via hostCode; run Doctor)")
+                    } elseif ($entry.Raw -ceq 'auto-push') {
+                        $autoPush.Add($entry.Name)
+                    } else {
+                        $localCommit.Add($entry.Name)
+                    }
+                }
+                'manual' {
+                    $manual.Add($entry.Name)
+                    if ($isSoloMode) {
+                        $notes.Add("policy conflict: collaborationMode=$mode expects shared-repo/solo-unreviewed for $($entry.Name)=manual (run Doctor)")
+                    }
+                }
+                { $_ -cin @('shared-repo', 'solo-unreviewed') } {
+                    if ($isTeamMode) {
+                        $notes.Add("policy conflict: collaborationMode=$mode conflicts with $($entry.Name)=$($entry.Safe) (do not commit/push; run Doctor)")
+                    } elseif ($hasStandaloneGit) {
+                        $notes.Add("layout conflict: $($entry.Name)=$($entry.Safe) cannot coexist with standalone $repoRelPath (do not commit/push; run Doctor)")
+                    } else {
+                        $sharedFollowsHost.Add($entry.Name)
+                    }
+                }
+                default {
+                    $notes.Add("invalid policy for $($entry.Name)='$($entry.Safe)' (treat as manual, do not commit/push; run Doctor)")
+                }
+            }
+        }
+
+        if ($isSoloMode) {
+            if ($hasStandaloneWsGit -and $rawAiWorkspace -cnotin @('shared-repo', 'solo-unreviewed')) {
+                $notes.Add("layout conflict: collaborationMode=$mode cannot coexist with standalone .ai-workspace/.git (run Doctor)")
+            }
+            if ($hasStandaloneSpecsGit -and $rawAiSpecs -cnotin @('shared-repo', 'solo-unreviewed')) {
+                $notes.Add("layout conflict: collaborationMode=$mode cannot coexist with standalone $specsRelRoot/.git (run Doctor)")
             }
         }
 
@@ -201,7 +304,8 @@ function Write-AiSopVcsDeliveryAdvisory {
         }
         if ($sharedFollowsHost.Count -gt 0) {
             $verb = if ($sharedFollowsHost.Count -eq 1) { 'follows' } else { 'follow' }
-            $actions.Add("shared-repo [$($sharedFollowsHost -join ', ')] $verb hostCode")
+            $svnSharedNote = if ($isSvn) { ' (SVN: do not run svn commit)' } else { '' }
+            $actions.Add("shared-repo [$($sharedFollowsHost -join ', ')] $verb hostCode$svnSharedNote")
         }
         foreach ($n in $notes) {
             $actions.Add($n)
@@ -210,7 +314,8 @@ function Write-AiSopVcsDeliveryAdvisory {
         $actionSuffix = if ($actions.Count -gt 0) { " — action: $($actions -join '; ')" } else { '' }
         Write-Output "NEXT_VCS_DELIVERY: collaborationMode=$mode, hostCode=$hostCode, aiWorkspace=$aiWorkspace, aiSpecs=$aiSpecs$sourceNote$actionSuffix"
     } catch {
-        Write-Output "NEXT_VCS_DELIVERY_ADVISORY: unable to inspect vcsDeliveryPolicy ($($_.Exception.Message))."
+        $safeErr = Format-AiSopSingleLineText ([string]$_.Exception.Message)
+        Write-Output "NEXT_VCS_DELIVERY_ADVISORY: unable to inspect vcsDeliveryPolicy ($safeErr)."
     }
 }
 

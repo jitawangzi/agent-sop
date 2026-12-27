@@ -147,7 +147,8 @@ function Test-AiSopProjectPolicySchema {
 function Read-AiSopPolicyLayerFile {
     param(
         [string]$Path,
-        [string]$LayerName
+        [string]$LayerName,
+        [ref]$ParseError = $null
     )
 
     if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -157,12 +158,16 @@ function Read-AiSopPolicyLayerFile {
         $raw = [System.IO.File]::ReadAllText($Path)
         $obj = $raw | ConvertFrom-Json -AsHashtable -Depth 20
         if ($obj -isnot [System.Collections.IDictionary]) {
-            [Console]::Error.WriteLine("[WARN] POLICY_LAYER_INVALID: $LayerName ($Path) is not a JSON object; skipped.")
+            $errMsg = "is not a JSON object"
+            if ($null -ne $ParseError) { $ParseError.Value = $errMsg }
+            [Console]::Error.WriteLine("[WARN] POLICY_LAYER_INVALID: $LayerName ($Path) $errMsg; skipped.")
             return $null
         }
         return $obj
     } catch {
-        [Console]::Error.WriteLine("[WARN] POLICY_LAYER_INVALID: failed to parse $LayerName ($Path): $($_.Exception.Message); skipped.")
+        $errMsg = $_.Exception.Message
+        if ($null -ne $ParseError) { $ParseError.Value = $errMsg }
+        [Console]::Error.WriteLine("[WARN] POLICY_LAYER_INVALID: failed to parse $LayerName ($Path): $errMsg; skipped.")
         return $null
     }
 }
@@ -254,10 +259,22 @@ function Get-AiSopEffectiveProjectPolicy {
     )
 
     $loadedSources = [System.Collections.Generic.List[string]]::new()
+    $invalidSources = [System.Collections.Generic.List[object]]::new()
+    $vcsDeliveryPolicySources = [System.Collections.Generic.List[string]]::new()
     foreach ($layer in $layers) {
         if ([string]::IsNullOrWhiteSpace([string]$layer.Path)) { continue }
-        $data = Read-AiSopPolicyLayerFile -Path $layer.Path -LayerName $layer.Name
-        if ($null -eq $data) { continue }
+        $parseErr = ""
+        $data = Read-AiSopPolicyLayerFile -Path $layer.Path -LayerName $layer.Name -ParseError ([ref]$parseErr)
+        if ($null -eq $data) {
+            if (-not [string]::IsNullOrWhiteSpace($parseErr)) {
+                $invalidSources.Add([pscustomobject][ordered]@{
+                    layer = $layer.Name
+                    path = $layer.Path
+                    error = $parseErr
+                })
+            }
+            continue
+        }
         $loadedSources.Add($layer.Path)
 
         # 1. productionPatterns (replaces baseline when explicitly specified; fail-closed if empty/all invalid)
@@ -362,26 +379,51 @@ function Get-AiSopEffectiveProjectPolicy {
         }
 
         # 5. vcsDeliveryPolicy (key-level deep merge; solo-unreviewed defaults unspecified aiWorkspace/aiSpecs to shared-repo)
-        if ($data.Contains("vcsDeliveryPolicy") -and $data["vcsDeliveryPolicy"] -is [System.Collections.IDictionary]) {
-            $v = $data["vcsDeliveryPolicy"]
-            foreach ($k in @("collaborationMode", "hostCode", "aiWorkspace", "aiSpecs")) {
-                if ($v.Contains($k) -and -not [string]::IsNullOrWhiteSpace([string]$v[$k])) {
-                    $effectiveVcs[$k] = [string]$v[$k]
+        if ($data.Contains("vcsDeliveryPolicy") -and $null -ne $data["vcsDeliveryPolicy"]) {
+            if ($data["vcsDeliveryPolicy"] -isnot [System.Collections.IDictionary]) {
+                $errMsg = "vcsDeliveryPolicy is not a JSON object"
+                [Console]::Error.WriteLine("[WARN] POLICY_LAYER_INVALID: $($layer.Name) ($($layer.Path)) $errMsg; skipped.")
+                $invalidSources.Add([pscustomobject][ordered]@{
+                    layer = $layer.Name
+                    path = $layer.Path
+                    error = $errMsg
+                })
+            } else {
+                $v = $data["vcsDeliveryPolicy"]
+                $layerContributedVcs = $false
+                foreach ($k in @("collaborationMode", "hostCode", "aiWorkspace", "aiSpecs")) {
+                    if ($v.Contains($k) -and $null -ne $v[$k]) {
+                        if ($v[$k] -isnot [string]) {
+                            $errMsg = "vcsDeliveryPolicy.$k must be a string"
+                            [Console]::Error.WriteLine("[WARN] POLICY_LAYER_INVALID: $($layer.Name) ($($layer.Path)) $errMsg; skipped.")
+                            $invalidSources.Add([pscustomobject][ordered]@{
+                                layer = $layer.Name
+                                path = $layer.Path
+                                error = $errMsg
+                            })
+                        } elseif (-not [string]::IsNullOrWhiteSpace([string]$v[$k])) {
+                            $effectiveVcs[$k] = [string]$v[$k]
+                            $layerContributedVcs = $true
+                        }
+                    }
                 }
-            }
-            if ($v.Contains("collaborationMode") -and ([string]$v["collaborationMode"] -in @("solo-unreviewed", "Solo"))) {
-                if (-not $v.Contains("aiWorkspace") -or [string]::IsNullOrWhiteSpace([string]$v["aiWorkspace"])) {
-                    $effectiveVcs["aiWorkspace"] = "shared-repo"
+                if ($v.Contains("collaborationMode") -and $v["collaborationMode"] -is [string] -and ([string]$v["collaborationMode"] -in @("solo-unreviewed", "Solo"))) {
+                    if (-not $v.Contains("aiWorkspace") -or ($v["aiWorkspace"] -is [string] -and [string]::IsNullOrWhiteSpace([string]$v["aiWorkspace"]))) {
+                        $effectiveVcs["aiWorkspace"] = "shared-repo"
+                    }
+                    if (-not $v.Contains("aiSpecs") -or ($v["aiSpecs"] -is [string] -and [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"]))) {
+                        $effectiveVcs["aiSpecs"] = "shared-repo"
+                    }
+                } elseif ($v.Contains("collaborationMode") -and $v["collaborationMode"] -is [string] -and ([string]$v["collaborationMode"] -in @("team-reviewed", "Team"))) {
+                    if ((-not $v.Contains("aiWorkspace") -or ($v["aiWorkspace"] -is [string] -and [string]::IsNullOrWhiteSpace([string]$v["aiWorkspace"]))) -and $effectiveVcs["aiWorkspace"] -in @("shared-repo", "solo-unreviewed")) {
+                        $effectiveVcs["aiWorkspace"] = "auto-push"
+                    }
+                    if ((-not $v.Contains("aiSpecs") -or ($v["aiSpecs"] -is [string] -and [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"]))) -and $effectiveVcs["aiSpecs"] -in @("shared-repo", "solo-unreviewed")) {
+                        $effectiveVcs["aiSpecs"] = "auto-push"
+                    }
                 }
-                if (-not $v.Contains("aiSpecs") -or [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"])) {
-                    $effectiveVcs["aiSpecs"] = "shared-repo"
-                }
-            } elseif ($v.Contains("collaborationMode") -and ([string]$v["collaborationMode"] -in @("team-reviewed", "Team"))) {
-                if ((-not $v.Contains("aiWorkspace") -or [string]::IsNullOrWhiteSpace([string]$v["aiWorkspace"])) -and $effectiveVcs["aiWorkspace"] -eq "shared-repo") {
-                    $effectiveVcs["aiWorkspace"] = "auto-push"
-                }
-                if ((-not $v.Contains("aiSpecs") -or [string]::IsNullOrWhiteSpace([string]$v["aiSpecs"])) -and $effectiveVcs["aiSpecs"] -eq "shared-repo") {
-                    $effectiveVcs["aiSpecs"] = "auto-push"
+                if ($layerContributedVcs) {
+                    $vcsDeliveryPolicySources.Add($layer.Path)
                 }
             }
         }
@@ -390,6 +432,8 @@ function Get-AiSopEffectiveProjectPolicy {
     return [pscustomobject][ordered]@{
         schemaVersion = "1.0"
         sources = $loadedSources.ToArray()
+        invalidSources = $invalidSources.ToArray()
+        vcsDeliveryPolicySources = $vcsDeliveryPolicySources.ToArray()
         productionPatterns = $effectiveProduction.ToArray()
         riskPatterns = [pscustomobject][ordered]@{
             statePersistenceMutation = $effectiveRisk.statePersistenceMutation.ToArray()

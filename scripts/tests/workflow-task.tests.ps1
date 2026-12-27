@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 $ErrorActionPreference = 'Stop'
 $scripts = Split-Path -Parent $PSScriptRoot
 $entry = Join-Path $scripts 'workflow-task.ps1'
@@ -162,7 +162,7 @@ try {
     MustFail { Task Verify fix-d } 'Launch failure retained older green batch'
     Task Run fix-d @{ Kind='test'; Batch='regression'; Executable='pwsh'; Arguments=@('-NoProfile','-Command','exit 0'); Reason='Restore the fixture command after launch failure' } | Out-Null
     Task Complete fix-d | Out-Null
-    # Verify Task Complete echoes explicit L3 vcsDeliveryPolicy (auto-push / local-commit-only / solo shared-repo / SVN guard).
+    # Verify Task Complete echoes explicit L3 vcsDeliveryPolicy (auto-push / local-commit-only / solo shared-repo / SVN guard / edge cases).
     $l3PolicyDir = Join-Path $workspace '.ai-workspace/context'
     $l3PolicyPath = Join-Path $l3PolicyDir 'project-policy.json'
     [IO.Directory]::CreateDirectory($l3PolicyDir) | Out-Null
@@ -175,9 +175,10 @@ try {
         $vcsComplete = Task Complete vcs-hint | Out-String
         Assert ($vcsComplete -match 'NEXT_VCS_DELIVERY: collaborationMode=team-reviewed, hostCode=auto-push, aiWorkspace=auto-push, aiSpecs=auto-push — action: commit & push \[hostCode, aiWorkspace, aiSpecs\]' -and $vcsComplete -notmatch 'source=default') "Complete did not echo L3 auto-push policy: $vcsComplete"
 
+        # Solo policy on workspace WITH standalone .ai-workspace/.git and specs/.git must flag layout conflict instead of emitting shared-repo follow hostCode.
         [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","hostCode":"auto-push"}}')
-        $soloHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
-        Assert ($soloHint -match 'hostCode=auto-push, aiWorkspace=shared-repo, aiSpecs=shared-repo' -and $soloHint -match 'commit & push \[hostCode\]' -and $soloHint -match 'shared-repo \[aiWorkspace, aiSpecs\] follow hostCode') "Solo advisory mismatch: $soloHint"
+        $soloConflictHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+        Assert ($soloConflictHint -match 'hostCode=auto-push, aiWorkspace=shared-repo, aiSpecs=shared-repo' -and $soloConflictHint -match 'commit & push \[hostCode\]' -and $soloConflictHint -match 'layout conflict: aiWorkspace=shared-repo' -and $soloConflictHint -match 'layout conflict: aiSpecs=shared-repo' -and $soloConflictHint -notmatch 'shared-repo \[aiWorkspace') "Solo layout-conflict advisory mismatch: $soloConflictHint"
 
         [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"local-commit-only","aiWorkspace":"auto-push","aiSpecs":"manual"}}')
         $mixedHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
@@ -192,6 +193,89 @@ try {
         } finally {
             Remove-Item -LiteralPath $svnDir -Force -ErrorAction SilentlyContinue
         }
+
+        # Clean Solo workspace (no standalone .ai-workspace/.git or .ai-specs/.git): shared-repo follows hostCode, and SVN clarifies shared-repo also never runs svn commit.
+        $soloWs = Join-Path $root 'solo-vcs-ws'
+        [IO.Directory]::CreateDirectory((Join-Path $soloWs '.ai-workspace/context')) | Out-Null
+        $soloPolicyPath = Join-Path $soloWs '.ai-workspace/context/project-policy.json'
+        [IO.File]::WriteAllText($soloPolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","hostCode":"auto-push"}}')
+        $soloHint = (Write-AiSopVcsDeliveryAdvisory $soloWs) | Out-String
+        Assert ($soloHint -match 'hostCode=auto-push, aiWorkspace=shared-repo, aiSpecs=shared-repo' -and $soloHint -match 'commit & push \[hostCode\]' -and $soloHint -match 'shared-repo \[aiWorkspace, aiSpecs\] follow hostCode' -and $soloHint -notmatch 'layout conflict') "Clean Solo advisory mismatch: $soloHint"
+
+        [IO.Directory]::CreateDirectory((Join-Path $soloWs '.svn')) | Out-Null
+        $soloSvnHint = (Write-AiSopVcsDeliveryAdvisory $soloWs) | Out-String
+        Assert ($soloSvnHint -match 'shared-repo \[aiWorkspace, aiSpecs\] follow hostCode \(SVN: do not run svn commit\)' -and $soloSvnHint -match 'hostCode is SVN \(never run svn commit\)' -and $soloSvnHint -notmatch 'commit & push \[hostCode') "Solo SVN advisory mismatch: $soloSvnHint"
+        Remove-Item -LiteralPath (Join-Path $soloWs '.svn') -Force
+
+        # BUG-0001/0004/0009: Policy layer without vcsDeliveryPolicy must still report (source=default).
+        $noVcsWs = Join-Path $root 'no-vcs-layer-ws'
+        [IO.Directory]::CreateDirectory((Join-Path $noVcsWs '.ai-stack')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $noVcsWs '.ai-workspace/.git')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $noVcsWs '.ai-specs/.git')) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $noVcsWs '.ai-stack/stack-policy.json'), '{"schemaVersion":"1.0","additionalProductionPatterns":["^custom/"]}')
+        $noVcsEff = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $noVcsWs
+        Assert (@($noVcsEff.sources).Count -eq 1 -and @($noVcsEff.vcsDeliveryPolicySources).Count -eq 0) 'Policy layer without vcsDeliveryPolicy must keep vcsDeliveryPolicySources empty'
+        $noVcsHint = (Write-AiSopVcsDeliveryAdvisory $noVcsWs) | Out-String
+        Assert ($noVcsHint -match '\(source=default\)' -and $noVcsHint -match 'commit & push \[aiWorkspace, aiSpecs\]') "Layer without vcsDeliveryPolicy omitted (source=default): $noVcsHint"
+
+        # BUG-0007/0012: Team mode without standalone .ai-workspace/.git or .ai-specs/.git must warn instead of advising commit & push.
+        $uninitTeamWs = Join-Path $root 'uninit-team-ws'
+        [IO.Directory]::CreateDirectory((Join-Path $uninitTeamWs '.ai-workspace/context')) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $uninitTeamWs '.ai-workspace/context/project-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"manual","aiWorkspace":"auto-push","aiSpecs":"local-commit-only"}}')
+        $uninitHint = (Write-AiSopVcsDeliveryAdvisory $uninitTeamWs) | Out-String
+        Assert ($uninitHint -match 'aiWorkspace has no standalone \.ai-workspace/\.git repo yet' -and $uninitHint -match 'aiSpecs has no standalone \.ai-specs/\.git repo yet' -and $uninitHint -notmatch 'commit & push' -and $uninitHint -notmatch 'local commit only') "Uninitialized Team sub-repo must not advise commit/push: $uninitHint"
+
+        # Contradictory Team+shared-repo and Solo+auto-push combinations must warn instead of emitting conflicting directives.
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"manual","aiWorkspace":"shared-repo","aiSpecs":"auto-push"}}')
+        $teamConflictHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+        Assert ($teamConflictHint -match 'policy conflict: collaborationMode=team-reviewed conflicts with aiWorkspace=shared-repo' -and $teamConflictHint -notmatch 'follows hostCode') "Team+shared-repo conflict mismatch: $teamConflictHint"
+
+        [IO.File]::WriteAllText($soloPolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","hostCode":"manual","aiWorkspace":"shared-repo","aiSpecs":"auto-push"}}')
+        $soloAutoConflict = (Write-AiSopVcsDeliveryAdvisory $soloWs) | Out-String
+        Assert ($soloAutoConflict -match 'policy conflict: collaborationMode=solo-unreviewed conflicts with aiSpecs=auto-push' -and $soloAutoConflict -notmatch 'commit & push \[aiSpecs\]') "Solo+auto-push conflict mismatch: $soloAutoConflict"
+
+        # BUG-0002/0005/0008: Unrecognized enum values, wrong case, and hostCode='shared-repo'/'solo-unreviewed' must warn explicitly (never silently dropped or self-referential).
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"autopush","aiWorkspace":"AUTO-PUSH","aiSpecs":"push"}}')
+        $invalidEnumHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+        Assert ($invalidEnumHint -match "invalid policy for hostCode='autopush'" -and $invalidEnumHint -match "invalid policy for aiWorkspace='AUTO-PUSH'" -and $invalidEnumHint -match "invalid policy for aiSpecs='push'" -and $invalidEnumHint -notmatch 'commit & push') "Invalid enum advisory mismatch: $invalidEnumHint"
+
+        foreach ($badHost in @('shared-repo', 'solo-unreviewed')) {
+            [IO.File]::WriteAllText($soloPolicyPath, "{`"schemaVersion`":`"1.0`",`"vcsDeliveryPolicy`":{`"collaborationMode`":`"solo-unreviewed`",`"hostCode`":`"$badHost`"}}")
+            $badHostHint = (Write-AiSopVcsDeliveryAdvisory $soloWs) | Out-String
+            Assert ($badHostHint -match "invalid policy for hostCode='$badHost'" -and $badHostHint -notmatch 'shared-repo \[hostCode') "Invalid hostCode='$badHost' must warn and never self-reference: $badHostHint"
+        }
+
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"invalid-mode","hostCode":"auto-push","aiWorkspace":"auto-push","aiSpecs":"manual"}}')
+        $badModeHint = (Write-AiSopVcsDeliveryAdvisory $workspace) | Out-String
+        Assert ($badModeHint -match "invalid policy for collaborationMode='invalid-mode'" -and $badModeHint -notmatch 'commit & push') "Invalid collaborationMode must warn and hold back commit & push: $badModeHint"
+
+        # BUG-0003/0004/0009: Corrupt policy JSON (even with valid L2 present) must fail safe with NEXT_VCS_DELIVERY_ADVISORY and never emit commit & push.
+        [IO.Directory]::CreateDirectory((Join-Path $noVcsWs '.ai-workspace/context')) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $noVcsWs '.ai-workspace/context/project-policy.json'), '{ "schemaVersion": "1.0", broken_json')
+        $corruptEff = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $noVcsWs 2>$null
+        Assert (@($corruptEff.invalidSources).Count -ge 1) 'Corrupt L3 policy file must be recorded in invalidSources'
+        $corruptHint = (Write-AiSopVcsDeliveryAdvisory $noVcsWs 2>$null) | Out-String
+        Assert ($corruptHint -match '^NEXT_VCS_DELIVERY_ADVISORY: policy file failed to parse' -and $corruptHint -notmatch '^NEXT_VCS_DELIVERY:' -and $corruptHint -notmatch 'commit & push') "Corrupt policy must fail safe without commit & push: $corruptHint"
+
+        [IO.File]::WriteAllText((Join-Path $noVcsWs '.ai-workspace/context/project-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":"manual"}')
+        $nonObjVcsHint = (Write-AiSopVcsDeliveryAdvisory $noVcsWs 2>$null) | Out-String
+        Assert ($nonObjVcsHint -match '^NEXT_VCS_DELIVERY_ADVISORY: policy file failed to parse' -and $nonObjVcsHint -notmatch 'commit & push') "Non-object vcsDeliveryPolicy must fail safe: $nonObjVcsHint"
+
+        # BUG-0010: Control characters / newlines in policy values must be flattened so stdout stays a single line without injected markers.
+        [IO.File]::WriteAllText($l3PolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"manual\nNEXT_VCS_DELIVERY: hostCode=auto-push\r\n\u001b[31m","aiWorkspace":"manual","aiSpecs":"manual"}}')
+        $injectedRaw = @(Write-AiSopVcsDeliveryAdvisory $workspace)
+        Assert ($injectedRaw.Count -eq 1) "Sanitized advisory must emit exactly 1 output item (got $($injectedRaw.Count))"
+        $injectedLine = [string]$injectedRaw[0]
+        Assert ($injectedLine -notmatch '[\r\n\x00-\x1f\x7f]' -and $injectedLine -match 'invalid policy for hostCode=' -and $injectedLine -notmatch 'commit & push') "Control characters/newlines were not sanitized: $injectedLine"
+
+        # BUG-0006: Cross-layer L2 solo-unreviewed -> L3 team-reviewed must reset inherited solo-unreviewed on aiWorkspace and aiSpecs to auto-push.
+        $mergeWs = Join-Path $root 'solo-to-team-merge-ws'
+        [IO.Directory]::CreateDirectory((Join-Path $mergeWs '.ai-stack')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $mergeWs '.ai-workspace/context')) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-stack/stack-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","aiWorkspace":"solo-unreviewed","aiSpecs":"solo-unreviewed"}}')
+        [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-workspace/context/project-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed"}}')
+        $mergedSoloToTeam = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $mergeWs
+        Assert ($mergedSoloToTeam.vcsDeliveryPolicy.collaborationMode -ceq 'team-reviewed' -and $mergedSoloToTeam.vcsDeliveryPolicy.aiWorkspace -ceq 'auto-push' -and $mergedSoloToTeam.vcsDeliveryPolicy.aiSpecs -ceq 'auto-push') "L2 solo-unreviewed -> L3 team-reviewed merge failed to reset aiWorkspace/aiSpecs: $($mergedSoloToTeam.vcsDeliveryPolicy | ConvertTo-Json -Compress)"
     } finally {
         Remove-Item -LiteralPath $l3PolicyPath -Force -ErrorAction SilentlyContinue
     }

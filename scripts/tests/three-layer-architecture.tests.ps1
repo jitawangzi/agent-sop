@@ -1705,6 +1705,18 @@ exit 0
     }
     Assert-Equal $backslashHits.Count 0 ("L1 non-test scripts must not hardcode backslashes inside Join-Path (AST verified): " + ($backslashHits -join ', '))
 
+    # UTF-8 no-BOM guard across all scripts/ and distribution/ PowerShell files (BUG-0011)
+    $bomHits = [System.Collections.Generic.List[string]]::new()
+    foreach ($scanDir in @((Join-Path $RepoRoot 'distribution'), (Join-Path $RepoRoot 'scripts'))) {
+        Get-ChildItem -LiteralPath $scanDir -Recurse -File -Filter '*.ps1' | ForEach-Object {
+            $rawBytes = [System.IO.File]::ReadAllBytes($_.FullName)
+            if ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF) {
+                $bomHits.Add([IO.Path]::GetRelativePath($RepoRoot, $_.FullName).Replace('\', '/'))
+            }
+        }
+    }
+    Assert-Equal $bomHits.Count 0 ("L1 PowerShell scripts must be saved as UTF-8 without BOM: " + ($bomHits -join ', '))
+
     # Explicit -StackRef detached checkout must not print misleading "skipping git pull / pass -StackRef" warning
     $syncExplicitRefOut = (& pwsh -NoProfile -File (Join-Path $wsSyncHint 'ai-sop.ps1') SyncStack -StackRef $v2Sha 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -eq 0 -and $syncExplicitRefOut -match 'checked out requested ref' -and $syncExplicitRefOut -notmatch 'skipping git pull') "SyncStack -StackRef <sha> must report requested ref checkout without misleading skip-pull warning: $syncExplicitRefOut"

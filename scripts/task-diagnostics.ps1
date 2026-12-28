@@ -99,7 +99,10 @@ function Get-AiSopDeploymentWarnings {
             "DEPLOYMENT_CHECK_UNAVAILABLE: directory projection check failed: $($_.Exception.Message)"
         }
     }
-    $lockPath = Resolve-AiSopWorkspaceChild $WorkspacePath 'tools/ai-sop/ai-sop.lock.json'
+    $wsLockPath = $null
+    try { $wsLockPath = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/ai-sop.lock.json' } catch { $wsLockPath = $null }
+    $legacyLockPath = Resolve-AiSopWorkspaceChild $WorkspacePath 'tools/ai-sop/ai-sop.lock.json'
+    $lockPath = if ($null -ne $wsLockPath -and [IO.File]::Exists($wsLockPath)) { $wsLockPath } else { $legacyLockPath }
     if ([IO.File]::Exists($lockPath) -and (Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) {
         try {
             $lock = ConvertFrom-AiSopWorkflowJson ([IO.File]::ReadAllText($lockPath)) -AsHashtable

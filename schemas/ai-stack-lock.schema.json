@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ai-stack-lock.schema.json",
   "title": "AI SOP Stack Lock",
-  "description": "Version lock kept in the host project root (tools/ai-sop/ai-stack.lock.json) pinning the Layer 2 technology stack (.ai-stack) to an exact remote sourceUrl and 40-char lowercase Git commit SHA.",
+  "description": "Version lock stored in .ai-workspace/ai-stack.lock.json (Team mode with standalone .ai-workspace Git repo, preferred) or tools/ai-sop/ai-stack.lock.json (Solo/legacy fallback) pinning the Layer 2 technology stack (.ai-stack) to an exact remote sourceUrl and 40-char lowercase Git commit SHA.",
   "type": "object",
   "additionalProperties": false,
   "required": [

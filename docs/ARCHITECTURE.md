@@ -124,7 +124,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 **问题**：fresh clone 后，`.ai-sop` 子模块可能 checkout 到任意 commit，投影可能漂移，无法保证"SOP 是预期版本且各工具投影一致"。靠人手动同步不可靠。
 
 **为什么这么设计**：
-- **Lock**（`tools/ai-sop/ai-sop.lock.json`）：pin `.ai-sop` 到哪个 commit + manifest/core/bootstrap/certification 的 blob hash。commit 必须是已发布 40 位 SHA（禁 branch/tag/latest）。
+- **Lock**（`.ai-workspace/ai-sop.lock.json` [Team 独立 `.ai-workspace` 仓优先] 或 `tools/ai-sop/ai-sop.lock.json` [Solo/兼容]）：pin `.ai-sop` 到哪个 commit + manifest/core/bootstrap/certification 的 blob hash。commit 必须是已发布 40 位 SHA（禁 branch/tag/latest）。
 - **Manifest**：声明全部单文件投影（根指令、`ai-sop.ps1` 及多端 Hook 配置）的 source/target/hash（targetSha256 = 渲染后 LF hash）。
 - **Verify**（只读）：校验 HEAD==lock.commit、lock 中 4 项关键组件 blobSha256、manifest schema、全部单文件投影 hash 及三层目录投影（`.claude/skills` / `.agents/skills` / `.claude/agents`）一致性。报告 `LOCK_HASH_MISMATCH` / `PROJECTION_DRIFT` 等。
 - **Install**：checkout lock commit + 生成投影 + hash 校验。
@@ -286,7 +286,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 ```
 项目根 (宿主业务代码仓库，Git 或 SVN)
 │
-├── .ai-sop/                   【L1 通用流程引擎】Git submodule (只读治理层，100% 领域中立)
+├── .ai-sop/                   【L1 通用流程引擎】独立受控克隆（gitignored，推荐）或 Git submodule (只读治理层，100% 领域中立)
 │   ├── skills/ agents/         通用领域角色 + 审查角色 (真源)
 │   ├── scripts/                门禁/流程/事务/策略合并/Check/InitHost (真源)
 │   ├── schemas/                流程与策略契约 schema
@@ -314,7 +314,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 ├── .claude/ .agents/          【多工具投影目录】(installer 三层叠加生成，gitignored)
 ├── .codex/ .cursor/ .github/ .pi/ 各 AI 工具 Hook/扩展投影 (gitignored)
 ├── AGENTS.md CLAUDE.md ...    根指令与 ai-sop.ps1 统一入口 (installer 投影生成)
-├── tools/ai-sop/              installer 根入口 + ai-sop.lock.json + ai-stack.lock.json（可选）
+├── tools/ai-sop/              installer 根入口 + Solo/兼容锁文件（Team 独立 .ai-workspace 仓下锁托管于 .ai-workspace/ai-sop.lock.json 与 .ai-workspace/ai-stack.lock.json）
 └── .gitmodules .gitattributes .gitignore
 ```
 
@@ -359,7 +359,7 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 ### Installer（tools/ai-sop/ + .ai-sop/distribution/）
 - `Action=Install`：从 lock 指定 commit checkout `.ai-sop`，生成所有投影（根 md + hooks + .claude/skills + .agents/skills），hash 校验。
 - `Action=Verify`：只读校验 lock/commit/manifest/projections 一致性（报告 PROJECTION_DRIFT 等）。
-- Lock（`tools/ai-sop/ai-sop.lock.json` 与可选 `tools/ai-sop/ai-stack.lock.json`）：前者 pin L1 子模块/受控克隆 commit 与 manifest/core/bootstrap/certification blob hash；后者 pin L2 `.ai-stack` 的 `sourceUrl` 与 commit，供 `Install` 自动还原与 `Verify`/`Doctor` 校验。
+- Lock（优先 `.ai-workspace/ai-sop.lock.json` / `.ai-workspace/ai-stack.lock.json`，兼容 `tools/ai-sop/ai-sop.lock.json` / `tools/ai-sop/ai-stack.lock.json`）：前者 pin L1 受控克隆/子模块 commit 与 manifest/core/bootstrap/certification blob hash（可用 `./ai-sop.ps1 SyncSop` 事务性升级）；后者 pin L2 `.ai-stack` 的 `sourceUrl` 与 commit，供 `Install` 自动还原与 `Verify`/`Doctor` 校验。
 - Manifest（`.ai-sop/distribution/project-manifest.json`）：声明全部单文件投影的 source/target/hash；目录级三层投影由 `install-ai-sop-core.ps1` 在 Install/Verify 阶段统一校验。
 
 ### Owner/Session（.ai-sop/scripts/workflow-owner.ps1 等）
@@ -395,8 +395,8 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 ## 七、Git/SVN 拓扑
 
 - 宿主业务仓：支持纯 Git 仓、Monorepo 或 SVN 工作副本（由 `vcsDeliveryPolicy` 声明交付策略）。
-- `.ai-sop`：Git submodule（或 SVN 宿主下的独立受控 clone），通过 `tools/ai-sop/ai-sop.lock.json` 锁定 commit 与组件哈希。
-- `.ai-stack`（可选）：L2 技术栈规则包（由 `InitHost -Stack` / `SyncStack` 管理，通过 `tools/ai-sop/ai-stack.lock.json` 锁定源地址与 commit，`Install` 自动还原，宿主侧只读）。
+- `.ai-sop`：推荐作为 gitignored 独立受控 clone（多分支/多 worktree 下业务仓零冲突），也兼容 Git submodule；通过 `.ai-workspace/ai-sop.lock.json`（Team 独立 `.ai-workspace` 仓优先）或 `tools/ai-sop/ai-sop.lock.json` 锁定 commit 与组件哈希。
+- `.ai-stack`（可选）：L2 技术栈规则包（由 `InitHost -Stack` / `SyncStack` 管理，通过 `.ai-workspace/ai-stack.lock.json` 或 `tools/ai-sop/ai-stack.lock.json` 锁定源地址与 commit，`Install` 自动还原，宿主侧只读）。
 - `.ai-workspace` 与 `.ai-specs`：Team 模式下为独立 Git 仓（宿主 `.gitignore` 忽略）；Solo 模式下统一由宿主仓跟踪（仅忽略 `.runtime/` 等本地状态）。
 - `.agents`/`.claude`/`.codex`/`.cursor`/`.github/hooks/ai-sop.json`/`.pi`：由 installer 投影生成，默认 gitignored。
 - 分发：fresh clone 经 `./ai-sop.ps1 Install`（及新项目 `./ai-sop.ps1 InitHost`）复现全套 SOP 与三层投影。

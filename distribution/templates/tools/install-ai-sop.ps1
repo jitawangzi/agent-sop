@@ -57,7 +57,8 @@ function Write-AiSopBootstrapFail {
     exit 1
 }
 
-# Fresh checkout bootstrap: when .ai-sop is not yet present on Install and tools/ai-sop/ai-sop.lock.json exists
+# Fresh checkout bootstrap: when .ai-sop is not yet present on Install and ai-sop.lock.json exists
+# (.ai-workspace/ai-sop.lock.json preferred, else tools/ai-sop/ai-sop.lock.json)
 # with sourceUrl+commit, allow lock-pinned clone + bootstrap.blobSha256 verification for:
 #   - SVN / hybrid SVN workspaces (-Mode Svn, or -Mode Auto with .svn or no .git)
 #   - Non-submodule Git hosts (no 'path = .ai-sop' entry in .gitmodules)
@@ -80,7 +81,9 @@ if (
     $Action -eq "Install" -and
     $isLockBootstrapCandidate
 ) {
-    $lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
+    $wsLockPath = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
+    $legacyLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
+    $lockPath = if (Test-Path -LiteralPath $wsLockPath -PathType Leaf) { $wsLockPath } else { $legacyLockPath }
     if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
         $lockObj = $null
         try {

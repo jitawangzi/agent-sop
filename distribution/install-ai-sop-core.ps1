@@ -108,10 +108,123 @@ function Get-AiSopGitBlobSha256 {
     return (Get-FileHash -LiteralPath $result.stdoutPath -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Resolve-AiSopLockPath {
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [switch]$ForWrite
+    )
+    $wsLock = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
+    $legacyLock = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
+    if (Test-Path -LiteralPath $wsLock -PathType Leaf) {
+        return $wsLock
+    }
+    if (Test-Path -LiteralPath $legacyLock -PathType Leaf) {
+        return $legacyLock
+    }
+    if (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-workspace/.git")) {
+        return $wsLock
+    }
+    return $legacyLock
+}
+
+function Write-AiSopLock {
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [Parameter(Mandatory)][string]$SopRoot,
+        [string]$SourceUrl = "",
+        [string]$TargetPath = "",
+        [switch]$Quiet
+    )
+    $headCommit = ""
+    if (Test-Path -LiteralPath (Join-Path $SopRoot ".git")) {
+        $headCommit = Get-AiSopGitHead -Path $SopRoot
+    }
+    if ([string]::IsNullOrWhiteSpace($headCommit) -or $headCommit.Trim() -notmatch '^[0-9a-f]{40}$') {
+        $ex = [System.Exception]::new("Unable to read valid 40-char HEAD commit from '$SopRoot'.")
+        $ex.Data['AiSopCode'] = 'AI_SOP_LOCK_MISSING'
+        throw $ex
+    }
+    $headCommit = $headCommit.Trim()
+
+    $manifestFile = Join-Path $SopRoot "distribution/project-manifest.json"
+    $resolvedSourceUrl = $SourceUrl
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
+        $detectedOrigin = ((& git -C $SopRoot remote get-url origin 2>$null) | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($detectedOrigin)) {
+            $resolvedSourceUrl = $detectedOrigin
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl) -and (Test-Path -LiteralPath $manifestFile -PathType Leaf)) {
+        try {
+            $manifestMeta = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
+            if ($manifestMeta.PSObject.Properties['sourceUrl'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestMeta.sourceUrl)) {
+                $resolvedSourceUrl = ([string]$manifestMeta.sourceUrl).Trim()
+                if (-not $Quiet) {
+                    [Console]::Error.WriteLine("[WARN] .ai-sop has no 'origin' remote and -SourceUrl was omitted; falling back to project-manifest.json sourceUrl '$resolvedSourceUrl'.")
+                }
+            }
+        } catch {}
+    }
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
+        $ex = [System.Exception]::new("Unable to detect .ai-sop origin remote; pass -SourceUrl explicitly when bootstrapping ai-sop.lock.json.")
+        $ex.Data['AiSopCode'] = 'AI_SOP_SOURCE_URL_REQUIRED'
+        throw $ex
+    }
+
+    $getLfLockSha = {
+        param([string]$p)
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return "" }
+        $normBytes = Get-AiSopNormalizedFileBytes -FilePath $p
+        return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
+    }
+    $manifestSha = & $getLfLockSha $manifestFile
+    $coreFile = Join-Path $SopRoot "distribution/install-ai-sop-core.ps1"
+    $coreSha = & $getLfLockSha $coreFile
+    $bootstrapFile = Join-Path $SopRoot "distribution/bootstrap/install-ai-sop.ps1"
+    $bootstrapSha = & $getLfLockSha $bootstrapFile
+    $certFile = Join-Path $SopRoot "distribution/harness-certification.json"
+    $certSha = & $getLfLockSha $certFile
+
+    $lockPath = if (-not [string]::IsNullOrWhiteSpace($TargetPath)) {
+        $TargetPath
+    } else {
+        Resolve-AiSopLockPath -WorkspaceRoot $WorkspaceRoot -ForWrite
+    }
+    $lockDir = Split-Path -Parent $lockPath
+    if (-not (Test-Path -LiteralPath $lockDir)) {
+        New-Item -ItemType Directory -Path $lockDir -Force | Out-Null
+    }
+    $lockObj = [ordered]@{
+        schemaVersion = "1.0"
+        sourceUrl = $resolvedSourceUrl
+        commit = $headCommit
+        manifest = [ordered]@{
+            path = "distribution/project-manifest.json"
+            blobSha256 = $manifestSha
+        }
+        core = [ordered]@{
+            path = "distribution/install-ai-sop-core.ps1"
+            blobSha256 = $coreSha
+        }
+        bootstrap = [ordered]@{
+            path = "distribution/bootstrap/install-ai-sop.ps1"
+            blobSha256 = $bootstrapSha
+        }
+        certification = [ordered]@{
+            path = "distribution/harness-certification.json"
+            blobSha256 = $certSha
+        }
+    }
+    $lockJson = (($lockObj | ConvertTo-Json -Depth 10) -replace "`r`n", "`n")
+    if (-not $lockJson.EndsWith("`n")) { $lockJson += "`n" }
+    [System.IO.File]::WriteAllText($lockPath, $lockJson, [System.Text.UTF8Encoding]::new($false))
+    return $lockPath
+}
+
 function Read-AiSopLock {
     param([Parameter(Mandatory)][string]$WorkspaceRoot)
-    $lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
-    if (-not (Test-Path -LiteralPath $lockPath)) {
+    $lockPath = Resolve-AiSopLockPath -WorkspaceRoot $WorkspaceRoot
+    if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
         throw "AI_SOP_LOCK_MISSING"
     }
     if (-not (Test-AiSopLock -Path $lockPath)) {

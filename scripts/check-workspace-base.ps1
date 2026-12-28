@@ -117,7 +117,9 @@ $hasResolvedStackPolicy = (-not [string]::IsNullOrWhiteSpace($stackPolicy)) -and
 if ($hasResolvedStackPolicy) {
     $jsonTargets.Add($stackPolicy)
 }
-$stackLockJson = Join-Path $ws "tools/ai-sop/ai-stack.lock.json"
+$wsStackLockJson = Join-Path $ws ".ai-workspace/ai-stack.lock.json"
+$legacyStackLockJson = Join-Path $ws "tools/ai-sop/ai-stack.lock.json"
+$stackLockJson = if (Test-Path -LiteralPath $wsStackLockJson -PathType Leaf) { $wsStackLockJson } else { $legacyStackLockJson }
 if (Test-Path -LiteralPath $stackLockJson -PathType Leaf) {
     $jsonTargets.Add($stackLockJson)
 }
@@ -398,8 +400,10 @@ if (
 
 if (-not $SkipVerify) {
     $installer = Join-Path $ws "tools/ai-sop/install-ai-sop.ps1"
-    $lockFile = Join-Path $ws "tools/ai-sop/ai-sop.lock.json"
-    if ((Test-Path -LiteralPath $installer -PathType Leaf) -and (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
+    $wsLockFile = Join-Path $ws ".ai-workspace/ai-sop.lock.json"
+    $legacyLockFile = Join-Path $ws "tools/ai-sop/ai-sop.lock.json"
+    $hasLockFile = (Test-Path -LiteralPath $wsLockFile -PathType Leaf) -or (Test-Path -LiteralPath $legacyLockFile -PathType Leaf)
+    if ((Test-Path -LiteralPath $installer -PathType Leaf) -and $hasLockFile) {
         $verifyOut = (& $installer -Mode Auto -Action Verify -WorkspaceRoot $ws 2>&1) | Out-String
         $verifyOk = ($LASTEXITCODE -eq 0)
         $summary = ($verifyOut.Trim() -replace '\s+', ' ')

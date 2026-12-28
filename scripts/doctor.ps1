@@ -261,9 +261,18 @@ if ($superpowersFound) {
     Add-Check "Superpowers Suite" $true "WARN: Not detected (T1/T2 works; T3/T4 needs install per SUPERPOWERS_MANUAL.md)"
 }
 
-# 9. Lock file present
-$lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
-Add-Check "Lock file" (Test-Path -LiteralPath $lockPath) $lockPath
+# 9. Lock file present (.ai-workspace/ai-sop.lock.json preferred under Team mode, else tools/ai-sop/ai-sop.lock.json)
+$wsSopLockPath = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
+$legacySopLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
+$hasWsSopLock = Test-Path -LiteralPath $wsSopLockPath -PathType Leaf
+$hasLegacySopLock = Test-Path -LiteralPath $legacySopLockPath -PathType Leaf
+$lockPath = if ($hasWsSopLock) { $wsSopLockPath } else { $legacySopLockPath }
+$lockDetail = if ($hasWsSopLock -and $hasLegacySopLock) {
+    "WARN: DUPLICATE_LOCK_FILE: using .ai-workspace/ai-sop.lock.json; remove legacy tools/ai-sop/ai-sop.lock.json to avoid host-repo lock drift"
+} else {
+    $lockPath
+}
+Add-Check "Lock file" ($hasWsSopLock -or $hasLegacySopLock) $lockDetail
 
 # 10. Harness capability (if script available)
 $capScript = Join-Path $SopRoot "scripts/harness-capability.ps1"
@@ -491,7 +500,11 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     $stackLockStatus = Test-AiSopStackLockCompliance -WorkspaceRoot $WorkspaceRoot
     if ($stackLockStatus.HasLock) {
         $lockDetail = $stackLockStatus.Detail
-        if ($stackLockStatus.Pass -and $isTeamMode -and (Get-Command Test-AiSopIsLocalStackSourceUrl -ErrorAction SilentlyContinue) -and (Test-AiSopIsLocalStackSourceUrl -SourceUrl $stackLockStatus.SourceUrl)) {
+        $wsStackLockPath = Join-Path $WorkspaceRoot ".ai-workspace/ai-stack.lock.json"
+        $legacyStackLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-stack.lock.json"
+        if ($stackLockStatus.Pass -and (Test-Path -LiteralPath $wsStackLockPath -PathType Leaf) -and (Test-Path -LiteralPath $legacyStackLockPath -PathType Leaf)) {
+            $lockDetail = "WARN: DUPLICATE_LOCK_FILE: using .ai-workspace/ai-stack.lock.json; remove legacy tools/ai-sop/ai-stack.lock.json to avoid host-repo lock drift ($lockDetail)"
+        } elseif ($stackLockStatus.Pass -and $isTeamMode -and (Get-Command Test-AiSopIsLocalStackSourceUrl -ErrorAction SilentlyContinue) -and (Test-AiSopIsLocalStackSourceUrl -SourceUrl $stackLockStatus.SourceUrl)) {
             $lockDetail = "WARN: STACK_LOCK_LOCAL_SOURCE: ai-stack.lock.json points to local path '$($stackLockStatus.SourceUrl)' under Team mode; switch origin to a shared Git remote URL so other machines can restore .ai-stack"
         }
         Add-Check "Stack Lock" $stackLockStatus.Pass $lockDetail

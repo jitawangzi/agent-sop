@@ -1,7 +1,7 @@
 #requires -Version 7.0
 
 # Shared L2 stack contract helpers:
-#   1. tools/ai-sop/ai-stack.lock.json read / write / validate / restore
+#   1. ai-stack.lock.json read / write / validate / restore (.ai-workspace/ai-stack.lock.json preferred under standalone .ai-workspace/.git, else tools/ai-sop/ai-stack.lock.json)
 #   2. .ai-stack/stack.json manifest parsing, requiredSopFeatures matrix & entrypoint resolution
 
 $script:AiSopSupportedStackFeatures = @(
@@ -14,8 +14,34 @@ $script:AiSopSupportedStackFeatures = @(
 )
 
 function Get-AiSopStackLockPath {
-    param([Parameter(Mandatory)][string]$WorkspaceRoot)
-    return (Join-Path $WorkspaceRoot 'tools/ai-sop/ai-stack.lock.json')
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [switch]$ForWrite
+    )
+    $wsLock = Join-Path $WorkspaceRoot '.ai-workspace/ai-stack.lock.json'
+    $legacyLock = Join-Path $WorkspaceRoot 'tools/ai-sop/ai-stack.lock.json'
+    if (Test-Path -LiteralPath $wsLock -PathType Leaf) {
+        return $wsLock
+    }
+    if (Test-Path -LiteralPath $legacyLock -PathType Leaf) {
+        return $legacyLock
+    }
+    if (Test-Path -LiteralPath (Join-Path $WorkspaceRoot '.ai-workspace/.git')) {
+        return $wsLock
+    }
+    return $legacyLock
+}
+
+function Get-AiSopRelativeLockLabel {
+    param(
+        [Parameter(Mandatory)][string]$WorkspaceRoot,
+        [Parameter(Mandatory)][string]$LockPath
+    )
+    try {
+        return [System.IO.Path]::GetRelativePath($WorkspaceRoot, $LockPath).Replace('\', '/')
+    } catch {
+        return $LockPath
+    }
 }
 
 function Read-AiSopStackLock {
@@ -24,6 +50,7 @@ function Read-AiSopStackLock {
     if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
         return $null
     }
+    $lockLabel = Get-AiSopRelativeLockLabel -WorkspaceRoot $WorkspaceRoot -LockPath $lockPath
     $rawText = ''
     try {
         $rawText = [System.IO.File]::ReadAllText($lockPath)
@@ -31,9 +58,10 @@ function Read-AiSopStackLock {
     } catch {
         return [pscustomobject]@{
             Path       = $lockPath
+            Label      = $lockLabel
             Valid      = $false
             ErrorCode  = 'STACK_LOCK_INVALID'
-            Error      = "Failed to parse tools/ai-sop/ai-stack.lock.json: $($_.Exception.Message)"
+            Error      = "Failed to parse ${lockLabel}: $($_.Exception.Message)"
             SourceUrl  = ''
             Commit     = ''
         }
@@ -45,9 +73,10 @@ function Read-AiSopStackLock {
             $msg = if ($schemaErr) { ($schemaErr | Out-String).Trim() } else { 'schema mismatch' }
             return [pscustomobject]@{
                 Path       = $lockPath
+                Label      = $lockLabel
                 Valid      = $false
                 ErrorCode  = 'STACK_LOCK_INVALID'
-                Error      = "tools/ai-sop/ai-stack.lock.json violates ai-stack-lock.schema.json: $msg"
+                Error      = "$lockLabel violates ai-stack-lock.schema.json: $msg"
                 SourceUrl  = if ($obj.PSObject.Properties['sourceUrl']) { [string]$obj.sourceUrl } else { '' }
                 Commit     = if ($obj.PSObject.Properties['commit']) { [string]$obj.commit } else { '' }
             }
@@ -58,15 +87,17 @@ function Read-AiSopStackLock {
     if ([string]::IsNullOrWhiteSpace($url) -or $commit -notmatch '^[0-9a-f]{40}$') {
         return [pscustomobject]@{
             Path       = $lockPath
+            Label      = $lockLabel
             Valid      = $false
             ErrorCode  = 'STACK_LOCK_INVALID'
-            Error      = "tools/ai-sop/ai-stack.lock.json must declare non-empty 'sourceUrl' and 40-char lowercase hex 'commit'."
+            Error      = "$lockLabel must declare non-empty 'sourceUrl' and 40-char lowercase hex 'commit'."
             SourceUrl  = $url
             Commit     = $commit
         }
     }
     return [pscustomobject]@{
         Path      = $lockPath
+        Label     = $lockLabel
         Valid     = $true
         ErrorCode = ''
         Error     = ''
@@ -106,10 +137,11 @@ function Write-AiSopStackLock {
     if ([string]::IsNullOrWhiteSpace($originUrl)) {
         return $null
     }
+    $lockPath = Get-AiSopStackLockPath -WorkspaceRoot $WorkspaceRoot -ForWrite
+    $lockLabel = Get-AiSopRelativeLockLabel -WorkspaceRoot $WorkspaceRoot -LockPath $lockPath
     if (Test-AiSopIsLocalStackSourceUrl -SourceUrl $originUrl) {
-        [Console]::Error.WriteLine("[WARN] STACK_LOCK_LOCAL_SOURCE: writing local filesystem path '$originUrl' into tools/ai-sop/ai-stack.lock.json. Other machines/teammates will fail to restore .ai-stack; use a shared remote Git URL before committing to a team repo.")
+        [Console]::Error.WriteLine("[WARN] STACK_LOCK_LOCAL_SOURCE: writing local filesystem path '$originUrl' into $lockLabel. Other machines/teammates will fail to restore .ai-stack; use a shared remote Git URL before committing to a team repo.")
     }
-    $lockPath = Get-AiSopStackLockPath -WorkspaceRoot $WorkspaceRoot
     $lockDir = Split-Path -Parent $lockPath
     if (-not (Test-Path -LiteralPath $lockDir)) {
         [System.IO.Directory]::CreateDirectory($lockDir) | Out-Null
@@ -148,13 +180,14 @@ function Test-AiSopStackLockCompliance {
             SourceUrl = $lock.SourceUrl
         }
     }
+    $lockLabel = if ($lock.PSObject.Properties['Label'] -and -not [string]::IsNullOrWhiteSpace([string]$lock.Label)) { [string]$lock.Label } else { Get-AiSopRelativeLockLabel -WorkspaceRoot $WorkspaceRoot -LockPath $lock.Path }
     $stackDir = Join-Path $WorkspaceRoot '.ai-stack'
     if (-not (Test-Path -LiteralPath (Join-Path $stackDir '.git'))) {
         return [pscustomobject]@{
             HasLock   = $true
             Pass      = $false
             ErrorCode = 'STACK_MISSING'
-            Detail    = "STACK_MISSING: tools/ai-sop/ai-stack.lock.json requires .ai-stack at $($lock.Commit.Substring(0,7)) ($($lock.SourceUrl)); run './ai-sop.ps1 Install' or './ai-sop.ps1 InitHost -Stack $($lock.SourceUrl)'."
+            Detail    = "STACK_MISSING: $lockLabel requires .ai-stack at $($lock.Commit.Substring(0,7)) ($($lock.SourceUrl)); run './ai-sop.ps1 Install' or './ai-sop.ps1 InitHost -Stack $($lock.SourceUrl)'."
             Commit    = $lock.Commit
             SourceUrl = $lock.SourceUrl
         }
@@ -175,7 +208,7 @@ function Test-AiSopStackLockCompliance {
             HasLock   = $true
             Pass      = $false
             ErrorCode = 'STACK_LOCK_MISMATCH'
-            Detail    = "STACK_LOCK_MISMATCH: .ai-stack HEAD=$($actualHead.Substring(0,7)) differs from tools/ai-sop/ai-stack.lock.json ($($lock.Commit.Substring(0,7))); run './ai-sop.ps1 Install' (to match lock) or './ai-sop.ps1 SyncStack' (to update lock)."
+            Detail    = "STACK_LOCK_MISMATCH: .ai-stack HEAD=$($actualHead.Substring(0,7)) differs from $lockLabel ($($lock.Commit.Substring(0,7))); run './ai-sop.ps1 Install' (to match lock) or './ai-sop.ps1 SyncStack' (to update lock)."
             Commit    = $lock.Commit
             SourceUrl = $lock.SourceUrl
         }
@@ -277,7 +310,8 @@ function Restore-AiSopStackFromLock {
             }
             $urlCmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
             if (-not (& $normGitUrl $existingOrigin).Equals((& $normGitUrl $lock.SourceUrl), $urlCmp)) {
-                throw "STACK_ORIGIN_MISMATCH: .ai-stack origin '$existingOrigin' differs from tools/ai-sop/ai-stack.lock.json sourceUrl '$($lock.SourceUrl)'; re-run './ai-sop.ps1 InitHost -Stack $($lock.SourceUrl) -Force' to switch stack repository."
+                $lockLabel = if ($lock.PSObject.Properties['Label'] -and -not [string]::IsNullOrWhiteSpace([string]$lock.Label)) { [string]$lock.Label } else { Get-AiSopRelativeLockLabel -WorkspaceRoot $WorkspaceRoot -LockPath $lock.Path }
+                throw "STACK_ORIGIN_MISMATCH: .ai-stack origin '$existingOrigin' differs from $lockLabel sourceUrl '$($lock.SourceUrl)'; re-run './ai-sop.ps1 InitHost -Stack $($lock.SourceUrl) -Force' to switch stack repository."
             }
         }
         Write-Host "Aligning .ai-stack to locked commit $($lock.Commit.Substring(0,7))..." -ForegroundColor Cyan

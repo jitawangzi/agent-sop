@@ -1775,6 +1775,100 @@ exit 0
     $legacySoloDocOut = (& pwsh -NoProfile -File (Join-Path $wsLegacySoloConflict '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $legacySoloDocOut -match 'VCS delivery policy' -and $legacySoloDocOut -match '\.ai-workspace/specs/\.git') "Doctor must fail VCS delivery policy when Solo mode coexists with legacy .ai-workspace/specs/.git: $legacySoloDocOut"
 
+    # Workspace-hosted locks (.ai-workspace/ai-sop.lock.json & ai-stack.lock.json) + SyncSop E2E
+    $sopSyncRemote = Join-Path $TestRoot 'sop-sync-remote'
+    [System.IO.Directory]::CreateDirectory($sopSyncRemote) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $sopSyncRemote $sub) -Recurse
+    }
+    & git -C $sopSyncRemote init -b main 2>&1 | Out-Null
+    & git -C $sopSyncRemote config user.email 'test@example.com' 2>&1 | Out-Null
+    & git -C $sopSyncRemote config user.name 'Test' 2>&1 | Out-Null
+    & git -C $sopSyncRemote add -A 2>&1 | Out-Null
+    & git -C $sopSyncRemote commit -m 'sop v1' 2>&1 | Out-Null
+    $sopV1Sha = ((& git -C $sopSyncRemote rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-True ($sopV1Sha -match '^[0-9a-f]{40}$') "Failed to create sop-sync-remote v1 commit"
+
+    # Create a v2 commit in sop-sync-remote (touching a non-manifest doc file to advance HEAD cleanly)
+    Write-Utf8Lf (Join-Path $sopSyncRemote 'SYNC_MARKER.txt') "v2`n"
+    & git -C $sopSyncRemote add SYNC_MARKER.txt 2>&1 | Out-Null
+    & git -C $sopSyncRemote commit -m 'sop v2' 2>&1 | Out-Null
+    $sopV2Sha = ((& git -C $sopSyncRemote rev-parse HEAD 2>$null) | Out-String).Trim()
+    Assert-True ($sopV2Sha -match '^[0-9a-f]{40}$' -and $sopV2Sha -cne $sopV1Sha) "Failed to create sop-sync-remote v2 commit"
+
+    # Team host workspace with standalone .ai-workspace/.git and .ai-specs/.git
+    $wsTeamWsLock = Join-Path $TestRoot 'ws-team-ws-lock'
+    [System.IO.Directory]::CreateDirectory($wsTeamWsLock) | Out-Null
+    & git -C $wsTeamWsLock init -b main 2>&1 | Out-Null
+    & git -C $wsTeamWsLock config user.email 'test@example.com' 2>&1 | Out-Null
+    & git -C $wsTeamWsLock config user.name 'Test' 2>&1 | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsTeamWsLock '.ai-workspace')) | Out-Null
+    & git -C (Join-Path $wsTeamWsLock '.ai-workspace') init -b main 2>&1 | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsTeamWsLock '.ai-specs')) | Out-Null
+    & git -C (Join-Path $wsTeamWsLock '.ai-specs') init -b main 2>&1 | Out-Null
+    & git clone --quiet $sopSyncRemote (Join-Path $wsTeamWsLock '.ai-sop') 2>&1 | Out-Null
+    & git -C (Join-Path $wsTeamWsLock '.ai-sop') checkout --quiet $sopV1Sha 2>&1 | Out-Null
+
+    $wsBootInstallOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Auto -Action Install -WorkspaceRoot $wsTeamWsLock -OutputFormat Json 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Team workspace Install with standalone .ai-workspace/.git must succeed: $wsBootInstallOut"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') -PathType Leaf) "Team workspace Install must auto-bootstrap .ai-workspace/ai-sop.lock.json"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -PathType Leaf)) "Team workspace Install must NOT create legacy tools/ai-sop/ai-sop.lock.json"
+
+    $wsInitStackOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Team 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Team InitHost with .ai-workspace locks must succeed: $wsInitStackOut"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-stack.lock.json') -PathType Leaf) "Team InitHost must write .ai-workspace/ai-stack.lock.json"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-stack.lock.json') -PathType Leaf)) "Team InitHost must NOT write legacy tools/ai-sop/ai-stack.lock.json"
+
+    $wsCheckOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') Check 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "ai-sop.ps1 Check must pass with locks under .ai-workspace/: $wsCheckOut"
+
+    # Fresh checkout bootstrap with ONLY .ai-workspace/ai-sop.lock.json and .ai-workspace/ai-stack.lock.json (no .ai-sop, no .ai-stack, no tools/ai-sop/*.lock.json)
+    $wsFreshWsLock = Join-Path $TestRoot 'ws-fresh-ws-lock'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshWsLock 'tools/ai-sop')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsFreshWsLock '.ai-workspace')) | Out-Null
+    & git -C $wsFreshWsLock init -b main 2>&1 | Out-Null
+    & git -C (Join-Path $wsFreshWsLock '.ai-workspace') init -b main 2>&1 | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'distribution/templates/tools/install-ai-sop.ps1') -Destination (Join-Path $wsFreshWsLock 'tools/ai-sop/install-ai-sop.ps1')
+    Copy-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') -Destination (Join-Path $wsFreshWsLock '.ai-workspace/ai-sop.lock.json')
+    Copy-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-stack.lock.json') -Destination (Join-Path $wsFreshWsLock '.ai-workspace/ai-stack.lock.json')
+    $wsFreshBootOut = (& pwsh -NoProfile -File (Join-Path $wsFreshWsLock 'tools/ai-sop/install-ai-sop.ps1') -Mode Auto -Action Install -WorkspaceRoot $wsFreshWsLock -OutputFormat Json 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "Fresh checkout Install with .ai-workspace locks only must restore .ai-sop and .ai-stack: $wsFreshBootOut"
+    Assert-Equal (((& git -C (Join-Path $wsFreshWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV1Sha "Fresh checkout must restore .ai-sop to locked v1 commit"
+    Assert-Equal (((& git -C (Join-Path $wsFreshWsLock '.ai-stack') rev-parse HEAD 2>$null) | Out-String).Trim()) $v1Sha "Fresh checkout must restore .ai-stack to locked v1 commit"
+
+    # SyncSop: dirty .ai-sop must fail closed with SOP_DIRTY
+    Write-Utf8Lf (Join-Path $wsTeamWsLock '.ai-sop/dirty-temp.txt') "dirty`n"
+    try {
+        $dirtySyncSopOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop 2>&1) | Out-String
+        Assert-True ($LASTEXITCODE -ne 0 -and $dirtySyncSopOut -match 'SOP_DIRTY') "SyncSop must fail closed with SOP_DIRTY when .ai-sop is dirty: $dirtySyncSopOut"
+    } finally {
+        Remove-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-sop/dirty-temp.txt') -Force -ErrorAction SilentlyContinue
+    }
+
+    # SyncSop: bad -SopRef must fail and roll back cleanly without mutating lock or HEAD
+    $lockBeforeBadSync = [System.IO.File]::ReadAllText((Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json'))
+    $badSyncSopOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef 'nonexistent-ref-xyz' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0) "SyncSop with invalid -SopRef must fail: $badSyncSopOut"
+    Assert-Equal (((& git -C (Join-Path $wsTeamWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV1Sha "Failed SyncSop must preserve original .ai-sop HEAD"
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json'))) $lockBeforeBadSync "Failed SyncSop must preserve .ai-workspace/ai-sop.lock.json"
+
+    # SyncSop: default detached HEAD upgrade advances .ai-sop to origin/main (v2), updates .ai-workspace/ai-sop.lock.json, keeps tools/ai-sop/ free of lock files
+    $syncSopOkOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop 2>&1) | Out-String
+    Assert-Equal $LASTEXITCODE 0 "SyncSop must upgrade detached .ai-sop to origin/main v2 and pass Doctor: $syncSopOkOut"
+    Assert-Equal (((& git -C (Join-Path $wsTeamWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV2Sha "SyncSop must advance .ai-sop HEAD to v2"
+    $wsLockAfterSync = Get-Content -Raw -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') | ConvertFrom-Json
+    Assert-Equal $wsLockAfterSync.commit $sopV2Sha "SyncSop must update .ai-workspace/ai-sop.lock.json commit to v2"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -PathType Leaf)) "SyncSop must NOT create legacy tools/ai-sop/ai-sop.lock.json"
+
+    # Doctor DUPLICATE_LOCK_FILE warning when both .ai-workspace/ai-sop.lock.json and tools/ai-sop/ai-sop.lock.json exist
+    Copy-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') -Destination (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json')
+    try {
+        $dupDocOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+        Assert-True ($LASTEXITCODE -eq 0 -and $dupDocOut -match 'DUPLICATE_LOCK_FILE') "Doctor must emit DUPLICATE_LOCK_FILE WARN when both workspace and legacy locks exist: $dupDocOut"
+    } finally {
+        Remove-Item -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -Force -ErrorAction SilentlyContinue
+    }
+
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {
     foreach ($v in $EnvVarsToRestore) {

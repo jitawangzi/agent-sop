@@ -214,21 +214,21 @@ Agent-SOP 预置了高度分工的领域专家智能体（Subagents），在不�
 
 Agent-SOP 对宿主工程是**零破坏、无侵入**的，直接支持 Java, Go, C++, Python, Rust, Web 前端等任意工程：
 
-#### 选项 A：Git 仓库引入（推荐）
+#### 选项 A：独立克隆引入（推荐，业务仓零 submodule 耦合）
+```powershell
+# 在你的项目根目录下（多 worktree / Team 模式下推荐配合独立 .ai-workspace 仓托管锁文件）：
+git clone https://github.com/jitawangzi/agent-sop.git .ai-sop
+pwsh -NoProfile -File ./.ai-sop/distribution/bootstrap/install-ai-sop.ps1 -Mode Auto -Action Install
+```
+
+#### 选项 B：Git Submodule 引入（Solo 或单分支仓库可选）
 ```bash
 # 在你的项目根目录下：
 git submodule add https://github.com/jitawangzi/agent-sop.git .ai-sop
 pwsh -NoProfile -File ./.ai-sop/distribution/bootstrap/install-ai-sop.ps1 -Mode Auto -Action Install
 ```
 
-#### 选项 B：SVN 或非 Git 仓库引入
-```powershell
-# 在你的项目根目录下：
-git clone https://github.com/jitawangzi/agent-sop.git .ai-sop
-pwsh -NoProfile -File ./.ai-sop/distribution/bootstrap/install-ai-sop.ps1 -Mode Auto -Action Install
-```
-
-> **自动生成**：安装器会在项目根目录自动生成统一入口脚本 `ai-sop.ps1`、多端 IDE/CLI 挂载配置（`.agents/`、`.claude/`、`.codex/`、`.cursor/`、`.github/`、`.pi/`）以及版本锁定文件 `tools/ai-sop/ai-sop.lock.json`。
+> **自动生成**：安装器会在项目根目录自动生成统一入口脚本 `ai-sop.ps1`、多端 IDE/CLI 挂载配置（`.agents/`、`.claude/`、`.codex/`、`.cursor/`、`.github/`、`.pi/`）以及版本锁定文件（当存在独立 `.ai-workspace/.git` 仓时默认写入 `.ai-workspace/ai-sop.lock.json`，避免污染业务分支；否则写入 `tools/ai-sop/ai-sop.lock.json`）。
 
 ### 2. 初始化三层项目骨架与日常运维
 
@@ -241,6 +241,9 @@ pwsh -NoProfile -File ./ai-sop.ps1 Doctor
 
 # 仓库完整性基线巡检（JSON Schema / 跨文档链接 / context-meta 锚点 / Verify）：
 pwsh -NoProfile -File ./ai-sop.ps1 Check
+
+# 更新 L1 通用流程引擎（.ai-sop）、更新锁文件并刷新全部投影（失败自动回滚）：
+pwsh -NoProfile -File ./ai-sop.ps1 SyncSop
 
 # 更新 L2 技术栈规则包并刷新三层 Skill/Agent 投影：
 pwsh -NoProfile -File ./ai-sop.ps1 SyncStack

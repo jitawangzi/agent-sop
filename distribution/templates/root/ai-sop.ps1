@@ -9,17 +9,19 @@
 #   pwsh -NoProfile -File ./ai-sop.ps1 Verify            # read-only verification
 #   pwsh -NoProfile -File ./ai-sop.ps1 Check             # workspace syntax/schema/links/context-meta check
 #   pwsh -NoProfile -File ./ai-sop.ps1 InitHost [-Stack <urlOrPath>] [-StackRef <ref>] [-CollaborationMode Team|Solo] [-Force]
+#   pwsh -NoProfile -File ./ai-sop.ps1 SyncSop [-SopRef <ref>]
 #   pwsh -NoProfile -File ./ai-sop.ps1 SyncStack [-StackRef <ref>]
 #   pwsh -NoProfile -File ./ai-sop.ps1 Status -Feature X # feature gate/phase status
 #
-# New users: run 'Doctor' first (works even before .ai-sop submodule is initialized).
+# New users: run 'Doctor' first (works even before .ai-sop is initialized).
 
 [CmdletBinding()]
 param(
     [Parameter(Position=0)]
-    [ValidateSet("Install", "Doctor", "Update", "Verify", "Check", "InitHost", "SyncStack", "Status", "Task", "Inputs", "Preflight", "Help", "")]
+    [ValidateSet("Install", "Doctor", "Update", "Verify", "Check", "InitHost", "SyncSop", "SyncStack", "Status", "Task", "Inputs", "Preflight", "Help", "")]
     [string]$Action = "Help",
 
+    [string]$SopRef = "",
     [string]$Stack = "",
     [string]$StackRef = "",
     [ValidateSet("Team", "Solo")]
@@ -175,9 +177,11 @@ function Invoke-Doctor {
     $cs = Join-Path $WorkspaceRoot ".claude/settings.json"
     Add-Check "Hook injected" ((Test-Path -LiteralPath $ah) -or (Test-Path -LiteralPath $cs)) ".agents/hooks.json or .claude/settings.json"
 
-    # Lock file
-    $lock = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
-    Add-Check "Lock file" (Test-Path -LiteralPath $lock) $lock
+    # Lock file (.ai-workspace/ai-sop.lock.json preferred under Team mode, else tools/ai-sop/ai-sop.lock.json)
+    $wsLock = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
+    $legacyLock = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
+    $lock = if (Test-Path -LiteralPath $wsLock -PathType Leaf) { $wsLock } else { $legacyLock }
+    Add-Check "Lock file" (Test-Path -LiteralPath $lock -PathType Leaf) $lock
 
     # Report
     $pc = @($checks | Where-Object { $_.Pass }).Count
@@ -546,7 +550,8 @@ function Invoke-InitHost {
         if ((Get-Command Write-AiSopStackLock -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $stackDir ".git"))) {
             $writtenLock = Write-AiSopStackLock -WorkspaceRoot $wsPhys -FallbackSourceUrl $Stack
             if ($writtenLock) {
-                Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
+                $relLock = [System.IO.Path]::GetRelativePath($wsPhys, $writtenLock).Replace('\', '/')
+                Write-Host "Updated stack lock: $relLock" -ForegroundColor Cyan
             }
         }
         & $removeDirForce $initStackState.BackupDir
@@ -686,14 +691,16 @@ function Invoke-SyncStack {
     if ($hasStackContract) {
         $writtenLock = Write-AiSopStackLock -WorkspaceRoot $WorkspaceRoot
         if ($writtenLock) {
-            Write-Host "Updated stack lock: tools/ai-sop/ai-stack.lock.json" -ForegroundColor Cyan
+            $relLock = [System.IO.Path]::GetRelativePath($WorkspaceRoot, $writtenLock).Replace('\', '/')
+            Write-Host "Updated stack lock: $relLock" -ForegroundColor Cyan
         }
     }
 
     $postSyncDoctor = Join-Path $sopRoot "scripts/doctor.ps1"
     $wsContextDir = Join-Path $WorkspaceRoot ".ai-workspace/context"
-    $wsLockFile = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
-    if ((Test-Path -LiteralPath $postSyncDoctor -PathType Leaf) -and (Test-Path -LiteralPath $wsContextDir -PathType Container) -and (Test-Path -LiteralPath $wsLockFile -PathType Leaf)) {
+    $hasSopLockFile = (Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json") -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json") -PathType Leaf)
+    if ((Test-Path -LiteralPath $postSyncDoctor -PathType Leaf) -and (Test-Path -LiteralPath $wsContextDir -PathType Container) -and $hasSopLockFile) {
         Write-Host ""
         Write-Host "=== Post-SyncStack self-check ===" -ForegroundColor Cyan
         $global:LASTEXITCODE = 0
@@ -709,6 +716,192 @@ function Invoke-SyncStack {
     exit 0
 }
 
+# --- SyncSop ---
+function Invoke-SyncSop {
+    $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
+    if (-not (Test-Path -LiteralPath (Join-Path $sopRoot ".git"))) {
+        Write-Host "SyncSop failed: .ai-sop is not initialized as a Git repository. Run './ai-sop.ps1 Install' first." -ForegroundColor Red
+        exit 1
+    }
+
+    # Verify .ai-sop working tree is clean
+    $porcelain = (& git -C $sopRoot status --porcelain 2>&1) | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "SyncSop failed: unable to inspect .ai-sop git status." -ForegroundColor Red
+        exit 1
+    }
+    if (-not [string]::IsNullOrWhiteSpace($porcelain)) {
+        Write-Host "SOP_DIRTY: .ai-sop has uncommitted changes; clean or discard local edits before SyncSop." -ForegroundColor Red
+        exit 1
+    }
+
+    $gitmodulesPath = Join-Path $WorkspaceRoot ".gitmodules"
+    if ((Test-Path -LiteralPath $gitmodulesPath -PathType Leaf) -and (([System.IO.File]::ReadAllText($gitmodulesPath)) -match '(?m)^\s*path\s*=\s*\.ai-sop\s*$')) {
+        Write-Host "NOTE: .ai-sop is registered as a Git submodule in .gitmodules; updating it will also change the host gitlink. To keep the host repo clean across branches/worktrees, migrate .ai-sop to a gitignored clone and store locks under .ai-workspace/." -ForegroundColor Yellow
+    }
+
+    $coreScript = Join-Path $sopRoot "distribution/install-ai-sop-core.ps1"
+    if (-not (Test-Path -LiteralPath $coreScript -PathType Leaf)) {
+        Write-Host "SyncSop failed: missing .ai-sop/distribution/install-ai-sop-core.ps1." -ForegroundColor Red
+        exit 1
+    }
+    . $coreScript
+
+    $wsPhys = Resolve-PhysicalPathIdentity -Path $WorkspaceRoot
+    $origBranch = ((& git -C $sopRoot symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
+    $origWasAttached = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($origBranch))
+    $origHead = ((& git -C $sopRoot rev-parse HEAD 2>$null) | Out-String).Trim()
+    $lockTargetPath = Resolve-AiSopLockPath -WorkspaceRoot $wsPhys -ForWrite
+    $hadPrevLock = Test-Path -LiteralPath $lockTargetPath -PathType Leaf
+    $prevLockBytes = if ($hadPrevLock) { [System.IO.File]::ReadAllBytes($lockTargetPath) } else { $null }
+    $lockWritten = $false
+    $projectionsTouched = $false
+
+    $rollbackSop = {
+        if (-not [string]::IsNullOrWhiteSpace($origHead)) {
+            Write-Host "Rolling back .ai-sop to pre-sync state ($($origHead.Substring(0, [Math]::Min(7, $origHead.Length))))..." -ForegroundColor Yellow
+            if ($origWasAttached) {
+                & git -C $sopRoot checkout --quiet $origBranch 2>&1 | Out-Null
+                & git -C $sopRoot reset --hard --quiet $origHead 2>&1 | Out-Null
+            } else {
+                & git -C $sopRoot checkout --quiet $origHead 2>&1 | Out-Null
+            }
+        }
+        if ($lockWritten) {
+            if ($hadPrevLock -and $null -ne $prevLockBytes) {
+                [System.IO.File]::WriteAllBytes($lockTargetPath, $prevLockBytes)
+            } elseif (Test-Path -LiteralPath $lockTargetPath -PathType Leaf) {
+                Remove-Item -LiteralPath $lockTargetPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if ($projectionsTouched) {
+            try { Invoke-RefreshThreeLayerProjections } catch {}
+        }
+    }
+
+    # Fetch from remotes when configured
+    $remotes = ((& git -C $sopRoot remote 2>&1) | Out-String).Trim()
+    $hasRemote = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($remotes))
+    if ($hasRemote) {
+        & git -C $sopRoot fetch --all --tags --prune 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "SyncSop failed: git fetch in .ai-sop exited with $LASTEXITCODE." -ForegroundColor Red
+            exit 1
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($SopRef)) {
+        & git -C $sopRoot checkout $SopRef 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "SyncSop failed: git checkout '$SopRef' in .ai-sop exited with $LASTEXITCODE." -ForegroundColor Red
+            & $rollbackSop
+            exit 1
+        }
+        $null = & git -C $sopRoot symbolic-ref -q HEAD 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            $null = & git -C $sopRoot rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                & git -C $sopRoot pull --ff-only 2>&1 | ForEach-Object { Write-Host $_ }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "SyncSop failed: git pull --ff-only in .ai-sop exited with $LASTEXITCODE." -ForegroundColor Red
+                    & $rollbackSop
+                    exit 1
+                }
+            }
+        }
+    } else {
+        $null = & git -C $sopRoot symbolic-ref -q HEAD 2>&1
+        $isAttached = ($LASTEXITCODE -eq 0)
+        if ($isAttached) {
+            $null = & git -C $sopRoot rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                & git -C $sopRoot pull --ff-only 2>&1 | ForEach-Object { Write-Host $_ }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "SyncSop failed: git pull --ff-only in .ai-sop exited with $LASTEXITCODE." -ForegroundColor Red
+                    & $rollbackSop
+                    exit 1
+                }
+            } else {
+                Write-Host "SyncSop: .ai-sop branch has no upstream tracking branch; syncing lock and projections to current HEAD." -ForegroundColor Yellow
+            }
+        } elseif ($hasRemote) {
+            $targetRef = $null
+            $targetSha = $null
+            foreach ($candRef in @('refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master')) {
+                $candSha = ((& git -C $sopRoot rev-parse --verify $candRef 2>$null) | Out-String).Trim()
+                if ($LASTEXITCODE -eq 0 -and $candSha -match '^[0-9a-f]{40}$') {
+                    $targetRef = $candRef -replace '^refs/remotes/', ''
+                    $targetSha = $candSha
+                    break
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($targetSha)) {
+                & git -C $sopRoot checkout --quiet $targetSha 2>&1 | ForEach-Object { Write-Host $_ }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "SyncSop failed: git checkout '$targetSha' ($targetRef) in .ai-sop exited with $LASTEXITCODE." -ForegroundColor Red
+                    & $rollbackSop
+                    exit 1
+                }
+                Write-Host "SyncSop: aligned detached .ai-sop HEAD to $targetRef ($($targetSha.Substring(0,7)))." -ForegroundColor Cyan
+            } else {
+                Write-Host "SyncSop: detached .ai-sop HEAD and no origin/HEAD, origin/main, or origin/master ref found; syncing lock to current HEAD. Pass -SopRef <branch|tag|commit> to target a specific ref." -ForegroundColor Yellow
+            }
+        }
+    }
+
+    $newCoreScript = Join-Path $sopRoot "distribution/install-ai-sop-core.ps1"
+    $newManifestPath = Join-Path $sopRoot "distribution/project-manifest.json"
+    if (-not (Test-Path -LiteralPath $newCoreScript -PathType Leaf) -or -not (Test-Path -LiteralPath $newManifestPath -PathType Leaf)) {
+        Write-Host "SyncSop failed: target .ai-sop commit is missing distribution/install-ai-sop-core.ps1 or distribution/project-manifest.json." -ForegroundColor Red
+        & $rollbackSop
+        exit 1
+    }
+
+    try {
+        . $newCoreScript
+        if (-not (Test-AiSopManifest -Path $newManifestPath)) {
+            throw "AI_SOP_MANIFEST_INVALID: target project-manifest.json failed schema validation."
+        }
+        $writtenLock = Write-AiSopLock -WorkspaceRoot $wsPhys -SopRoot $sopRoot -TargetPath $lockTargetPath
+        $lockWritten = $true
+        $relLock = [System.IO.Path]::GetRelativePath($wsPhys, $writtenLock).Replace('\', '/')
+        $newHead = ((& git -C $sopRoot rev-parse --short HEAD 2>$null) | Out-String).Trim()
+        Write-Host "Updated SOP lock: $relLock ($newHead)" -ForegroundColor Cyan
+
+        $newBootstrap = Join-Path $sopRoot "distribution/bootstrap/install-ai-sop.ps1"
+        if (-not (Test-Path -LiteralPath $newBootstrap -PathType Leaf)) {
+            throw "AI_SOP_BOOTSTRAP_MISSING: $newBootstrap"
+        }
+        $projectionsTouched = $true
+        $global:LASTEXITCODE = 0
+        & pwsh -NoProfile -File $newBootstrap -Mode Auto -Action Install -WorkspaceRoot $wsPhys
+        $instCode = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+        if ($instCode -ne 0) {
+            throw "AI_SOP_SYNC_INSTALL_FAILED: installer exited with $instCode."
+        }
+    } catch {
+        Write-Host "SyncSop failed: $($_.Exception.Message)" -ForegroundColor Red
+        & $rollbackSop
+        exit 1
+    }
+
+    $postSyncDoctor = Join-Path $sopRoot "scripts/doctor.ps1"
+    if (Test-Path -LiteralPath $postSyncDoctor -PathType Leaf) {
+        Write-Host ""
+        Write-Host "=== Post-SyncSop self-check ===" -ForegroundColor Cyan
+        $global:LASTEXITCODE = 0
+        & $postSyncDoctor
+        $syncDocCode = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+        if ($syncDocCode -ne 0) {
+            Write-Host "SyncSop updated .ai-sop, lock, and projections, but Doctor self-check reported failures (exit $syncDocCode)." -ForegroundColor Red
+            exit $syncDocCode
+        }
+    }
+
+    Write-Host "SyncSop completed." -ForegroundColor Green
+    exit 0
+}
+
 # --- Help ---
 function Show-Help {
     Write-Host @"
@@ -718,9 +911,11 @@ Usage:
   pwsh -NoProfile -File ./ai-sop.ps1 <Action> [options]
 
 Actions:
-  Install    Initialize submodule + generate projections + self-check.
+  Install    Initialize .ai-sop + generate projections + self-check.
   InitHost   Initialize host workspace (.ai-specs, context, project-policy.json, .gitignore, optional .ai-stack).
              -Stack <urlOrPath> -StackRef <ref> -CollaborationMode Team|Solo -Force
+  SyncSop    Verify .ai-sop is clean, sync ref/upstream, update ai-sop.lock.json, and refresh projections.
+             -SopRef <ref>
   SyncStack  Verify .ai-stack is clean, sync ref/upstream (detached HEAD safe), and refresh 3-layer projections.
              -StackRef <ref>
   Doctor     Environment self-check (runs even if .ai-sop not initialized).
@@ -811,6 +1006,7 @@ switch ($Action) {
         exit $LASTEXITCODE
     }
     "InitHost" { Invoke-InitHost }
+    "SyncSop" { Invoke-SyncSop }
     "SyncStack" { Invoke-SyncStack }
     "Status" { Invoke-Status -FeatureName $Feature -SpecDir $SpecDirectory }
     "Help" { Show-Help }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ai-sop-lock.schema.json",
   "title": "AI SOP Root Lock",
-  "description": "Version lock kept in the game project root (tools/ai-sop/ai-sop.lock.json). The commit must be a 40-char lowercase SHA already available on the canonical remote (DC-003). All hashes are Git blob bytes (DC-004). No branch/tag/latest allowed.",
+  "description": "Version lock stored in .ai-workspace/ai-sop.lock.json (Team mode with standalone .ai-workspace Git repo, preferred) or tools/ai-sop/ai-sop.lock.json (Solo/legacy fallback). The commit must be a 40-char lowercase SHA already available on the canonical remote (DC-003). All hashes are Git blob bytes (DC-004). No branch/tag/latest allowed.",
   "type": "object",
   "additionalProperties": false,
   "required": [

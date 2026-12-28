@@ -58,89 +58,28 @@ if ($Action -eq "Verify") {
 # 只读 Verify 保留未决现场并报告失败；恢复仅在显式安装时执行。
 Restore-AiSopInstallTransactions -WorkspaceRoot $WorkspaceRoot -ClaudeRoot $SopRoot
 
-# Install path: if lock is missing, auto-bootstrap it from .ai-sop submodule HEAD
-$lockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
-if (-not (Test-Path -LiteralPath $lockPath)) {
-    $headCommit = ""
-    if (Test-Path -LiteralPath (Join-Path $SopRoot ".git")) {
-        $headCommit = Get-AiSopGitHead $SopRoot
-    }
-    if ([string]::IsNullOrWhiteSpace($headCommit) -or $headCommit.Trim().Length -ne 40) {
-        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode -SourceUrl $SourceUrl `
-            -Commit "" -Result "LOCK_MISSING" -ErrorCode "AI_SOP_LOCK_MISSING"
+# Install path: if lock is missing, auto-bootstrap it from .ai-sop HEAD
+# Team workspaces with standalone .ai-workspace/.git store locks in .ai-workspace/ai-sop.lock.json;
+# Solo/legacy workspaces store locks in tools/ai-sop/ai-sop.lock.json.
+$lockPath = Resolve-AiSopLockPath -WorkspaceRoot $WorkspaceRoot
+if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
+    try {
+        $lockPath = Write-AiSopLock -WorkspaceRoot $WorkspaceRoot -SopRoot $SopRoot `
+            -SourceUrl $SourceUrl -Quiet:($OutputFormat -eq "Json")
+    } catch {
+        $errCode = if ($_.Exception.Data['AiSopCode']) { [string]$_.Exception.Data['AiSopCode'] } else { "AI_SOP_LOCK_MISSING" }
+        $errResult = if ($errCode -eq "AI_SOP_SOURCE_URL_REQUIRED") { "SOURCE_URL_REQUIRED" } else { "LOCK_MISSING" }
+        $headCommit = ""
+        if (Test-Path -LiteralPath (Join-Path $SopRoot ".git")) {
+            try { $headCommit = (Get-AiSopGitHead $SopRoot).Trim() } catch { $headCommit = "" }
+        }
+        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
+            -SourceUrl $(if ($errCode -eq "AI_SOP_SOURCE_URL_REQUIRED") { "" } else { $SourceUrl }) `
+            -Commit $(if ($errCode -eq "AI_SOP_SOURCE_URL_REQUIRED") { $headCommit } else { "" }) `
+            -Result $errResult -ErrorCode $errCode -ErrorMessage $_.Exception.Message
         Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
         exit 1
     }
-    $headCommit = $headCommit.Trim()
-        $manifestFile = Join-Path $SopRoot "distribution/project-manifest.json"
-    $resolvedSourceUrl = $SourceUrl
-    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
-        $detectedOrigin = ((& git -C $SopRoot remote get-url origin 2>$null) | Out-String).Trim()
-        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($detectedOrigin)) {
-            $resolvedSourceUrl = $detectedOrigin
-        }
-    }
-    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl) -and (Test-Path -LiteralPath $manifestFile -PathType Leaf)) {
-        try {
-            $manifestMeta = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
-            if ($manifestMeta.PSObject.Properties['sourceUrl'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestMeta.sourceUrl)) {
-                $resolvedSourceUrl = ([string]$manifestMeta.sourceUrl).Trim()
-                if ($OutputFormat -ne "Json") {
-                    [Console]::Error.WriteLine("[WARN] .ai-sop has no 'origin' remote and -SourceUrl was omitted; falling back to project-manifest.json sourceUrl '$resolvedSourceUrl'.")
-                }
-            }
-        } catch {}
-    }
-    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl)) {
-        $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode -SourceUrl "" `
-            -Commit $headCommit -Result "SOURCE_URL_REQUIRED" -ErrorCode "AI_SOP_SOURCE_URL_REQUIRED" `
-            -ErrorMessage "Unable to detect .ai-sop origin remote; pass -SourceUrl explicitly when bootstrapping ai-sop.lock.json."
-        Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
-        exit 1
-    }
-
-    $getLfLockSha = {
-        param([string]$p)
-        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return "" }
-        $normBytes = Get-AiSopNormalizedFileBytes -FilePath $p
-        return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
-    }
-    $manifestSha = & $getLfLockSha $manifestFile
-    $coreFile = Join-Path $SopRoot "distribution/install-ai-sop-core.ps1"
-    $coreSha = & $getLfLockSha $coreFile
-    $bootstrapFile = Join-Path $SopRoot "distribution/bootstrap/install-ai-sop.ps1"
-    $bootstrapSha = & $getLfLockSha $bootstrapFile
-    $certFile = Join-Path $SopRoot "distribution/harness-certification.json"
-    $certSha = & $getLfLockSha $certFile
-
-    $lockDir = Split-Path -Parent $lockPath
-    if (-not (Test-Path -LiteralPath $lockDir)) {
-        New-Item -ItemType Directory -Path $lockDir -Force | Out-Null
-    }
-    $initialLock = [ordered]@{
-        schemaVersion = "1.0"
-        sourceUrl = $resolvedSourceUrl
-        commit = $headCommit
-        manifest = [ordered]@{
-            path = "distribution/project-manifest.json"
-            blobSha256 = $manifestSha
-        }
-        core = [ordered]@{
-            path = "distribution/install-ai-sop-core.ps1"
-            blobSha256 = $coreSha
-        }
-        bootstrap = [ordered]@{
-            path = "distribution/bootstrap/install-ai-sop.ps1"
-            blobSha256 = $bootstrapSha
-        }
-        certification = [ordered]@{
-            path = "distribution/harness-certification.json"
-            blobSha256 = $certSha
-        }
-    }
-    $initialLockJson = (($initialLock | ConvertTo-Json -Depth 10) -replace "`r`n", "`n")
-    if (-not $initialLockJson.EndsWith("`n")) { $initialLockJson += "`n" }
-    [System.IO.File]::WriteAllText($lockPath, $initialLockJson, [System.Text.UTF8Encoding]::new($false))
 }
 $lock = Read-AiSopLock -WorkspaceRoot $WorkspaceRoot
 

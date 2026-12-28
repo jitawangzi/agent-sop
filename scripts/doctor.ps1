@@ -392,26 +392,43 @@ if ($policyErrors.Count -gt 0) {
 }
 
 $vcsPolicy = $effectivePolicy.vcsDeliveryPolicy
-$hasStandaloneSpecsGit = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-specs/.git")
+$specsRelRootForVcs = Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspaceRoot
+$hasDirectSpecsGit = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-specs/.git")
+$hasResolvedSpecsGit = Test-Path -LiteralPath (Join-Path $WorkspaceRoot "$specsRelRootForVcs/.git")
+$hasStandaloneSpecsGit = $hasDirectSpecsGit -or $hasResolvedSpecsGit
+$specsGitLabel = if ($hasDirectSpecsGit) { ".ai-specs/.git" } else { "$specsRelRootForVcs/.git" }
 $hasStandaloneWsGit = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-workspace/.git")
-$isSoloMode = $vcsPolicy.collaborationMode -in @("solo-unreviewed", "Solo")
-$isTeamMode = $vcsPolicy.collaborationMode -in @("team-reviewed", "Team")
-$isSharedSpecs = $vcsPolicy.aiSpecs -in @("shared-repo", "solo-unreviewed")
-$isSharedWs = $vcsPolicy.aiWorkspace -in @("shared-repo", "solo-unreviewed")
-if ($isSoloMode -and $hasStandaloneSpecsGit) {
-    Add-Check "VCS delivery policy" $false "Inconsistent layout: collaborationMode='$($vcsPolicy.collaborationMode)' cannot coexist with standalone .ai-specs/.git"
+$isSoloMode = [string]$vcsPolicy.collaborationMode -cin @("solo-unreviewed", "Solo")
+$isTeamMode = [string]$vcsPolicy.collaborationMode -cin @("team-reviewed", "Team")
+$isSharedSpecs = [string]$vcsPolicy.aiSpecs -cin @("shared-repo", "solo-unreviewed")
+$isSharedWs = [string]$vcsPolicy.aiWorkspace -cin @("shared-repo", "solo-unreviewed")
+$missingTeamRepos = [System.Collections.Generic.List[string]]::new()
+if ($isTeamMode) {
+    if (([string]$vcsPolicy.aiWorkspace -cin @("auto-push", "local-commit-only")) -and -not $hasStandaloneWsGit) {
+        $missingTeamRepos.Add(".ai-workspace/.git (aiWorkspace=$($vcsPolicy.aiWorkspace))")
+    }
+    if (([string]$vcsPolicy.aiSpecs -cin @("auto-push", "local-commit-only")) -and -not $hasStandaloneSpecsGit) {
+        $missingTeamRepos.Add("$specsGitLabel (aiSpecs=$($vcsPolicy.aiSpecs))")
+    }
+}
+if (-not $isSoloMode -and -not $isTeamMode) {
+    Add-Check "VCS delivery policy" $false "Invalid policy: unrecognized collaborationMode='$($vcsPolicy.collaborationMode)'"
+} elseif ($isSoloMode -and $hasStandaloneSpecsGit) {
+    Add-Check "VCS delivery policy" $false "Inconsistent layout: collaborationMode='$($vcsPolicy.collaborationMode)' cannot coexist with standalone $specsGitLabel"
 } elseif ($isSoloMode -and $hasStandaloneWsGit) {
     Add-Check "VCS delivery policy" $false "Inconsistent layout: collaborationMode='$($vcsPolicy.collaborationMode)' cannot coexist with standalone .ai-workspace/.git"
 } elseif ($isSoloMode -and (-not $isSharedSpecs -or -not $isSharedWs)) {
     Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' requires shared-repo/solo-unreviewed for aiWorkspace ('$($vcsPolicy.aiWorkspace)') and aiSpecs ('$($vcsPolicy.aiSpecs)')"
 } elseif ($isSharedSpecs -and $hasStandaloneSpecsGit) {
-    Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiSpecs='$($vcsPolicy.aiSpecs)' cannot coexist with standalone .ai-specs/.git"
+    Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiSpecs='$($vcsPolicy.aiSpecs)' cannot coexist with standalone $specsGitLabel"
 } elseif ($isSharedWs -and $hasStandaloneWsGit) {
     Add-Check "VCS delivery policy" $false "Inconsistent layout: vcsDeliveryPolicy.aiWorkspace='$($vcsPolicy.aiWorkspace)' cannot coexist with standalone .ai-workspace/.git"
 } elseif ($isTeamMode -and $isSharedSpecs) {
     Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' conflicts with aiSpecs='$($vcsPolicy.aiSpecs)'"
 } elseif ($isTeamMode -and $isSharedWs) {
     Add-Check "VCS delivery policy" $false "Inconsistent policy: collaborationMode='$($vcsPolicy.collaborationMode)' conflicts with aiWorkspace='$($vcsPolicy.aiWorkspace)'"
+} elseif ($missingTeamRepos.Count -gt 0) {
+    Add-Check "VCS delivery policy" $true ("WARN: Team mode expects standalone repo(s) not yet initialized: " + ($missingTeamRepos -join ", ") + " (Task Complete will hold back commit/push until initialized)")
 } else {
     Add-Check "VCS delivery policy" $true "mode=$($vcsPolicy.collaborationMode), hostCode=$($vcsPolicy.hostCode), aiWorkspace=$($vcsPolicy.aiWorkspace), aiSpecs=$($vcsPolicy.aiSpecs)"
 }

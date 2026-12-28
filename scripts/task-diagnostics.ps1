@@ -195,9 +195,9 @@ function Write-AiSopVcsDeliveryAdvisory {
         $hasStandaloneWsGit = Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-workspace/.git')
         $specsRelRoot = if (Get-Command Get-AiSopSpecsRelativeRoot -ErrorAction SilentlyContinue) {
             Get-AiSopSpecsRelativeRoot -WorkspaceRoot $WorkspacePath
-        } elseif (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-specs')) {
+        } elseif (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-specs') -PathType Container) {
             '.ai-specs'
-        } elseif (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-workspace/specs')) {
+        } elseif (Test-Path -LiteralPath (Join-Path $WorkspacePath '.ai-workspace/specs') -PathType Container) {
             '.ai-workspace/specs'
         } else {
             '.ai-specs'
@@ -271,6 +271,8 @@ function Write-AiSopVcsDeliveryAdvisory {
                 { $_ -cin @('shared-repo', 'solo-unreviewed') } {
                     if ($isTeamMode) {
                         $notes.Add("policy conflict: collaborationMode=$mode conflicts with $($entry.Name)=$($entry.Safe) (do not commit/push; run Doctor)")
+                    } elseif (-not $isSoloMode) {
+                        $notes.Add("$($entry.Name) held back due to invalid collaborationMode (do not commit/push; run Doctor)")
                     } elseif ($hasStandaloneGit) {
                         $notes.Add("layout conflict: $($entry.Name)=$($entry.Safe) cannot coexist with standalone $repoRelPath (do not commit/push; run Doctor)")
                     } else {

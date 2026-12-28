@@ -1705,12 +1705,18 @@ exit 0
     }
     Assert-Equal $backslashHits.Count 0 ("L1 non-test scripts must not hardcode backslashes inside Join-Path (AST verified): " + ($backslashHits -join ', '))
 
-    # UTF-8 no-BOM guard across all scripts/ and distribution/ PowerShell files (BUG-0011)
+    # UTF-8 no-BOM guard across all scripts/ and distribution/ PowerShell files (BUG-0011; reads only first 3 bytes)
     $bomHits = [System.Collections.Generic.List[string]]::new()
     foreach ($scanDir in @((Join-Path $RepoRoot 'distribution'), (Join-Path $RepoRoot 'scripts'))) {
         Get-ChildItem -LiteralPath $scanDir -Recurse -File -Filter '*.ps1' | ForEach-Object {
-            $rawBytes = [System.IO.File]::ReadAllBytes($_.FullName)
-            if ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF) {
+            $header = [byte[]]::new(3)
+            $fs = [System.IO.File]::OpenRead($_.FullName)
+            try {
+                $readLen = $fs.Read($header, 0, 3)
+            } finally {
+                $fs.Dispose()
+            }
+            if ($readLen -eq 3 -and $header[0] -eq 0xEF -and $header[1] -eq 0xBB -and $header[2] -eq 0xBF) {
                 $bomHits.Add([IO.Path]::GetRelativePath($RepoRoot, $_.FullName).Replace('\', '/'))
             }
         }
@@ -1755,6 +1761,19 @@ exit 0
     Write-Utf8Lf (Join-Path $wsTeamLocalStack 'tools/ai-sop/ai-sop.lock.json') '{"schemaVersion":"1.0"}'
     $teamLocalInitOut = (& pwsh -NoProfile -File (Join-Path $wsTeamLocalStack 'ai-sop.ps1') InitHost -Stack $stackOrigin -StackRef $v1Sha -CollaborationMode Team 2>&1) | Out-String
     Assert-True ($teamLocalInitOut -match 'STACK_LOCK_LOCAL_SOURCE') "Team InitHost/Doctor with local stack source must emit STACK_LOCK_LOCAL_SOURCE warning: $teamLocalInitOut"
+    Assert-True ($teamLocalInitOut -match 'VCS delivery policy\s+WARN: Team mode expects standalone repo\(s\)') "Doctor must warn when Team mode auto-push/local-commit-only targets lack standalone repos: $teamLocalInitOut"
+
+    # Doctor VCS parity: Solo mode with legacy .ai-workspace/specs/.git must FAIL VCS delivery policy
+    $wsLegacySoloConflict = Join-Path $TestRoot 'ws-legacy-solo-git-conflict'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsLegacySoloConflict '.ai-sop')) | Out-Null
+    foreach ($sub in @('scripts', 'schemas', 'distribution', 'skills', 'agents', 'config')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $sub) -Destination (Join-Path $wsLegacySoloConflict ".ai-sop/$sub") -Recurse
+    }
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsLegacySoloConflict '.ai-workspace/context')) | Out-Null
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsLegacySoloConflict '.ai-workspace/specs/.git')) | Out-Null
+    Write-Utf8Lf (Join-Path $wsLegacySoloConflict '.ai-workspace/context/project-policy.json') '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","hostCode":"manual"}}'
+    $legacySoloDocOut = (& pwsh -NoProfile -File (Join-Path $wsLegacySoloConflict '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $legacySoloDocOut -match 'VCS delivery policy' -and $legacySoloDocOut -match '\.ai-workspace/specs/\.git') "Doctor must fail VCS delivery policy when Solo mode coexists with legacy .ai-workspace/specs/.git: $legacySoloDocOut"
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

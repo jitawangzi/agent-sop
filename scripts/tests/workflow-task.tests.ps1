@@ -276,6 +276,57 @@ try {
         [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-workspace/context/project-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed"}}')
         $mergedSoloToTeam = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $mergeWs
         Assert ($mergedSoloToTeam.vcsDeliveryPolicy.collaborationMode -ceq 'team-reviewed' -and $mergedSoloToTeam.vcsDeliveryPolicy.aiWorkspace -ceq 'auto-push' -and $mergedSoloToTeam.vcsDeliveryPolicy.aiSpecs -ceq 'auto-push') "L2 solo-unreviewed -> L3 team-reviewed merge failed to reset aiWorkspace/aiSpecs: $($mergedSoloToTeam.vcsDeliveryPolicy | ConvertTo-Json -Compress)"
+
+        # Audit-936c9529 regressions:
+        # 1) Explicit JSON null, empty/whitespace values, unknown keys, and wrong-cased keys must populate invalidSources and fail safe.
+        $strictWs = Join-Path $root 'vcs-strict-ws'
+        [IO.Directory]::CreateDirectory((Join-Path $strictWs '.ai-stack')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $strictWs '.ai-workspace/context')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $strictWs '.ai-workspace/.git')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $strictWs '.ai-specs/.git')) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $strictWs '.ai-stack/stack-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","hostCode":"auto-push","aiWorkspace":"auto-push","aiSpecs":"auto-push"}}')
+        foreach ($badJson in @(
+            '{"schemaVersion":"1.0","vcsDeliveryPolicy":null}',
+            '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"aiWorkspace":null}}',
+            '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"hostCode":""}}',
+            '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"aiSpecs":"   "}}',
+            '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"ai_workspace":"manual"}}',
+            '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"HOSTCODE":"manual"}}',
+            '{"schemaVersion":"1.0","VCSDELIVERYPOLICY":{"hostCode":"manual"}}'
+        )) {
+            [IO.File]::WriteAllText((Join-Path $strictWs '.ai-workspace/context/project-policy.json'), $badJson)
+            $strictEff = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $strictWs 2>$null
+            Assert (@($strictEff.invalidSources).Count -ge 1) "Expected invalidSources for: $badJson"
+            $strictHint = (Write-AiSopVcsDeliveryAdvisory $strictWs 2>$null) | Out-String
+            Assert ($strictHint -match '^NEXT_VCS_DELIVERY_ADVISORY:' -and $strictHint -notmatch 'commit & push') "Must fail safe for $badJson; got: $strictHint"
+        }
+
+        # 2) Case-sensitive cross-layer mode defaulting: invalid casing in L2/L3 must not be silently mutated.
+        [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-stack/stack-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"solo-unreviewed","aiWorkspace":"SHARED-REPO","aiSpecs":"shared-repo"}}')
+        [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-workspace/context/project-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed"}}')
+        $casePreserve = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $mergeWs
+        Assert ($casePreserve.vcsDeliveryPolicy.aiWorkspace -ceq 'SHARED-REPO' -and $casePreserve.vcsDeliveryPolicy.aiSpecs -ceq 'auto-push') "Case-sensitive merge must preserve invalid L2 casing 'SHARED-REPO' while resetting valid 'shared-repo': $($casePreserve.vcsDeliveryPolicy | ConvertTo-Json -Compress)"
+
+        [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-stack/stack-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"team-reviewed","aiWorkspace":"auto-push","aiSpecs":"auto-push"}}')
+        [IO.File]::WriteAllText((Join-Path $mergeWs '.ai-workspace/context/project-policy.json'), '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"SOLO"}}')
+        $badCaseMode = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $mergeWs
+        Assert ($badCaseMode.vcsDeliveryPolicy.collaborationMode -ceq 'SOLO' -and $badCaseMode.vcsDeliveryPolicy.aiWorkspace -ceq 'auto-push' -and $badCaseMode.vcsDeliveryPolicy.aiSpecs -ceq 'auto-push') "Invalid collaborationMode casing 'SOLO' must not mutate aiWorkspace/aiSpecs: $($badCaseMode.vcsDeliveryPolicy | ConvertTo-Json -Compress)"
+
+        # 3) Invalid collaborationMode must hold back shared-repo/solo-unreviewed targets (never emit 'follows hostCode').
+        [IO.File]::WriteAllText($soloPolicyPath, '{"schemaVersion":"1.0","vcsDeliveryPolicy":{"collaborationMode":"invalid-mode","hostCode":"auto-push","aiWorkspace":"shared-repo","aiSpecs":"solo-unreviewed"}}')
+        $invalidSharedHint = (Write-AiSopVcsDeliveryAdvisory $soloWs) | Out-String
+        Assert ($invalidSharedHint -match 'aiWorkspace held back due to invalid collaborationMode' -and $invalidSharedHint -match 'aiSpecs held back due to invalid collaborationMode' -and $invalidSharedHint -notmatch 'follow[s]? hostCode' -and $invalidSharedHint -notmatch 'commit & push') "Invalid collaborationMode must hold back shared-repo targets: $invalidSharedHint"
+
+        # 4) Broken L2 stack.json / missing entrypoints.policy must record invalidSources and fail safe.
+        $badStackWs = Join-Path $root 'vcs-bad-stack-ws'
+        [IO.Directory]::CreateDirectory((Join-Path $badStackWs '.ai-stack')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $badStackWs '.ai-workspace/.git')) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $badStackWs '.ai-specs/.git')) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $badStackWs '.ai-stack/stack.json'), '{ broken_stack_json')
+        $badStackEff = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $badStackWs 2>$null
+        Assert (@($badStackEff.invalidSources).Count -ge 1) 'Corrupt .ai-stack/stack.json must populate invalidSources'
+        $badStackHint = (Write-AiSopVcsDeliveryAdvisory $badStackWs 2>$null) | Out-String
+        Assert ($badStackHint -match '^NEXT_VCS_DELIVERY_ADVISORY:' -and $badStackHint -notmatch 'commit & push') "Corrupt stack.json must fail safe without commit & push: $badStackHint"
     } finally {
         Remove-Item -LiteralPath $l3PolicyPath -Force -ErrorAction SilentlyContinue
     }

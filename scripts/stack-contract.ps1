@@ -15,8 +15,7 @@ $script:AiSopSupportedStackFeatures = @(
 
 function Get-AiSopStackLockPath {
     param(
-        [Parameter(Mandatory)][string]$WorkspaceRoot,
-        [switch]$ForWrite
+        [Parameter(Mandatory)][string]$WorkspaceRoot
     )
     $wsLock = Join-Path $WorkspaceRoot '.ai-workspace/ai-stack.lock.json'
     $legacyLock = Join-Path $WorkspaceRoot 'tools/ai-sop/ai-stack.lock.json'
@@ -137,7 +136,7 @@ function Write-AiSopStackLock {
     if ([string]::IsNullOrWhiteSpace($originUrl)) {
         return $null
     }
-    $lockPath = Get-AiSopStackLockPath -WorkspaceRoot $WorkspaceRoot -ForWrite
+    $lockPath = Get-AiSopStackLockPath -WorkspaceRoot $WorkspaceRoot
     $lockLabel = Get-AiSopRelativeLockLabel -WorkspaceRoot $WorkspaceRoot -LockPath $lockPath
     if (Test-AiSopIsLocalStackSourceUrl -SourceUrl $originUrl) {
         [Console]::Error.WriteLine("[WARN] STACK_LOCK_LOCAL_SOURCE: writing local filesystem path '$originUrl' into $lockLabel. Other machines/teammates will fail to restore .ai-stack; use a shared remote Git URL before committing to a team repo.")

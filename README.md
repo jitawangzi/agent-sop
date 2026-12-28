@@ -216,7 +216,8 @@ Agent-SOP 对宿主工程是**零破坏、无侵入**的，直接支持 Java, Go
 
 #### 选项 A：独立克隆引入（推荐，业务仓零 submodule 耦合）
 ```powershell
-# 在你的项目根目录下（多 worktree / Team 模式下推荐配合独立 .ai-workspace 仓托管锁文件）：
+# Team 模式（推荐先将独立 .ai-workspace 仓克隆/初始化到项目根目录，使锁自动托管于 .ai-workspace/）：
+git clone <你的 .ai-workspace 仓库URL> .ai-workspace   # 或新项目先: git init .ai-workspace
 git clone https://github.com/jitawangzi/agent-sop.git .ai-sop
 pwsh -NoProfile -File ./.ai-sop/distribution/bootstrap/install-ai-sop.ps1 -Mode Auto -Action Install
 ```
@@ -228,7 +229,7 @@ git submodule add https://github.com/jitawangzi/agent-sop.git .ai-sop
 pwsh -NoProfile -File ./.ai-sop/distribution/bootstrap/install-ai-sop.ps1 -Mode Auto -Action Install
 ```
 
-> **自动生成**：安装器会在项目根目录自动生成统一入口脚本 `ai-sop.ps1`、多端 IDE/CLI 挂载配置（`.agents/`、`.claude/`、`.codex/`、`.cursor/`、`.github/`、`.pi/`）以及版本锁定文件（当存在独立 `.ai-workspace/.git` 仓时默认写入 `.ai-workspace/ai-sop.lock.json`，避免污染业务分支；否则写入 `tools/ai-sop/ai-sop.lock.json`）。
+> **自动生成与迁移**：安装器会在项目根目录自动生成统一入口脚本 `ai-sop.ps1`、多端 IDE/CLI 挂载配置（`.agents/`、`.claude/`、`.codex/`、`.cursor/`、`.github/`、`.pi/`）以及版本锁定文件（当存在独立 `.ai-workspace/.git` 仓时默认写入 `.ai-workspace/ai-sop.lock.json`，避免污染业务分支；否则写入 `tools/ai-sop/ai-sop.lock.json`）。若已有项目从旧布局迁移到 Team 独立 `.ai-workspace` 仓，只需将 `tools/ai-sop/ai-sop.lock.json`（及可选 `ai-stack.lock.json`）移入 `.ai-workspace/` 提交，并在宿主业务仓 `git rm` 移除旧锁即可（`Doctor` 也会在检测到残留/分裂时给出迁移提示）。
 
 ### 2. 初始化三层项目骨架与日常运维
 
@@ -242,7 +243,7 @@ pwsh -NoProfile -File ./ai-sop.ps1 Doctor
 # 仓库完整性基线巡检（JSON Schema / 跨文档链接 / context-meta 锚点 / Verify）：
 pwsh -NoProfile -File ./ai-sop.ps1 Check
 
-# 更新 L1 通用流程引擎（.ai-sop）、更新锁文件并刷新全部投影（失败自动回滚）：
+# 更新 L1 通用流程引擎（.ai-sop）、更新锁文件并刷新全部投影（安装/校验失败自动回滚）：
 pwsh -NoProfile -File ./ai-sop.ps1 SyncSop
 
 # 更新 L2 技术栈规则包并刷新三层 Skill/Agent 投影：

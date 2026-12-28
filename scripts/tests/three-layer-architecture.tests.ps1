@@ -1860,14 +1860,95 @@ exit 0
     Assert-Equal $wsLockAfterSync.commit $sopV2Sha "SyncSop must update .ai-workspace/ai-sop.lock.json commit to v2"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -PathType Leaf)) "SyncSop must NOT create legacy tools/ai-sop/ai-sop.lock.json"
 
-    # Doctor DUPLICATE_LOCK_FILE warning when both .ai-workspace/ai-sop.lock.json and tools/ai-sop/ai-sop.lock.json exist
+    # Doctor DUPLICATE_LOCK_FILE + SOP_LOCK_LOCAL_SOURCE + STACK_LOCK_LOCAL_SOURCE composite warnings (must not swallow each other)
     Copy-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') -Destination (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json')
+    Copy-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-stack.lock.json') -Destination (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-stack.lock.json')
     try {
         $dupDocOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
-        Assert-True ($LASTEXITCODE -eq 0 -and $dupDocOut -match 'DUPLICATE_LOCK_FILE') "Doctor must emit DUPLICATE_LOCK_FILE WARN when both workspace and legacy locks exist: $dupDocOut"
+        Assert-True ($LASTEXITCODE -eq 0 -and $dupDocOut -match 'DUPLICATE_LOCK_FILE' -and $dupDocOut -match 'SOP_LOCK_LOCAL_SOURCE' -and $dupDocOut -match 'STACK_LOCK_LOCAL_SOURCE') "Doctor must emit DUPLICATE_LOCK_FILE together with SOP_LOCK_LOCAL_SOURCE and STACK_LOCK_LOCAL_SOURCE: $dupDocOut"
     } finally {
         Remove-Item -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-stack.lock.json') -Force -ErrorAction SilentlyContinue
     }
+
+    # Doctor TEAM_LOCK_IN_HOST_REPO + SPLIT_LOCK_LOCATION when .ai-workspace/.git exists under Team mode while ai-sop.lock.json remains in tools/ai-sop/
+    Move-Item -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') -Destination (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json')
+    try {
+        $splitDocOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock '.ai-sop/scripts/doctor.ps1') 2>&1) | Out-String
+        Assert-True ($LASTEXITCODE -eq 0 -and $splitDocOut -match 'TEAM_LOCK_IN_HOST_REPO' -and $splitDocOut -match 'SPLIT_LOCK_LOCATION') "Doctor must emit TEAM_LOCK_IN_HOST_REPO and SPLIT_LOCK_LOCATION when Team workspace locks are split across tools/ai-sop/ and .ai-workspace/: $splitDocOut"
+    } finally {
+        Move-Item -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -Destination (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json')
+    }
+
+    # SyncSop: reject option-injection -SopRef starting with '-'
+    $optRefOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef '--help' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $optRefOut -match 'SOP_REF_INVALID') "SyncSop must reject -SopRef starting with '-': $optRefOut"
+    Assert-Equal (((& git -C (Join-Path $wsTeamWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV2Sha "Rejected -SopRef must not alter .ai-sop HEAD"
+
+    # SyncSop: mid-flight install failure (broken target projection hash after lock write) must roll back .ai-sop HEAD, lock file, and projections
+    & git -C $sopSyncRemote checkout -b bad-projection-branch $sopV2Sha 2>&1 | Out-Null
+    Write-Utf8Lf (Join-Path $sopSyncRemote 'distribution/templates/root/CLAUDE.md') "tampered template that mismatches project-manifest hash`n"
+    & git -C $sopSyncRemote add 'distribution/templates/root/CLAUDE.md' 2>&1 | Out-Null
+    & git -C $sopSyncRemote commit -m 'bad projection template hash' 2>&1 | Out-Null
+    $sopBadProjSha = ((& git -C $sopSyncRemote rev-parse HEAD 2>$null) | Out-String).Trim()
+    & git -C $sopSyncRemote checkout --quiet main 2>&1 | Out-Null
+
+    $lockBeforeMidFail = [System.IO.File]::ReadAllText((Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json'))
+    $claudeMdBeforeMidFail = [System.IO.File]::ReadAllText((Join-Path $wsTeamWsLock 'CLAUDE.md'))
+    $midFailOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef $sopBadProjSha 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $midFailOut -match 'AI_SOP_SYNC_INSTALL_FAILED') "SyncSop must fail when target commit fails installer verify: $midFailOut"
+    Assert-Equal (((& git -C (Join-Path $wsTeamWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV2Sha "Mid-flight failed SyncSop must roll back .ai-sop HEAD to v2"
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json'))) $lockBeforeMidFail "Mid-flight failed SyncSop must roll back .ai-workspace/ai-sop.lock.json"
+    Assert-Equal ([System.IO.File]::ReadAllText((Join-Path $wsTeamWsLock 'CLAUDE.md'))) $claudeMdBeforeMidFail "Mid-flight failed SyncSop must restore original CLAUDE.md projection"
+
+    # SyncSop: refuse downgrade of workspace-hosted lock to an older .ai-sop commit lacking Resolve-AiSopLockPath
+    & git -C $sopSyncRemote checkout -b legacy-no-ws-lock $sopV1Sha 2>&1 | Out-Null
+    $oldCoreContent = ([System.IO.File]::ReadAllText((Join-Path $sopSyncRemote 'distribution/install-ai-sop-core.ps1'))) -replace 'Resolve-AiSopLockPath', 'LegacyRemovedLockPath'
+    Write-Utf8Lf (Join-Path $sopSyncRemote 'distribution/install-ai-sop-core.ps1') $oldCoreContent
+    & git -C $sopSyncRemote add 'distribution/install-ai-sop-core.ps1' 2>&1 | Out-Null
+    & git -C $sopSyncRemote commit -m 'simulate legacy sop without workspace lock support' 2>&1 | Out-Null
+    $sopLegacyNoWsSha = ((& git -C $sopSyncRemote rev-parse HEAD 2>$null) | Out-String).Trim()
+    & git -C $sopSyncRemote checkout --quiet main 2>&1 | Out-Null
+
+    $downgradeOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef $sopLegacyNoWsSha 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $downgradeOut -match 'AI_SOP_TARGET_NO_WORKSPACE_LOCK') "SyncSop must refuse downgrade to commit lacking workspace lock support: $downgradeOut"
+    Assert-Equal (((& git -C (Join-Path $wsTeamWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV2Sha "Refused downgrade must roll back .ai-sop HEAD to v2"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -PathType Leaf)) "Refused downgrade must NOT create tools/ai-sop/ai-sop.lock.json"
+
+    # SyncSop: preserve custom sourceUrl from existing lock when .ai-sop has no origin remote
+    $customMirrorUrl = 'https://mirror.example.internal/custom/agent-sop.git'
+    $origOriginUrl = ((& git -C (Join-Path $wsTeamWsLock '.ai-sop') remote get-url origin 2>$null) | Out-String).Trim()
+    $customLockObj = Get-Content -Raw -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') | ConvertFrom-Json
+    $customLockObj.sourceUrl = $customMirrorUrl
+    Write-Utf8Lf (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') (($customLockObj | ConvertTo-Json -Depth 10) + "`n")
+    & git -C (Join-Path $wsTeamWsLock '.ai-sop') remote remove origin 2>&1 | Out-Null
+    try {
+        $preserveUrlOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef $sopV1Sha 2>&1) | Out-String
+        Assert-Equal $LASTEXITCODE 0 "Offline SyncSop without origin remote must succeed: $preserveUrlOut"
+        $afterPreserveLock = Get-Content -Raw -LiteralPath (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json') | ConvertFrom-Json
+        Assert-Equal $afterPreserveLock.sourceUrl $customMirrorUrl "SyncSop without origin remote must preserve existing lock sourceUrl instead of overwriting from project-manifest.json"
+        Assert-Equal $afterPreserveLock.commit $sopV1Sha "Offline SyncSop must update lock commit to v1"
+    } finally {
+        & git -C (Join-Path $wsTeamWsLock '.ai-sop') remote add origin $origOriginUrl 2>&1 | Out-Null
+    }
+
+    # Write-AiSopLock atomic guard: missing required component must throw without corrupting existing lock file
+    . (Join-Path $RepoRoot 'distribution/install-ai-sop-core.ps1')
+    $wsAtomicLock = Join-Path $TestRoot 'ws-atomic-lock'
+    [System.IO.Directory]::CreateDirectory((Join-Path $wsAtomicLock '.ai-workspace')) | Out-Null
+    & git -C (Join-Path $wsAtomicLock '.ai-workspace') init -b main 2>&1 | Out-Null
+    & git clone --quiet $sopSyncRemote (Join-Path $wsAtomicLock '.ai-sop') 2>&1 | Out-Null
+    $origAtomicPath = Write-AiSopLock -WorkspaceRoot $wsAtomicLock -SopRoot (Join-Path $wsAtomicLock '.ai-sop') -Quiet
+    $origAtomicContent = [System.IO.File]::ReadAllText($origAtomicPath)
+    Remove-Item -LiteralPath (Join-Path $wsAtomicLock '.ai-sop/distribution/harness-certification.json') -Force
+    $atomicThrew = $false
+    try {
+        [void](Write-AiSopLock -WorkspaceRoot $wsAtomicLock -SopRoot (Join-Path $wsAtomicLock '.ai-sop') -Quiet)
+    } catch {
+        $atomicThrew = ($_.Exception.Data['AiSopCode'] -ceq 'AI_SOP_LOCK_COMPONENT_MISSING')
+    }
+    Assert-True $atomicThrew "Write-AiSopLock must fail closed with AI_SOP_LOCK_COMPONENT_MISSING when a locked component is missing"
+    Assert-Equal ([System.IO.File]::ReadAllText($origAtomicPath)) $origAtomicContent "Failed Write-AiSopLock must leave existing lock file intact"
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

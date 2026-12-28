@@ -99,6 +99,9 @@ function Get-AiSopDeploymentWarnings {
             "DEPLOYMENT_CHECK_UNAVAILABLE: directory projection check failed: $($_.Exception.Message)"
         }
     }
+    # Keep lock lookup within the physical workspace boundary: when .ai-workspace is mounted via an
+    # external symlink/junction (flagged by Doctor as EXTERNAL_LINK_MOUNT), Resolve-AiSopWorkspaceChild
+    # fails closed and diagnostics fall back safely to tools/ai-sop/ai-sop.lock.json if present.
     $wsLockPath = $null
     try { $wsLockPath = Resolve-AiSopWorkspaceChild $WorkspacePath '.ai-workspace/ai-sop.lock.json' } catch { $wsLockPath = $null }
     $legacyLockPath = Resolve-AiSopWorkspaceChild $WorkspacePath 'tools/ai-sop/ai-sop.lock.json'

@@ -2,7 +2,7 @@
 
 > 面向：维护这套 AI SOP 的人（架构演进、工具适配、问题排查）
 > 不面向：日常用 SOP 干活的开发者——见《AI SOP 使用指南》
-> 真源位置：`.ai-sop/`（Git submodule，远程 agent-sop）
+> 真源位置：`.ai-sop/`（远程 agent-sop，推荐 gitignored 独立受控克隆，也兼容 Git submodule）
 
 ---
 
@@ -138,15 +138,15 @@ Installer 执行时先清空并完整投影通用底座 L1 `.ai-sop/skills/`（�
 
 **价值**：fresh clone + Install = 确定版本 + 一致投影，跨机跨人可复现；Verify 主动报告漂移。
 
-### 决策8：Git submodule + SVN 共存（为什么不用单一 VCS）
+### 决策8：Git + SVN 混合共存（为什么不用单一 VCS）
 
 **问题**：部分团队业务代码使用 SVN 作为共享正式版本控制；SOP 则是持续优化的工程治理资产，需要用 Git 跟踪并推送到远程。两者不能合并（SVN 是团队正式业务代码、Git 是治理资产），且 SOP 不应直接混入业务 SVN 仓库。
 
 **为什么这么设计**：
-- 根目录：SVN 工作副本（业务代码）+ 根 Git（跟踪 SOP 相关 + `.ai-workspace` + gitlink + lock）。
-- `.ai-sop`：Git submodule（远程 agent-sop）。
-- 根 `.gitignore`：ignore 全部业务代码，根 Git 只管 SOP。
-- installer Git 模式用 submodule update，SVN 模式用独立 clone+rename（不创建 svn:externals，不 vendor 完整 SOP）。
+- 根目录：SVN 工作副本（业务代码）+ 独立治理层（历史上可用根 Git 叠加层管理 SOP/gitlink，现代三层布局推荐直接将 `.ai-sop` / `.ai-stack` 作为 gitignored 独立受控克隆，并将锁托管于独立 `.ai-workspace` 仓）。
+- `.ai-sop`：独立受控克隆（推荐）或 Git submodule（兼容历史根 Git 叠加层）。
+- 根 `.gitignore`：ignore 全部业务代码（叠加层场景）或 ignore `.ai-sop/`、`.ai-stack/` 及多端投影（纯 Git 宿主场景）。
+- installer 在非 submodule Git 宿主与 SVN 模式下均采用 lock 锁定的独立克隆还原（不创建 svn:externals，不 vendor 完整 SOP）；已声明 `.ai-sop` submodule 的宿主仍按 DC-016 使用 submodule update。
 
 **为什么 SOP 不进 SVN**：每人 SOP 演进不同，进 SVN 会污染团队仓库；SVN 只版本化 lock + bootstrap（DC-012），安装出的 `.ai-sop` 是 detached 到 lock commit 的独立 Git checkout。
 

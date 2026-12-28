@@ -199,9 +199,9 @@ if (-not $detectedToolchain) {
     Add-Check "Project Toolchain" $true "Generic Codebase"
 }
 
-# 6. .ai-sop submodule initialized (hook-dispatcher.ps1 exists)
+# 6. .ai-sop engine initialized (hook-dispatcher.ps1 exists)
 $dispatcher = Join-Path $SopRoot "scripts/hook-dispatcher.ps1"
-Add-Check "Submodule init" (Test-Path -LiteralPath $dispatcher -PathType Leaf) $dispatcher
+Add-Check "SOP engine" (Test-Path -LiteralPath $dispatcher -PathType Leaf) $dispatcher
 
 # 7. Hook injection status
 $agentsHooks = Join-Path $WorkspaceRoot ".agents/hooks.json"
@@ -262,13 +262,42 @@ if ($superpowersFound) {
 }
 
 # 9. Lock file present (.ai-workspace/ai-sop.lock.json preferred under Team mode, else tools/ai-sop/ai-sop.lock.json)
+$effectivePolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspaceRoot
+$earlyVcsMode = if ($null -ne $effectivePolicy.vcsDeliveryPolicy) { [string]$effectivePolicy.vcsDeliveryPolicy.collaborationMode } else { "" }
+$isTeamModeEarly = $earlyVcsMode -cin @("team-reviewed", "Team")
+$hasStandaloneWsGitEarly = Test-Path -LiteralPath (Join-Path $WorkspaceRoot ".ai-workspace/.git")
+
 $wsSopLockPath = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
 $legacySopLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
 $hasWsSopLock = Test-Path -LiteralPath $wsSopLockPath -PathType Leaf
 $hasLegacySopLock = Test-Path -LiteralPath $legacySopLockPath -PathType Leaf
 $lockPath = if ($hasWsSopLock) { $wsSopLockPath } else { $legacySopLockPath }
-$lockDetail = if ($hasWsSopLock -and $hasLegacySopLock) {
-    "WARN: DUPLICATE_LOCK_FILE: using .ai-workspace/ai-sop.lock.json; remove legacy tools/ai-sop/ai-sop.lock.json to avoid host-repo lock drift"
+$sopLockWarns = [System.Collections.Generic.List[string]]::new()
+if ($hasWsSopLock -and $hasLegacySopLock) {
+    $sopLockWarns.Add("DUPLICATE_LOCK_FILE: using .ai-workspace/ai-sop.lock.json; remove legacy tools/ai-sop/ai-sop.lock.json to avoid host-repo lock drift")
+}
+if ($isTeamModeEarly -and $hasStandaloneWsGitEarly -and -not $hasWsSopLock -and $hasLegacySopLock) {
+    $sopLockWarns.Add("TEAM_LOCK_IN_HOST_REPO: .ai-workspace/.git exists under Team mode, but ai-sop.lock.json is still in tools/ai-sop/ai-sop.lock.json; move it to .ai-workspace/ai-sop.lock.json to avoid host-repo branch conflicts")
+}
+if ($isTeamModeEarly -and ($hasWsSopLock -or $hasLegacySopLock)) {
+    try {
+        $sopLockObj = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+        $sopSourceUrl = if ($sopLockObj.PSObject.Properties['sourceUrl']) { ([string]$sopLockObj.sourceUrl).Trim() } else { "" }
+        $isLocalSopUrl = $false
+        if (-not [string]::IsNullOrWhiteSpace($sopSourceUrl)) {
+            if ($sopSourceUrl -notmatch '^(?i:https?|ssh|git)://' -and $sopSourceUrl -notmatch '^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:') {
+                if ($sopSourceUrl -match '^(?i:file)://' -or $sopSourceUrl -match '^[A-Za-z]:[\\/]' -or $sopSourceUrl.StartsWith('\\') -or $sopSourceUrl.StartsWith('/') -or $sopSourceUrl.StartsWith('./') -or $sopSourceUrl.StartsWith('../') -or $sopSourceUrl.StartsWith('.\') -or $sopSourceUrl.StartsWith('..\')) {
+                    $isLocalSopUrl = $true
+                }
+            }
+        }
+        if ($isLocalSopUrl) {
+            $sopLockWarns.Add("SOP_LOCK_LOCAL_SOURCE: ai-sop.lock.json points to local path '$sopSourceUrl' under Team mode; switch origin to a shared Git remote URL so other machines can restore .ai-sop")
+        }
+    } catch {}
+}
+$lockDetail = if ($sopLockWarns.Count -gt 0) {
+    "WARN: " + ($sopLockWarns -join " | ") + " ($lockPath)"
 } else {
     $lockPath
 }
@@ -299,7 +328,6 @@ if ($hasOverride) {
 # 11. .ai-workspace/context/ exists + requiredContextFiles + freshness check
 $contextDir = Join-Path $WorkspaceRoot ".ai-workspace/context"
 $contextExists = Test-Path -LiteralPath $contextDir -PathType Container
-$effectivePolicy = Get-AiSopEffectiveProjectPolicy -WorkspaceRoot $WorkspaceRoot
 
 if (-not $contextExists) {
     # WARN (exit 0) when uninitialized so fresh Install -> Doctor does not deadlock.
@@ -500,12 +528,29 @@ if (Test-Path -LiteralPath $stackContractScript -PathType Leaf) {
     $stackLockStatus = Test-AiSopStackLockCompliance -WorkspaceRoot $WorkspaceRoot
     if ($stackLockStatus.HasLock) {
         $lockDetail = $stackLockStatus.Detail
-        $wsStackLockPath = Join-Path $WorkspaceRoot ".ai-workspace/ai-stack.lock.json"
-        $legacyStackLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-stack.lock.json"
-        if ($stackLockStatus.Pass -and (Test-Path -LiteralPath $wsStackLockPath -PathType Leaf) -and (Test-Path -LiteralPath $legacyStackLockPath -PathType Leaf)) {
-            $lockDetail = "WARN: DUPLICATE_LOCK_FILE: using .ai-workspace/ai-stack.lock.json; remove legacy tools/ai-sop/ai-stack.lock.json to avoid host-repo lock drift ($lockDetail)"
-        } elseif ($stackLockStatus.Pass -and $isTeamMode -and (Get-Command Test-AiSopIsLocalStackSourceUrl -ErrorAction SilentlyContinue) -and (Test-AiSopIsLocalStackSourceUrl -SourceUrl $stackLockStatus.SourceUrl)) {
-            $lockDetail = "WARN: STACK_LOCK_LOCAL_SOURCE: ai-stack.lock.json points to local path '$($stackLockStatus.SourceUrl)' under Team mode; switch origin to a shared Git remote URL so other machines can restore .ai-stack"
+        if ($stackLockStatus.Pass) {
+            $stackLockWarns = [System.Collections.Generic.List[string]]::new()
+            $wsStackLockPath = Join-Path $WorkspaceRoot ".ai-workspace/ai-stack.lock.json"
+            $legacyStackLockPath = Join-Path $WorkspaceRoot "tools/ai-sop/ai-stack.lock.json"
+            $hasWsStackLock = Test-Path -LiteralPath $wsStackLockPath -PathType Leaf
+            $hasLegacyStackLock = Test-Path -LiteralPath $legacyStackLockPath -PathType Leaf
+            if ($hasWsStackLock -and $hasLegacyStackLock) {
+                $stackLockWarns.Add("DUPLICATE_LOCK_FILE: using .ai-workspace/ai-stack.lock.json; remove legacy tools/ai-sop/ai-stack.lock.json to avoid host-repo lock drift")
+            }
+            if ($isTeamMode -and $hasStandaloneWsGit -and -not $hasWsStackLock -and $hasLegacyStackLock) {
+                $stackLockWarns.Add("TEAM_LOCK_IN_HOST_REPO: .ai-workspace/.git exists under Team mode, but ai-stack.lock.json is still in tools/ai-sop/ai-stack.lock.json; move it to .ai-workspace/ai-stack.lock.json to avoid host-repo branch conflicts")
+            }
+            $effectiveSopInWs = $hasWsSopLock
+            $effectiveStackInWs = $hasWsStackLock
+            if (($hasWsSopLock -or $hasLegacySopLock) -and ($effectiveSopInWs -ne $effectiveStackInWs)) {
+                $stackLockWarns.Add("SPLIT_LOCK_LOCATION: ai-sop.lock.json and ai-stack.lock.json are in different directories (.ai-workspace/ vs tools/ai-sop/); keep both locks together")
+            }
+            if ($isTeamMode -and (Get-Command Test-AiSopIsLocalStackSourceUrl -ErrorAction SilentlyContinue) -and (Test-AiSopIsLocalStackSourceUrl -SourceUrl $stackLockStatus.SourceUrl)) {
+                $stackLockWarns.Add("STACK_LOCK_LOCAL_SOURCE: ai-stack.lock.json points to local path '$($stackLockStatus.SourceUrl)' under Team mode; switch origin to a shared Git remote URL so other machines can restore .ai-stack")
+            }
+            if ($stackLockWarns.Count -gt 0) {
+                $lockDetail = "WARN: " + ($stackLockWarns -join " | ") + " ($lockDetail)"
+            }
         }
         Add-Check "Stack Lock" $stackLockStatus.Pass $lockDetail
     }

@@ -110,8 +110,7 @@ function Get-AiSopGitBlobSha256 {
 
 function Resolve-AiSopLockPath {
     param(
-        [Parameter(Mandatory)][string]$WorkspaceRoot,
-        [switch]$ForWrite
+        [Parameter(Mandatory)][string]$WorkspaceRoot
     )
     $wsLock = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
     $legacyLock = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
@@ -127,11 +126,23 @@ function Resolve-AiSopLockPath {
     return $legacyLock
 }
 
+function Test-AiSopIsLocalGitSourceUrl {
+    param([string]$SourceUrl)
+    if ([string]::IsNullOrWhiteSpace($SourceUrl)) { return $false }
+    $u = $SourceUrl.Trim()
+    if ($u -match '^(?i:https?|ssh|git)://') { return $false }
+    if ($u -match '^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:') { return $false }
+    if ($u -match '^(?i:file)://') { return $true }
+    if ($u -match '^[A-Za-z]:[\\/]' -or $u.StartsWith('\\') -or $u.StartsWith('/') -or $u.StartsWith('./') -or $u.StartsWith('../') -or $u.StartsWith('.\') -or $u.StartsWith('..\')) { return $true }
+    return $false
+}
+
 function Write-AiSopLock {
     param(
         [Parameter(Mandatory)][string]$WorkspaceRoot,
         [Parameter(Mandatory)][string]$SopRoot,
         [string]$SourceUrl = "",
+        [string]$FallbackSourceUrl = "",
         [string]$TargetPath = "",
         [switch]$Quiet
     )
@@ -154,6 +165,9 @@ function Write-AiSopLock {
             $resolvedSourceUrl = $detectedOrigin
         }
     }
+    if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl) -and -not [string]::IsNullOrWhiteSpace($FallbackSourceUrl)) {
+        $resolvedSourceUrl = $FallbackSourceUrl.Trim()
+    }
     if ([string]::IsNullOrWhiteSpace($resolvedSourceUrl) -and (Test-Path -LiteralPath $manifestFile -PathType Leaf)) {
         try {
             $manifestMeta = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
@@ -172,27 +186,41 @@ function Write-AiSopLock {
     }
 
     $getLfLockSha = {
-        param([string]$p)
-        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return "" }
+        param([string]$p, [string]$label)
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+            $ex = [System.Exception]::new("Missing required lock component '$label': $p")
+            $ex.Data['AiSopCode'] = 'AI_SOP_LOCK_COMPONENT_MISSING'
+            throw $ex
+        }
         $normBytes = Get-AiSopNormalizedFileBytes -FilePath $p
-        return ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
+        $sha = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($normBytes))).ToLowerInvariant()
+        if ($sha -notmatch '^[0-9a-f]{64}$') {
+            $ex = [System.Exception]::new("Invalid SHA-256 computed for lock component '$label': $p")
+            $ex.Data['AiSopCode'] = 'AI_SOP_LOCK_INVALID'
+            throw $ex
+        }
+        return $sha
     }
-    $manifestSha = & $getLfLockSha $manifestFile
+    $manifestSha = & $getLfLockSha $manifestFile 'manifest'
     $coreFile = Join-Path $SopRoot "distribution/install-ai-sop-core.ps1"
-    $coreSha = & $getLfLockSha $coreFile
+    $coreSha = & $getLfLockSha $coreFile 'core'
     $bootstrapFile = Join-Path $SopRoot "distribution/bootstrap/install-ai-sop.ps1"
-    $bootstrapSha = & $getLfLockSha $bootstrapFile
+    $bootstrapSha = & $getLfLockSha $bootstrapFile 'bootstrap'
     $certFile = Join-Path $SopRoot "distribution/harness-certification.json"
-    $certSha = & $getLfLockSha $certFile
+    $certSha = & $getLfLockSha $certFile 'certification'
 
     $lockPath = if (-not [string]::IsNullOrWhiteSpace($TargetPath)) {
         $TargetPath
     } else {
-        Resolve-AiSopLockPath -WorkspaceRoot $WorkspaceRoot -ForWrite
+        Resolve-AiSopLockPath -WorkspaceRoot $WorkspaceRoot
     }
     $lockDir = Split-Path -Parent $lockPath
     if (-not (Test-Path -LiteralPath $lockDir)) {
         New-Item -ItemType Directory -Path $lockDir -Force | Out-Null
+    }
+    if (-not $Quiet -and (Test-AiSopIsLocalGitSourceUrl -SourceUrl $resolvedSourceUrl)) {
+        $relLabel = try { [System.IO.Path]::GetRelativePath($WorkspaceRoot, $lockPath).Replace('\', '/') } catch { $lockPath }
+        [Console]::Error.WriteLine("[WARN] SOP_LOCK_LOCAL_SOURCE: writing local filesystem path '$resolvedSourceUrl' into $relLabel. Other machines/teammates will fail to restore .ai-sop; use a shared remote Git URL before committing to a team repo.")
     }
     $lockObj = [ordered]@{
         schemaVersion = "1.0"
@@ -217,7 +245,21 @@ function Write-AiSopLock {
     }
     $lockJson = (($lockObj | ConvertTo-Json -Depth 10) -replace "`r`n", "`n")
     if (-not $lockJson.EndsWith("`n")) { $lockJson += "`n" }
-    [System.IO.File]::WriteAllText($lockPath, $lockJson, [System.Text.UTF8Encoding]::new($false))
+
+    $tmpPath = Join-Path $lockDir ("ai-sop.lock.json.tmp." + [guid]::NewGuid().ToString("N").Substring(0, 12))
+    try {
+        [System.IO.File]::WriteAllText($tmpPath, $lockJson, [System.Text.UTF8Encoding]::new($false))
+        if (-not (Test-AiSopLock -Path $tmpPath)) {
+            $ex = [System.Exception]::new("Generated ai-sop.lock.json failed schema validation before commit.")
+            $ex.Data['AiSopCode'] = 'AI_SOP_LOCK_INVALID'
+            throw $ex
+        }
+        [System.IO.File]::Move($tmpPath, $lockPath, $true)
+    } finally {
+        if (Test-Path -LiteralPath $tmpPath -PathType Leaf) {
+            Remove-Item -LiteralPath $tmpPath -Force -ErrorAction SilentlyContinue
+        }
+    }
     return $lockPath
 }
 

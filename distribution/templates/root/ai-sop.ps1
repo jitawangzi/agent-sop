@@ -86,7 +86,7 @@ $ErrorActionPreference = "Stop"
 $WorkspaceRoot = $PSScriptRoot
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-# --- Doctor (works even if .ai-sop submodule not initialized) ---
+# --- Doctor (works even if .ai-sop is not initialized) ---
 function Invoke-Doctor {
     $doctorScript = Join-Path $WorkspaceRoot ".ai-sop/scripts/doctor.ps1"
     if (Test-Path -LiteralPath $doctorScript -PathType Leaf) {
@@ -96,8 +96,8 @@ function Invoke-Doctor {
         & $doctorScript @doctorArgs
         exit $LASTEXITCODE
     }
-    # Submodule not initialized — run a minimal self-check that doesn't depend on .ai-sop.
-    Write-Host "=== AI SOP Doctor (minimal — .ai-sop submodule not initialized) ===" -ForegroundColor Yellow
+    # .ai-sop not initialized — run a minimal self-check that doesn't depend on .ai-sop.
+    Write-Host "=== AI SOP Doctor (minimal — .ai-sop not initialized) ===" -ForegroundColor Yellow
     $checks = [System.Collections.Generic.List[pscustomobject]]::new()
     function Add-Check { param([string]$N, [bool]$P, [string]$D) $checks.Add([pscustomobject]@{Name=$N;Pass=$P;Detail=$D}) }
 
@@ -168,9 +168,9 @@ function Invoke-Doctor {
         Add-Check "JDK Toolchain" $jok $jd
     }
 
-    # Submodule init
+    # SOP engine init
     $disp = Join-Path $WorkspaceRoot ".ai-sop/scripts/hook-dispatcher.ps1"
-    Add-Check "Submodule init" (Test-Path -LiteralPath $disp -PathType Leaf) $disp
+    Add-Check "SOP engine" (Test-Path -LiteralPath $disp -PathType Leaf) $disp
 
     # Hook injection
     $ah = Join-Path $WorkspaceRoot ".agents/hooks.json"
@@ -180,8 +180,15 @@ function Invoke-Doctor {
     # Lock file (.ai-workspace/ai-sop.lock.json preferred under Team mode, else tools/ai-sop/ai-sop.lock.json)
     $wsLock = Join-Path $WorkspaceRoot ".ai-workspace/ai-sop.lock.json"
     $legacyLock = Join-Path $WorkspaceRoot "tools/ai-sop/ai-sop.lock.json"
-    $lock = if (Test-Path -LiteralPath $wsLock -PathType Leaf) { $wsLock } else { $legacyLock }
-    Add-Check "Lock file" (Test-Path -LiteralPath $lock -PathType Leaf) $lock
+    $hasWsLock = Test-Path -LiteralPath $wsLock -PathType Leaf
+    $hasLegacyLock = Test-Path -LiteralPath $legacyLock -PathType Leaf
+    $lock = if ($hasWsLock) { $wsLock } else { $legacyLock }
+    $lockDetail = if ($hasWsLock -and $hasLegacyLock) {
+        "WARN: DUPLICATE_LOCK_FILE: using .ai-workspace/ai-sop.lock.json; remove legacy tools/ai-sop/ai-sop.lock.json"
+    } else {
+        $lock
+    }
+    Add-Check "Lock file" ($hasWsLock -or $hasLegacyLock) $lockDetail
 
     # Report
     $pc = @($checks | Where-Object { $_.Pass }).Count
@@ -626,6 +633,10 @@ function Invoke-SyncStack {
     }
 
     if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+        if ($StackRef.Trim().StartsWith('-')) {
+            Write-Host "SyncStack failed: STACK_REF_INVALID: -StackRef '$StackRef' cannot start with '-'." -ForegroundColor Red
+            exit 1
+        }
         & git -C $stackDir checkout $StackRef 2>&1 | ForEach-Object { Write-Host $_ }
         if ($LASTEXITCODE -ne 0) {
             Write-Host "SyncStack failed: git checkout '$StackRef' in .ai-stack exited with $LASTEXITCODE." -ForegroundColor Red
@@ -718,6 +729,11 @@ function Invoke-SyncStack {
 
 # --- SyncSop ---
 function Invoke-SyncSop {
+    if (-not [string]::IsNullOrWhiteSpace($SopRef) -and $SopRef.Trim().StartsWith('-')) {
+        Write-Host "SyncSop failed: SOP_REF_INVALID: -SopRef '$SopRef' cannot start with '-'." -ForegroundColor Red
+        exit 1
+    }
+
     $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
     if (-not (Test-Path -LiteralPath (Join-Path $sopRoot ".git"))) {
         Write-Host "SyncSop failed: .ai-sop is not initialized as a Git repository. Run './ai-sop.ps1 Install' first." -ForegroundColor Red
@@ -751,9 +767,21 @@ function Invoke-SyncSop {
     $origBranch = ((& git -C $sopRoot symbolic-ref --short -q HEAD 2>$null) | Out-String).Trim()
     $origWasAttached = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($origBranch))
     $origHead = ((& git -C $sopRoot rev-parse HEAD 2>$null) | Out-String).Trim()
-    $lockTargetPath = Resolve-AiSopLockPath -WorkspaceRoot $wsPhys -ForWrite
+    $lockTargetPath = Resolve-AiSopLockPath -WorkspaceRoot $wsPhys
+    $wsLockCandidate = Join-Path $wsPhys ".ai-workspace/ai-sop.lock.json"
+    $pathCmp = if ([System.OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $lockTargetIsWorkspaceHosted = ([System.IO.Path]::GetFullPath($lockTargetPath)).Equals([System.IO.Path]::GetFullPath($wsLockCandidate), $pathCmp)
     $hadPrevLock = Test-Path -LiteralPath $lockTargetPath -PathType Leaf
     $prevLockBytes = if ($hadPrevLock) { [System.IO.File]::ReadAllBytes($lockTargetPath) } else { $null }
+    $prevSourceUrl = ""
+    if ($hadPrevLock) {
+        try {
+            $prevLockObj = [System.IO.File]::ReadAllText($lockTargetPath) | ConvertFrom-Json
+            if ($prevLockObj.PSObject.Properties['sourceUrl'] -and -not [string]::IsNullOrWhiteSpace([string]$prevLockObj.sourceUrl)) {
+                $prevSourceUrl = ([string]$prevLockObj.sourceUrl).Trim()
+            }
+        } catch {}
+    }
     $lockWritten = $false
     $projectionsTouched = $false
 
@@ -851,10 +879,23 @@ function Invoke-SyncSop {
 
     $newCoreScript = Join-Path $sopRoot "distribution/install-ai-sop-core.ps1"
     $newManifestPath = Join-Path $sopRoot "distribution/project-manifest.json"
-    if (-not (Test-Path -LiteralPath $newCoreScript -PathType Leaf) -or -not (Test-Path -LiteralPath $newManifestPath -PathType Leaf)) {
-        Write-Host "SyncSop failed: target .ai-sop commit is missing distribution/install-ai-sop-core.ps1 or distribution/project-manifest.json." -ForegroundColor Red
+    $newBootstrap = Join-Path $sopRoot "distribution/bootstrap/install-ai-sop.ps1"
+    if (-not (Test-Path -LiteralPath $newCoreScript -PathType Leaf) -or -not (Test-Path -LiteralPath $newManifestPath -PathType Leaf) -or -not (Test-Path -LiteralPath $newBootstrap -PathType Leaf)) {
+        Write-Host "SyncSop failed: target .ai-sop commit is missing required installer files (install-ai-sop-core.ps1, bootstrap/install-ai-sop.ps1, or project-manifest.json)." -ForegroundColor Red
         & $rollbackSop
         exit 1
+    }
+
+    # Prevent silent dual-lock creation when downgrading a workspace-hosted lock (.ai-workspace/ai-sop.lock.json)
+    # to an older .ai-sop commit that only understands tools/ai-sop/ai-sop.lock.json.
+    if ($lockTargetIsWorkspaceHosted) {
+        $newCoreText = [System.IO.File]::ReadAllText($newCoreScript)
+        $newBootText = [System.IO.File]::ReadAllText($newBootstrap)
+        if ($newCoreText -notmatch '(?m)^\s*function\s+Resolve-AiSopLockPath\b' -or $newBootText -notmatch '\bResolve-AiSopLockPath\b') {
+            Write-Host "SyncSop failed: AI_SOP_TARGET_NO_WORKSPACE_LOCK: target .ai-sop commit does not support .ai-workspace/ai-sop.lock.json; refusing downgrade to avoid split locks." -ForegroundColor Red
+            & $rollbackSop
+            exit 1
+        }
     }
 
     try {
@@ -862,16 +903,16 @@ function Invoke-SyncSop {
         if (-not (Test-AiSopManifest -Path $newManifestPath)) {
             throw "AI_SOP_MANIFEST_INVALID: target project-manifest.json failed schema validation."
         }
-        $writtenLock = Write-AiSopLock -WorkspaceRoot $wsPhys -SopRoot $sopRoot -TargetPath $lockTargetPath
         $lockWritten = $true
+        $writeLockArgs = @{ WorkspaceRoot = $wsPhys; SopRoot = $sopRoot; TargetPath = $lockTargetPath }
+        if ((Get-Command Write-AiSopLock).Parameters.ContainsKey('FallbackSourceUrl') -and -not [string]::IsNullOrWhiteSpace($prevSourceUrl)) {
+            $writeLockArgs.FallbackSourceUrl = $prevSourceUrl
+        }
+        $writtenLock = Write-AiSopLock @writeLockArgs
         $relLock = [System.IO.Path]::GetRelativePath($wsPhys, $writtenLock).Replace('\', '/')
         $newHead = ((& git -C $sopRoot rev-parse --short HEAD 2>$null) | Out-String).Trim()
         Write-Host "Updated SOP lock: $relLock ($newHead)" -ForegroundColor Cyan
 
-        $newBootstrap = Join-Path $sopRoot "distribution/bootstrap/install-ai-sop.ps1"
-        if (-not (Test-Path -LiteralPath $newBootstrap -PathType Leaf)) {
-            throw "AI_SOP_BOOTSTRAP_MISSING: $newBootstrap"
-        }
         $projectionsTouched = $true
         $global:LASTEXITCODE = 0
         & pwsh -NoProfile -File $newBootstrap -Mode Auto -Action Install -WorkspaceRoot $wsPhys

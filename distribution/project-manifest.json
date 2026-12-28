@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "sourceCommit": "ab900f8efc0f4b03349389535012dfcaed4219da",
+  "sourceCommit": "49ebcf31f549d2b1942c5ae4ae5854dd21cdb5fe",
   "sourceUrl": "https://github.com/jitawangzi/agent-sop.git",
   "toolPolicy": {
     "path": "config/hook-tool-policy.json",
@@ -50,8 +50,8 @@
     {
       "source": "distribution/templates/root/ai-sop.ps1",
       "target": "ai-sop.ps1",
-      "sourceBlobSha256": "192169fd6e273c90f31dc3459e1f02e780b8539adf04765569a93ae337a76599",
-      "targetSha256": "192169fd6e273c90f31dc3459e1f02e780b8539adf04765569a93ae337a76599",
+      "sourceBlobSha256": "d876dfd874e6214037e4707f59bd4fdc284f9467a29802c597dcb3322ea6c9b6",
+      "targetSha256": "d876dfd874e6214037e4707f59bd4fdc284f9467a29802c597dcb3322ea6c9b6",
       "legacySha256": "c6f41d6b057213e54b510115070ebc9163a1003046e2976f38a872fd2c25b369",
       "encoding": "utf8-no-bom",
       "lineEnding": "lf"

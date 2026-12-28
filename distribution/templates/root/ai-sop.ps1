@@ -293,6 +293,13 @@ function Invoke-RefreshThreeLayerProjections {
 
 # --- InitHost ---
 function Invoke-InitHost {
+    if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
+        $StackRef = $StackRef.Trim()
+        if ($StackRef.StartsWith('-')) {
+            Write-Host "InitHost failed: STACK_REF_INVALID: -StackRef '$StackRef' cannot start with '-'." -ForegroundColor Red
+            exit 1
+        }
+    }
     $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"
     $genericInit = Join-Path $sopRoot "scripts/init-host-generic.ps1"
     if (-not (Test-Path -LiteralPath $genericInit -PathType Leaf)) {
@@ -633,7 +640,8 @@ function Invoke-SyncStack {
     }
 
     if (-not [string]::IsNullOrWhiteSpace($StackRef)) {
-        if ($StackRef.Trim().StartsWith('-')) {
+        $StackRef = $StackRef.Trim()
+        if ($StackRef.StartsWith('-')) {
             Write-Host "SyncStack failed: STACK_REF_INVALID: -StackRef '$StackRef' cannot start with '-'." -ForegroundColor Red
             exit 1
         }
@@ -729,9 +737,12 @@ function Invoke-SyncStack {
 
 # --- SyncSop ---
 function Invoke-SyncSop {
-    if (-not [string]::IsNullOrWhiteSpace($SopRef) -and $SopRef.Trim().StartsWith('-')) {
-        Write-Host "SyncSop failed: SOP_REF_INVALID: -SopRef '$SopRef' cannot start with '-'." -ForegroundColor Red
-        exit 1
+    if (-not [string]::IsNullOrWhiteSpace($SopRef)) {
+        $SopRef = $SopRef.Trim()
+        if ($SopRef.StartsWith('-')) {
+            Write-Host "SyncSop failed: SOP_REF_INVALID: -SopRef '$SopRef' cannot start with '-'." -ForegroundColor Red
+            exit 1
+        }
     }
 
     $sopRoot = Join-Path $WorkspaceRoot ".ai-sop"

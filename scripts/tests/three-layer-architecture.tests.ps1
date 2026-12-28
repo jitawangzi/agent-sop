@@ -1880,10 +1880,14 @@ exit 0
         Move-Item -LiteralPath (Join-Path $wsTeamWsLock 'tools/ai-sop/ai-sop.lock.json') -Destination (Join-Path $wsTeamWsLock '.ai-workspace/ai-sop.lock.json')
     }
 
-    # SyncSop: reject option-injection -SopRef starting with '-'
-    $optRefOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef '--help' 2>&1) | Out-String
-    Assert-True ($LASTEXITCODE -ne 0 -and $optRefOut -match 'SOP_REF_INVALID') "SyncSop must reject -SopRef starting with '-': $optRefOut"
+    # SyncSop / SyncStack / InitHost: reject trimmed option-injection refs starting with '-'
+    $optRefOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncSop -SopRef ' --help' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $optRefOut -match 'SOP_REF_INVALID') "SyncSop must reject -SopRef starting with '-' (even with leading spaces): $optRefOut"
     Assert-Equal (((& git -C (Join-Path $wsTeamWsLock '.ai-sop') rev-parse HEAD 2>$null) | Out-String).Trim()) $sopV2Sha "Rejected -SopRef must not alter .ai-sop HEAD"
+    $optStackSyncOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') SyncStack -StackRef ' --help' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $optStackSyncOut -match 'STACK_REF_INVALID') "SyncStack must reject -StackRef starting with '-': $optStackSyncOut"
+    $optInitStackOut = (& pwsh -NoProfile -File (Join-Path $wsTeamWsLock 'ai-sop.ps1') InitHost -StackRef ' --help' 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0 -and $optInitStackOut -match 'STACK_REF_INVALID') "InitHost must reject -StackRef starting with '-': $optInitStackOut"
 
     # SyncSop: mid-flight install failure (broken target projection hash after lock write) must roll back .ai-sop HEAD, lock file, and projections
     & git -C $sopSyncRemote checkout -b bad-projection-branch $sopV2Sha 2>&1 | Out-Null
@@ -1949,6 +1953,14 @@ exit 0
     }
     Assert-True $atomicThrew "Write-AiSopLock must fail closed with AI_SOP_LOCK_COMPONENT_MISSING when a locked component is missing"
     Assert-Equal ([System.IO.File]::ReadAllText($origAtomicPath)) $origAtomicContent "Failed Write-AiSopLock must leave existing lock file intact"
+
+    # Bootstrap Install maps AI_SOP_LOCK_COMPONENT_MISSING to result=LOCK_INVALID (not LOCK_MISSING)
+    Remove-Item -LiteralPath $origAtomicPath -Force
+    $bootMissingCompJson = (& pwsh -NoProfile -File (Join-Path $wsAtomicLock '.ai-sop/distribution/bootstrap/install-ai-sop.ps1') -Mode Auto -Action Install -WorkspaceRoot $wsAtomicLock -OutputFormat Json 2>&1) | Out-String
+    Assert-True ($LASTEXITCODE -ne 0) "Bootstrap Install must fail when a required lock component is missing: $bootMissingCompJson"
+    $bootMissingCompObj = $bootMissingCompJson.Trim() | ConvertFrom-Json
+    Assert-Equal $bootMissingCompObj.result 'LOCK_INVALID' "Bootstrap Install must map AI_SOP_LOCK_COMPONENT_MISSING to result=LOCK_INVALID: $bootMissingCompJson"
+    Assert-Equal $bootMissingCompObj.errorCode 'AI_SOP_LOCK_COMPONENT_MISSING' "Bootstrap Install must preserve errorCode=AI_SOP_LOCK_COMPONENT_MISSING: $bootMissingCompJson"
 
     Write-Output 'PASS: Three-layer flat architecture Phase 1 unit tests and pure Go/Python E2E verified.'
 } finally {

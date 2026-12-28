@@ -68,14 +68,19 @@ if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
             -SourceUrl $SourceUrl -Quiet:($OutputFormat -eq "Json")
     } catch {
         $errCode = if ($_.Exception.Data['AiSopCode']) { [string]$_.Exception.Data['AiSopCode'] } else { "AI_SOP_LOCK_MISSING" }
-        $errResult = if ($errCode -eq "AI_SOP_SOURCE_URL_REQUIRED") { "SOURCE_URL_REQUIRED" } else { "LOCK_MISSING" }
+        $errResult = switch ($errCode) {
+            "AI_SOP_SOURCE_URL_REQUIRED" { "SOURCE_URL_REQUIRED" }
+            "AI_SOP_LOCK_COMPONENT_MISSING" { "LOCK_INVALID" }
+            "AI_SOP_LOCK_INVALID" { "LOCK_INVALID" }
+            default { "LOCK_MISSING" }
+        }
         $headCommit = ""
         if (Test-Path -LiteralPath (Join-Path $SopRoot ".git")) {
             try { $headCommit = (Get-AiSopGitHead $SopRoot).Trim() } catch { $headCommit = "" }
         }
         $result = New-AiSopInstallResult -Action "Install" -Mode $resolvedMode `
             -SourceUrl $(if ($errCode -eq "AI_SOP_SOURCE_URL_REQUIRED") { "" } else { $SourceUrl }) `
-            -Commit $(if ($errCode -eq "AI_SOP_SOURCE_URL_REQUIRED") { $headCommit } else { "" }) `
+            -Commit $(if ($errCode -in @("AI_SOP_SOURCE_URL_REQUIRED", "AI_SOP_LOCK_COMPONENT_MISSING", "AI_SOP_LOCK_INVALID")) { $headCommit } else { "" }) `
             -Result $errResult -ErrorCode $errCode -ErrorMessage $_.Exception.Message
         Write-AiSopInstallResult -Result $result -OutputFormat $OutputFormat
         exit 1

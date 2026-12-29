@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "audit-evidence-card.schema.json",
+  "title": "Proof-Carrying Audit Evidence Card",
+  "description": "Domain-agnostic structured evidence card produced by orthogonal narrow-domain read-only auditors and validated by scripts/check-audit-evidence.ps1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "feature", "auditorRole", "checks", "findings"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "feature": { "type": "string", "minLength": 1 },
+    "auditorRole": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+    },
+    "auditorModel": { "type": "string" },
+    "implementerModel": { "type": "string" },
+    "commitOrSnapshot": { "type": "string" },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["protocol", "checkPoint", "file", "line", "symbol", "verdict"],
+        "properties": {
+          "protocol": { "type": "string", "minLength": 1 },
+          "checkPoint": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 1 },
+          "symbol": { "type": "string", "minLength": 1 },
+          "verdict": { "enum": ["OK", "RISK"] }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "file", "line", "summary", "proofStatus"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "severity": { "enum": ["HIGH", "MEDIUM", "LOW"] },
+          "file": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 1 },
+          "symbol": { "type": "string" },
+          "summary": { "type": "string", "minLength": 1 },
+          "proofStatus": { "enum": ["UNPROVEN_OBSERVATION", "CONFIRMED_RED"] },
+          "reproTest": { "type": "string" }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "proofStatus": { "const": "CONFIRMED_RED" } } },
+            "then": {
+              "required": ["reproTest"],
+              "properties": { "reproTest": { "type": "string", "minLength": 1 } }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

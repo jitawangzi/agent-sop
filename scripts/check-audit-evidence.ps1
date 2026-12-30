@@ -79,7 +79,7 @@ $sourceViewCache = @{}
 function Test-IsPlaceholderText([string]$Trimmed) {
     if ([string]::IsNullOrWhiteSpace($Trimmed)) { return $true }
     if ($Trimmed -match 'TODO_AUDIT_') { return $true }
-    if ($Trimmed -match '(?i)^TODO(?:\b|$|:)') { return $true }
+    if ($Trimmed -match '(?i)^TODO(?:\s*:|\s|$)') { return $true }
     return $false
 }
 
@@ -213,10 +213,11 @@ function Build-SourceCodeView([string]$FullPath) {
     }
 
     return [pscustomobject]@{
-        FullPath  = $FullPath
-        RawLines  = $rawLines
-        CodeLines = $codeLines
-        CodeText  = ($codeLines -join "`n")
+        FullPath     = $FullPath
+        CanonicalRel = [IO.Path]::GetRelativePath($effectiveSourceRoot, $FullPath).Replace('\', '/')
+        RawLines     = $rawLines
+        CodeLines    = $codeLines
+        CodeText     = ($codeLines -join "`n")
     }
 }
 
@@ -251,7 +252,7 @@ function Resolve-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
         if ($RequireContractSources.IsPresent) {
             throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] is required under -RequireContractSources in $CardFile"
         }
-        return $resolvedRealPaths
+        return ,$resolvedRealPaths
     }
     if ($null -eq $Parsed.contractSourcesRead -or -not ($Parsed.contractSourcesRead -is [array]) -or $Parsed.contractSourcesRead.Count -eq 0) {
         throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] must be a non-empty array of read spec/contract/interface files in $CardFile"
@@ -265,11 +266,10 @@ function Resolve-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
         if (Test-IsPlaceholderText $trimmed) {
             throw "AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE: Empty or placeholder contract source '$entry' in $CardFile"
         }
-        $normEntry = $trimmed.Replace('\', '/')
-        if (-not $seenEntries.Add($normEntry)) {
-            throw "AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE: Duplicate contract source '$normEntry' in $CardFile"
-        }
         if ($trimmed -ieq 'spec:none') {
+            if (-not $seenEntries.Add('spec:none')) {
+                throw "AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE: Duplicate contract source 'spec:none' in $CardFile"
+            }
             continue
         }
         if ([IO.Path]::IsPathRooted($trimmed) -or $trimmed -match '(^|[\\/])\.\.([\\/]|$)') {
@@ -282,9 +282,13 @@ function Resolve-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
         if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
             throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_NOT_FOUND: Contract/interface file '$trimmed' does not exist under '$effectiveSourceRoot' (card: $CardFile)"
         }
+        $canonicalRel = [IO.Path]::GetRelativePath($effectiveSourceRoot, $fullPath).Replace('\', '/')
+        if (-not $seenEntries.Add($canonicalRel)) {
+            throw "AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE: Duplicate contract source '$canonicalRel' in $CardFile"
+        }
         foreach ($forbiddenPat in $ForbiddenContractSourcePatterns) {
-            if (-not [string]::IsNullOrWhiteSpace($forbiddenPat) -and $normEntry -match $forbiddenPat) {
-                throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN: Contract source '$normEntry' matches forbidden implementation pattern '$forbiddenPat' in $CardFile"
+            if (-not [string]::IsNullOrWhiteSpace($forbiddenPat) -and $canonicalRel -match $forbiddenPat) {
+                throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN: Contract source '$canonicalRel' matches forbidden implementation pattern '$forbiddenPat' in $CardFile"
             }
         }
         $resolvedRealPaths.Add($fullPath)
@@ -292,7 +296,7 @@ function Resolve-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
     if ($resolvedRealPaths.Count -eq 0) {
         throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] must include at least one existing spec or interface/protocol file in $CardFile"
     }
-    return $resolvedRealPaths
+    return ,$resolvedRealPaths
 }
 
 function Assert-RealCodeLine([psobject]$SourceView, [object]$LineObj, [string]$RelFile, [string]$CardFile) {
@@ -441,15 +445,14 @@ foreach ($cardFile in $cards) {
         if ($null -eq $chk.checkPoint -or $chk.checkPoint -isnot [string] -or (Test-IsPlaceholderText $chk.checkPoint.Trim())) {
             throw "AUDIT_EVIDENCE_INVALID_CHECK_POINT: check.checkPoint must be non-empty in $cardFile"
         }
-        $verdict = [string]$chk.verdict
-        if ($verdict -notin @('OK', 'RISK')) {
-            throw "AUDIT_EVIDENCE_INVALID_VERDICT: check.verdict '$verdict' must be 'OK' or 'RISK' in $cardFile"
+        if ($null -eq $chk.verdict -or $chk.verdict -isnot [string] -or $chk.verdict -cnotin @('OK', 'RISK')) {
+            throw "AUDIT_EVIDENCE_INVALID_VERDICT: check.verdict '$($chk.verdict)' must be 'OK' or 'RISK' in $cardFile"
         }
         $srcView = Get-ValidatedSourceView -RelFileObj $chk.file -CardFile $cardFile
         [void]$auditedSourceFullPaths.Add($srcView.FullPath)
         Assert-RealCodeLine -SourceView $srcView -LineObj $chk.line -RelFile ([string]$chk.file) -CardFile $cardFile
         Assert-SymbolExistsInSource -SourceView $srcView -SymbolObj $chk.symbol -RelFile ([string]$chk.file) -CardFile $cardFile
-        $chkKey = "{0}|{1}|{2}|{3}|{4}" -f $chk.protocol.Trim(), $chk.checkPoint.Trim(), $chk.file.Trim().Replace('\', '/'), [string]$chk.line, $chk.symbol.Trim()
+        $chkKey = "{0}|{1}|{2}|{3}|{4}" -f $chk.protocol.Trim(), $chk.checkPoint.Trim(), $srcView.CanonicalRel, [string]$chk.line, $chk.symbol.Trim()
         if (-not $seenCheckKeys.Add($chkKey)) {
             throw "AUDIT_EVIDENCE_DUPLICATE_CHECK: Duplicate check entry '$chkKey' in $cardFile"
         }
@@ -468,10 +471,10 @@ foreach ($cardFile in $cards) {
         if (-not $seenFindingIds.Add($fid)) {
             throw "AUDIT_EVIDENCE_DUPLICATE_FINDING_ID: Duplicate finding.id '$fid' in $cardFile"
         }
-        $sev = [string]$fd.severity
-        if ($sev -notin @('HIGH', 'MEDIUM', 'LOW')) {
-            throw "AUDIT_EVIDENCE_INVALID_SEVERITY: finding '$fid' severity '$sev' must be HIGH, MEDIUM, or LOW in $cardFile"
+        if ($null -eq $fd.severity -or $fd.severity -isnot [string] -or $fd.severity -cnotin @('HIGH', 'MEDIUM', 'LOW')) {
+            throw "AUDIT_EVIDENCE_INVALID_SEVERITY: finding '$fid' severity '$($fd.severity)' must be HIGH, MEDIUM, or LOW in $cardFile"
         }
+        $sev = $fd.severity
         if ($null -eq $fd.summary -or $fd.summary -isnot [string] -or (Test-IsPlaceholderText $fd.summary.Trim())) {
             throw "AUDIT_EVIDENCE_INVALID_SUMMARY: finding '$fid' summary must be non-empty string in $cardFile"
         }
@@ -486,11 +489,11 @@ foreach ($cardFile in $cards) {
                 throw "AUDIT_EVIDENCE_INVALID_BASIS: finding '$fid' basis must be concrete safety invariant or contract clause in $cardFile"
             }
         }
-        $proofStatus = [string]$fd.proofStatus
-        if ($proofStatus -notin @('UNPROVEN_OBSERVATION', 'CONFIRMED_RED')) {
-            throw "AUDIT_EVIDENCE_INVALID_PROOF_STATUS: finding '$fid' proofStatus '$proofStatus' must be UNPROVEN_OBSERVATION or CONFIRMED_RED in $cardFile"
+        if ($null -eq $fd.proofStatus -or $fd.proofStatus -isnot [string] -or $fd.proofStatus -cnotin @('UNPROVEN_OBSERVATION', 'CONFIRMED_RED')) {
+            throw "AUDIT_EVIDENCE_INVALID_PROOF_STATUS: finding '$fid' proofStatus '$($fd.proofStatus)' must be UNPROVEN_OBSERVATION or CONFIRMED_RED in $cardFile"
         }
-        if ($proofStatus -eq 'CONFIRMED_RED') {
+        $proofStatus = $fd.proofStatus
+        if ($proofStatus -ceq 'CONFIRMED_RED') {
             if ($null -eq $fd.reproTest -or $fd.reproTest -isnot [string] -or (Test-IsPlaceholderText $fd.reproTest.Trim())) {
                 throw "AUDIT_EVIDENCE_MISSING_REPRO_TEST: CONFIRMED_RED finding '$fid' must provide concrete reproTest in $cardFile"
             }
@@ -498,7 +501,7 @@ foreach ($cardFile in $cards) {
                 throw "AUDIT_EVIDENCE_MISSING_FINDING_BASIS: CONFIRMED_RED finding '$fid' must specify basis (safety invariant or contract clause) in $cardFile"
             }
             $confirmedRedCount++
-        } elseif ($sev -eq 'HIGH') {
+        } elseif ($sev -ceq 'HIGH') {
             $unprovenHighCount++
             if ($RequireConfirmedRedForFix.IsPresent) {
                 throw "AUDIT_EVIDENCE_UNPROVEN_HIGH_FINDING: HIGH finding '$fid' is still UNPROVEN_OBSERVATION; reproduce a real RED test before editing production source ($cardFile)"

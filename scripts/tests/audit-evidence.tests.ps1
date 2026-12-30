@@ -288,6 +288,69 @@ try {
     $o19 = (& pwsh -NoProfile -File $checkScript -CardPath $f19 -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $o19 -match 'AUDIT_EVIDENCE_INVALID_BASIS') "Non-string basis must fail: $o19"
 
+    # 8. 二次审查回归：/./ 与 // 绕过禁用正则、./ 规范化去重（contract 与 checks[]）、大小写敏感枚举、todo-list.proto 合法路径不误伤
+    $bypassSlashDot = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $bypassSlashDot.contractSourcesRead = @('src/main/./java/example/Helper.java')
+    $f20 = Join-Path $tempRoot 'bypass-dot.json'
+    [IO.File]::WriteAllText($f20, ($bypassSlashDot | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o20 = (& pwsh -NoProfile -File $checkScript -CardPath $f20 -SourceRoot $srcRoot -ForbiddenContractSourcePatterns '(?i)(?:^|/)src/main/java/.*\.java$' 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o20 -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN') "/./ bypass against ForbiddenContractSourcePatterns must fail: $o20"
+
+    $bypassDoubleSlash = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $bypassDoubleSlash.contractSourcesRead = @('src/main//java/example/Helper.java')
+    $f21 = Join-Path $tempRoot 'bypass-double-slash.json'
+    [IO.File]::WriteAllText($f21, ($bypassDoubleSlash | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o21 = (& pwsh -NoProfile -File $checkScript -CardPath $f21 -SourceRoot $srcRoot -ForbiddenContractSourcePatterns '(?i)(?:^|/)src/main/java/.*\.java$' 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o21 -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN') "// bypass against ForbiddenContractSourcePatterns must fail: $o21"
+
+    $dupCanonicalContract = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $dupCanonicalContract.contractSourcesRead = @($protoRel, ('./' + $protoRel))
+    $f22 = Join-Path $tempRoot 'dup-canonical-contract.json'
+    [IO.File]::WriteAllText($f22, ($dupCanonicalContract | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o22 = (& pwsh -NoProfile -File $checkScript -CardPath $f22 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o22 -match 'AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE') "Canonical duplicate ./proto path must fail: $o22"
+
+    $dupCanonicalCheck = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $dupChk2 = $dupCanonicalCheck.checks[0] | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+    $dupChk2.file = './' + $javaRel
+    $dupCanonicalCheck.checks = @($dupCanonicalCheck.checks[0], $dupChk2)
+    $f23 = Join-Path $tempRoot 'dup-canonical-check.json'
+    [IO.File]::WriteAllText($f23, ($dupCanonicalCheck | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o23 = (& pwsh -NoProfile -File $checkScript -CardPath $f23 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o23 -match 'AUDIT_EVIDENCE_DUPLICATE_CHECK') "Canonical duplicate ./check path must fail: $o23"
+
+    $lowerVerdict = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $lowerVerdict.checks[0].verdict = 'ok'
+    $f24 = Join-Path $tempRoot 'lower-verdict.json'
+    [IO.File]::WriteAllText($f24, ($lowerVerdict | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o24 = (& pwsh -NoProfile -File $checkScript -CardPath $f24 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o24 -match 'AUDIT_EVIDENCE_INVALID_VERDICT') "Lowercase verdict 'ok' must fail: $o24"
+
+    $lowerSev = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $lowerSev.findings[0].severity = 'high'
+    $f25 = Join-Path $tempRoot 'lower-sev.json'
+    [IO.File]::WriteAllText($f25, ($lowerSev | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o25 = (& pwsh -NoProfile -File $checkScript -CardPath $f25 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o25 -match 'AUDIT_EVIDENCE_INVALID_SEVERITY') "Lowercase severity 'high' must fail: $o25"
+
+    $lowerProof = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $lowerProof.findings[0].proofStatus = 'confirmed_red'
+    $f26 = Join-Path $tempRoot 'lower-proof.json'
+    [IO.File]::WriteAllText($f26, ($lowerProof | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o26 = (& pwsh -NoProfile -File $checkScript -CardPath $f26 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o26 -match 'AUDIT_EVIDENCE_INVALID_PROOF_STATUS') "Lowercase proofStatus 'confirmed_red' must fail: $o26"
+
+    $todoNamedProtoRel = 'todo/todo-list.proto'
+    $todoNamedProtoFull = Join-Path $srcRoot $todoNamedProtoRel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $todoNamedProtoFull) -Force | Out-Null
+    [IO.File]::WriteAllLines($todoNamedProtoFull, @('syntax = "proto3";'), [Text.UTF8Encoding]::new($false))
+    $todoNamedCard = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $todoNamedCard.contractSourcesRead = @($todoNamedProtoRel)
+    $f27 = Join-Path $tempRoot 'todo-named-proto.json'
+    [IO.File]::WriteAllText($f27, ($todoNamedCard | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o27 = (& pwsh -NoProfile -File $checkScript -CardPath $f27 -SourceRoot $srcRoot -RequireContractSources 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $o27 -match 'AUDIT_EVIDENCE_CHECK_PASS') "Legitimate path 'todo/todo-list.proto' must not be rejected as placeholder: $o27"
+
     Write-Output 'L1_AUDIT_EVIDENCE_TESTS_PASS'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

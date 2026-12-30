@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
     领域中立的反证式审计证据卡（Proof-Carrying Audit）静态硬校验门禁（L1 通用底座）。
@@ -6,8 +6,9 @@
     核验正交窄域只读审计角色产出的 audit-evidence-card-*.json：
     1. 强校验 JSON 结构、角色标识符（支持 -AllowedRoles 白名单与 -RequiredRoles 必齐集合）、非空且无重复 checks[]（防敷衍 PASS）与合法 findings[]；
     2. 逐条核验 file 路径在源码根内物理存在（防路径穿越）、line 为真实非空非注释代码行（完整跟踪 C-family /*...*/、PowerShell 块/行注释与 Python/Shell # 行注释状态）、symbol 为大小写敏感的合法代码标识符且真实存在于去注释后的源码中；
-    3. 核验 CONFIRMED_RED 项必须附具体非空 reproTest，findings 若声明 symbol 亦执行存在性校验；
-    4. 支持 -RequireCrossModel（强制审计与编码模型异构）与 -RequireConfirmedRedForFix（阻止未跑出 RED 复现的 HIGH 级猜测项直接触发改码）。
+    3. 核验 contractSourcesRead[] 契约/协议真源路径在源码根内物理存在（支持 -RequireContractSources 强制先读需求/设计/协议注释再审代码）与 finding.basis 合法性（防伪 CONFIRMED_RED）；
+    4. 核验 CONFIRMED_RED 项必须附具体非空 reproTest，findings 若声明 symbol 亦执行存在性校验；
+    5. 支持 -RequireCrossModel（强制审计与编码模型异构）与 -RequireConfirmedRedForFix（阻止未跑出 RED 复现的 HIGH 级猜测项直接触发改码）。
 #>
 [CmdletBinding()]
 param(
@@ -18,7 +19,8 @@ param(
     [string[]]$AllowedRoles = @(),
     [string[]]$RequiredRoles = @(),
     [switch]$RequireCrossModel,
-    [switch]$RequireConfirmedRedForFix
+    [switch]$RequireConfirmedRedForFix,
+    [switch]$RequireContractSources
 )
 
 $ErrorActionPreference = 'Stop'
@@ -229,6 +231,44 @@ function Get-ValidatedSourceView([string]$RelFile, [string]$CardFile) {
     return $sourceViewCache[$fullPath]
 }
 
+function Assert-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
+    $hasProp = ($null -ne $Parsed.PSObject.Properties['contractSourcesRead'])
+    if (-not $hasProp) {
+        if ($RequireContractSources.IsPresent) {
+            throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] is required under -RequireContractSources in $CardFile"
+        }
+        return
+    }
+    if (-not ($Parsed.contractSourcesRead -is [array]) -or $Parsed.contractSourcesRead.Count -eq 0) {
+        throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] must be a non-empty array of read spec/contract/interface files in $CardFile"
+    }
+    $realFileCount = 0
+    foreach ($entry in $Parsed.contractSourcesRead) {
+        $raw = [string]$entry
+        if ([string]::IsNullOrWhiteSpace($raw) -or $raw -match 'TODO_AUDIT_|^TODO$') {
+            throw "AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE: Empty or placeholder contract source '$raw' in $CardFile"
+        }
+        $trimmed = $raw.Trim()
+        if ($trimmed -ieq 'spec:none') {
+            continue
+        }
+        if ([IO.Path]::IsPathRooted($trimmed) -or $trimmed -match '(^|[\\/])\.\.([\\/]|$)') {
+            throw "AUDIT_EVIDENCE_PATH_TRAVERSAL: Contract source '$trimmed' must be relative without '..' in $CardFile"
+        }
+        $fullPath = [IO.Path]::GetFullPath((Join-Path $effectiveSourceRoot $trimmed))
+        if (-not $fullPath.StartsWith($sourceRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "AUDIT_EVIDENCE_PATH_TRAVERSAL: Resolved contract source '$fullPath' escapes source root in $CardFile"
+        }
+        if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+            throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_NOT_FOUND: Contract/interface file '$trimmed' does not exist under '$effectiveSourceRoot' (card: $CardFile)"
+        }
+        $realFileCount++
+    }
+    if ($realFileCount -eq 0) {
+        throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] must include at least one existing spec or interface/protocol file in $CardFile"
+    }
+}
+
 function Assert-RealCodeLine([psobject]$SourceView, [object]$LineObj, [string]$RelFile, [string]$CardFile) {
     if ($null -eq $LineObj -or (-not ($LineObj -is [int] -or $LineObj -is [long]))) {
         throw "AUDIT_EVIDENCE_INVALID_LINE: Line number must be a positive integer for '$RelFile' in $CardFile"
@@ -344,6 +384,8 @@ foreach ($cardFile in $cards) {
         throw "AUDIT_EVIDENCE_DUPLICATE_ROLE: Duplicate auditorRole '$role' across cards (detected in $cardFile)"
     }
 
+    Assert-ContractSourcesRead -Parsed $parsed -CardFile $cardFile
+
     $auditorModel = [string]$parsed.auditorModel
     $implementerModel = [string]$parsed.implementerModel
     if ($RequireCrossModel.IsPresent) {
@@ -402,6 +444,11 @@ foreach ($cardFile in $cards) {
         if ([string]::IsNullOrWhiteSpace([string]$fd.summary) -or [string]$fd.summary -match 'TODO_AUDIT_') {
             throw "AUDIT_EVIDENCE_INVALID_SUMMARY: finding '$fid' summary must be non-empty in $cardFile"
         }
+        $hasBasis = ($null -ne $fd.PSObject.Properties['basis'])
+        $basisStr = if ($hasBasis) { [string]$fd.basis } else { '' }
+        if ($hasBasis -and ([string]::IsNullOrWhiteSpace($basisStr) -or $basisStr -match 'TODO_AUDIT_|^TODO$')) {
+            throw "AUDIT_EVIDENCE_INVALID_BASIS: finding '$fid' basis must be concrete safety invariant or contract clause in $cardFile"
+        }
         $proofStatus = [string]$fd.proofStatus
         if ($proofStatus -notin @('UNPROVEN_OBSERVATION', 'CONFIRMED_RED')) {
             throw "AUDIT_EVIDENCE_INVALID_PROOF_STATUS: finding '$fid' proofStatus '$proofStatus' must be UNPROVEN_OBSERVATION or CONFIRMED_RED in $cardFile"
@@ -410,6 +457,9 @@ foreach ($cardFile in $cards) {
         if ($proofStatus -eq 'CONFIRMED_RED') {
             if ([string]::IsNullOrWhiteSpace($reproTest) -or $reproTest -match 'TODO_AUDIT_|^TODO$') {
                 throw "AUDIT_EVIDENCE_MISSING_REPRO_TEST: CONFIRMED_RED finding '$fid' must provide concrete reproTest in $cardFile"
+            }
+            if ($RequireContractSources.IsPresent -and $RequireConfirmedRedForFix.IsPresent -and [string]::IsNullOrWhiteSpace($basisStr)) {
+                throw "AUDIT_EVIDENCE_MISSING_FINDING_BASIS: CONFIRMED_RED finding '$fid' must specify basis (safety invariant or contract clause) under -RequireContractSources -RequireConfirmedRedForFix in $cardFile"
             }
             $confirmedRedCount++
         } elseif ($sev -eq 'HIGH') {

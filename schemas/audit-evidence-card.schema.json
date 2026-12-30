@@ -16,6 +16,11 @@
     "auditorModel": { "type": "string" },
     "implementerModel": { "type": "string" },
     "commitOrSnapshot": { "type": "string" },
+    "contractSourcesRead": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
     "checks": {
       "type": "array",
       "minItems": 1,
@@ -45,6 +50,7 @@
           "file": { "type": "string", "minLength": 1 },
           "line": { "type": "integer", "minimum": 1 },
           "symbol": { "type": "string" },
+          "basis": { "type": "string", "minLength": 1 },
           "summary": { "type": "string", "minLength": 1 },
           "proofStatus": { "enum": ["UNPROVEN_OBSERVATION", "CONFIRMED_RED"] },
           "reproTest": { "type": "string" }

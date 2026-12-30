@@ -59,8 +59,11 @@
           {
             "if": { "properties": { "proofStatus": { "const": "CONFIRMED_RED" } } },
             "then": {
-              "required": ["reproTest"],
-              "properties": { "reproTest": { "type": "string", "minLength": 1 } }
+              "required": ["reproTest", "basis"],
+              "properties": {
+                "reproTest": { "type": "string", "minLength": 1 },
+                "basis": { "type": "string", "minLength": 1 }
+              }
             }
           }
         ]

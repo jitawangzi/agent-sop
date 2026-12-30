@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # L1 领域中立反证式审计证据卡校验脚本（check-audit-evidence.ps1）全量自测套件。
 $ErrorActionPreference = 'Stop'
 
@@ -50,6 +50,11 @@ try {
         '    }'                           # 10
         '}'                               # 11
     ), [Text.UTF8Encoding]::new($false))
+
+    $otherJavaRel = 'src/main/java/example/Helper.java'
+    $otherJavaFull = Join-Path $srcRoot $otherJavaRel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $otherJavaFull) -Force | Out-Null
+    [IO.File]::WriteAllLines($otherJavaFull, @('public class Helper {}'), [Text.UTF8Encoding]::new($false))
 
     $pyRel = 'scripts/worker.py'
     $pyFull = Join-Path $srcRoot $pyRel
@@ -106,8 +111,18 @@ try {
 
     $pA = Join-Path $findingsDir 'audit-evidence-card-domain-a.json'
     $pB = Join-Path $findingsDir 'audit-evidence-card-domain-b.json'
-    [IO.File]::WriteAllText($pA, ($cardA | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText($pB, ($cardB | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $jsonA = $cardA | ConvertTo-Json -Depth 6
+    $jsonB = $cardB | ConvertTo-Json -Depth 6
+    [IO.File]::WriteAllText($pA, $jsonA, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($pB, $jsonB, [Text.UTF8Encoding]::new($false))
+
+    # 0. 真 JSON Schema 校验（正例卡片必须通过，CONFIRMED_RED 缺 basis 必须被 Schema allOf 拒绝）
+    Assert-Check (Test-Json -Json $jsonA -SchemaFile $schemaPath -ErrorAction SilentlyContinue) 'cardA must satisfy audit-evidence-card.schema.json'
+    Assert-Check (Test-Json -Json $jsonB -SchemaFile $schemaPath -ErrorAction SilentlyContinue) 'cardB must satisfy audit-evidence-card.schema.json'
+    $schemaNoBasisObj = $jsonA | ConvertFrom-Json
+    $schemaNoBasisObj.findings[0].PSObject.Properties.Remove('basis')
+    $schemaNoBasisJson = $schemaNoBasisObj | ConvertTo-Json -Depth 6
+    Assert-Check (-not (Test-Json -Json $schemaNoBasisJson -SchemaFile $schemaPath -ErrorAction SilentlyContinue)) 'Schema allOf must reject CONFIRMED_RED without basis'
 
     # 1. 正例：领域中立多语言（Java + Python + PowerShell）+ 契约真源核验 + 自定义 AllowedRoles/RequiredRoles + 异构模型 + CONFIRMED_RED 全绿
     $okOut = (& pwsh -NoProfile -File $checkScript -FindingsDir $findingsDir -SourceRoot $srcRoot -AllowedRoles DOMAIN_A,DOMAIN_B -RequiredRoles DOMAIN_A,DOMAIN_B -RequireContractSources -RequireCrossModel -RequireConfirmedRedForFix 2>&1) | Out-String
@@ -139,7 +154,7 @@ try {
         Assert-Check ($LASTEXITCODE -ne 0 -and $cOut -match 'AUDIT_EVIDENCE_NON_CODE_LINE') "Comment line $($cc.File):$($cc.Line) must fail: $cOut"
     }
 
-    # 5. 反例：注释内伪造符号、大小写不匹配、裸关键字、路径穿越、超 Int32 行号、同模型、未证实 HIGH 均须拦截
+    # 5. 反例：注释内伪造符号、路径穿越、超 Int32 行号、同模型、未证实 HIGH 均须拦截
     $symOnlyComment = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
     $symOnlyComment.checks = @(@{ protocol = 'p'; checkPoint = 'c'; file = $javaRel; line = 8; symbol = 'hiddenCommentSymbol'; verdict = 'OK' })
     $f1 = Join-Path $tempRoot 'comment-sym.json'
@@ -176,7 +191,7 @@ try {
     $o5 = (& pwsh -NoProfile -File $checkScript -CardPath $f5 -SourceRoot $srcRoot -RequireConfirmedRedForFix 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $o5 -match 'AUDIT_EVIDENCE_UNPROVEN_HIGH_FINDING') "Unproven HIGH finding must fail under -RequireConfirmedRedForFix: $o5"
 
-    # 6. 反例：Contract-Before-Code 门禁（缺 contractSourcesRead、仅写 spec:none、伪造不存在契约路径、CONFIRMED_RED 缺 basis）均须拦截
+    # 6. 反例：Contract-Before-Code 边界全覆盖
     $noContractObj = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
     $noContractObj.PSObject.Properties.Remove('contractSourcesRead')
     $f6 = Join-Path $tempRoot 'no-contract.json'
@@ -198,12 +213,80 @@ try {
     $o8 = (& pwsh -NoProfile -File $checkScript -CardPath $f8 -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $o8 -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_NOT_FOUND') "Non-existent contract source must fail: $o8"
 
+    # 默认无开关模式下 CONFIRMED_RED 缺失 basis 也必须拦截（与 reproTest 同等强校验）
     $noBasisObj = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
     $noBasisObj.findings[0].PSObject.Properties.Remove('basis')
     $f9 = Join-Path $tempRoot 'no-basis.json'
     [IO.File]::WriteAllText($f9, ($noBasisObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    $o9 = (& pwsh -NoProfile -File $checkScript -CardPath $f9 -SourceRoot $srcRoot -RequireContractSources -RequireConfirmedRedForFix 2>&1) | Out-String
-    Assert-Check ($LASTEXITCODE -ne 0 -and $o9 -match 'AUDIT_EVIDENCE_MISSING_FINDING_BASIS') "CONFIRMED_RED without basis must fail under -RequireContractSources -RequireConfirmedRedForFix: $o9"
+    $o9 = (& pwsh -NoProfile -File $checkScript -CardPath $f9 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o9 -match 'AUDIT_EVIDENCE_MISSING_FINDING_BASIS') "CONFIRMED_RED without basis must always fail: $o9"
+
+    # 7. 反例：contractSourcesRead 路径穿越、非数组、空数组、重复路径、占位符、非字符串、源码冒充契约、禁用正则与 basis 类型/Trim 绕过
+    $travContractObj = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $travContractObj.contractSourcesRead = @('../outside.proto')
+    $f10 = Join-Path $tempRoot 'trav-contract.json'
+    [IO.File]::WriteAllText($f10, ($travContractObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o10 = (& pwsh -NoProfile -File $checkScript -CardPath $f10 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o10 -match 'AUDIT_EVIDENCE_PATH_TRAVERSAL') "Contract path traversal must fail: $o10"
+
+    $nonArrayJson = '{"schemaVersion":"1.0","feature":"OrderCheckout","auditorRole":"DOMAIN_B","contractSourcesRead":"proto/OrderMsg.proto","checks":[{"protocol":"p","checkPoint":"c","file":"scripts/worker.py","line":2,"symbol":"process_batch","verdict":"OK"}],"findings":[]}'
+    $f11 = Join-Path $tempRoot 'non-array-contract.json'
+    [IO.File]::WriteAllText($f11, $nonArrayJson, [Text.UTF8Encoding]::new($false))
+    $o11 = (& pwsh -NoProfile -File $checkScript -CardPath $f11 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o11 -match 'AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES') "Non-array contractSourcesRead must fail: $o11"
+
+    $emptyArrayJson = '{"schemaVersion":"1.0","feature":"OrderCheckout","auditorRole":"DOMAIN_B","contractSourcesRead":[],"checks":[{"protocol":"p","checkPoint":"c","file":"scripts/worker.py","line":2,"symbol":"process_batch","verdict":"OK"}],"findings":[]}'
+    $f12 = Join-Path $tempRoot 'empty-array-contract.json'
+    [IO.File]::WriteAllText($f12, $emptyArrayJson, [Text.UTF8Encoding]::new($false))
+    $o12 = (& pwsh -NoProfile -File $checkScript -CardPath $f12 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o12 -match 'AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES') "Empty contractSourcesRead[] must fail: $o12"
+
+    $dupContractObj = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $dupContractObj.contractSourcesRead = @($protoRel, $protoRel)
+    $f13 = Join-Path $tempRoot 'dup-contract.json'
+    [IO.File]::WriteAllText($f13, ($dupContractObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o13 = (& pwsh -NoProfile -File $checkScript -CardPath $f13 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o13 -match 'AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE') "Duplicate contractSourcesRead entry must fail: $o13"
+
+    $todoContractObj = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $todoContractObj.contractSourcesRead = @(' TODO ')
+    $f14 = Join-Path $tempRoot 'todo-contract.json'
+    [IO.File]::WriteAllText($f14, ($todoContractObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o14 = (& pwsh -NoProfile -File $checkScript -CardPath $f14 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o14 -match 'AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE') "Trimmed TODO placeholder in contractSourcesRead must fail: $o14"
+
+    $nonStrContractJson = '{"schemaVersion":"1.0","feature":"OrderCheckout","auditorRole":"DOMAIN_B","contractSourcesRead":[123],"checks":[{"protocol":"p","checkPoint":"c","file":"scripts/worker.py","line":2,"symbol":"process_batch","verdict":"OK"}],"findings":[]}'
+    $f15 = Join-Path $tempRoot 'nonstr-contract.json'
+    [IO.File]::WriteAllText($f15, $nonStrContractJson, [Text.UTF8Encoding]::new($false))
+    $o15 = (& pwsh -NoProfile -File $checkScript -CardPath $f15 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o15 -match 'AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE') "Non-string contractSourcesRead element must fail: $o15"
+
+    $sutAsContractObj = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $sutAsContractObj.contractSourcesRead = @($javaRel)
+    $f16 = Join-Path $tempRoot 'sut-as-contract.json'
+    [IO.File]::WriteAllText($f16, ($sutAsContractObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o16 = (& pwsh -NoProfile -File $checkScript -CardPath $f16 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o16 -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_IS_SUT_CODE') "Using audited SUT source file as contract source must fail: $o16"
+
+    $forbiddenImplObj = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $forbiddenImplObj.contractSourcesRead = @($otherJavaRel)
+    $f17 = Join-Path $tempRoot 'forbidden-impl-contract.json'
+    [IO.File]::WriteAllText($f17, ($forbiddenImplObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o17 = (& pwsh -NoProfile -File $checkScript -CardPath $f17 -SourceRoot $srcRoot -ForbiddenContractSourcePatterns '(?i)(?:^|/)src/main/java/.*\.java$' 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o17 -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN') "Forbidden implementation pattern in contractSourcesRead must fail: $o17"
+
+    $todoBasisObj = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $todoBasisObj.findings[0].basis = ' TODO: fill later '
+    $f18 = Join-Path $tempRoot 'todo-basis.json'
+    [IO.File]::WriteAllText($f18, ($todoBasisObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o18 = (& pwsh -NoProfile -File $checkScript -CardPath $f18 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o18 -match 'AUDIT_EVIDENCE_INVALID_BASIS') "Whitespace-padded TODO basis must fail: $o18"
+
+    $nonStrBasisJson = '{"schemaVersion":"1.0","feature":"OrderCheckout","auditorRole":"DOMAIN_A","contractSourcesRead":["proto/OrderMsg.proto"],"checks":[{"protocol":"POST /orders","checkPoint":"amount validation","file":"src/service/OrderService.java","line":9,"symbol":"validateAmount","verdict":"OK"}],"findings":[{"id":"F-01","severity":"HIGH","file":"src/service/OrderService.java","line":9,"basis":true,"summary":"bad","proofStatus":"CONFIRMED_RED","reproTest":"OrderServiceTest#t"}]}'
+    $f19 = Join-Path $tempRoot 'nonstr-basis.json'
+    [IO.File]::WriteAllText($f19, $nonStrBasisJson, [Text.UTF8Encoding]::new($false))
+    $o19 = (& pwsh -NoProfile -File $checkScript -CardPath $f19 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o19 -match 'AUDIT_EVIDENCE_INVALID_BASIS') "Non-string basis must fail: $o19"
 
     Write-Output 'L1_AUDIT_EVIDENCE_TESTS_PASS'
 } finally {

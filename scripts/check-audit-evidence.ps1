@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     领域中立的反证式审计证据卡（Proof-Carrying Audit）静态硬校验门禁（L1 通用底座）。
@@ -6,8 +6,8 @@
     核验正交窄域只读审计角色产出的 audit-evidence-card-*.json：
     1. 强校验 JSON 结构、角色标识符（支持 -AllowedRoles 白名单与 -RequiredRoles 必齐集合）、非空且无重复 checks[]（防敷衍 PASS）与合法 findings[]；
     2. 逐条核验 file 路径在源码根内物理存在（防路径穿越）、line 为真实非空非注释代码行（完整跟踪 C-family /*...*/、PowerShell 块/行注释与 Python/Shell # 行注释状态）、symbol 为大小写敏感的合法代码标识符且真实存在于去注释后的源码中；
-    3. 核验 contractSourcesRead[] 契约/协议真源路径在源码根内物理存在（支持 -RequireContractSources 强制先读需求/设计/协议注释再审代码）与 finding.basis 合法性（防伪 CONFIRMED_RED）；
-    4. 核验 CONFIRMED_RED 项必须附具体非空 reproTest，findings 若声明 symbol 亦执行存在性校验；
+    3. 核验 contractSourcesRead[] 契约/协议真源路径类型、去重、无占位符、物理存在且不得与被审源码文件重合（支持 -RequireContractSources 与 -ForbiddenContractSourcePatterns）；
+    4. 核验 CONFIRMED_RED 项无条件必须附具体非空 reproTest 与权威依据 basis（防伪 CONFIRMED_RED），findings 若声明 symbol 亦执行存在性校验；
     5. 支持 -RequireCrossModel（强制审计与编码模型异构）与 -RequireConfirmedRedForFix（阻止未跑出 RED 复现的 HIGH 级猜测项直接触发改码）。
 #>
 [CmdletBinding()]
@@ -18,6 +18,7 @@ param(
     [string]$SourceRoot = '',
     [string[]]$AllowedRoles = @(),
     [string[]]$RequiredRoles = @(),
+    [string[]]$ForbiddenContractSourcePatterns = @(),
     [switch]$RequireCrossModel,
     [switch]$RequireConfirmedRedForFix,
     [switch]$RequireContractSources
@@ -74,6 +75,13 @@ foreach ($kw in @(
 }
 
 $sourceViewCache = @{}
+
+function Test-IsPlaceholderText([string]$Trimmed) {
+    if ([string]::IsNullOrWhiteSpace($Trimmed)) { return $true }
+    if ($Trimmed -match 'TODO_AUDIT_') { return $true }
+    if ($Trimmed -match '(?i)^TODO(?:\b|$|:)') { return $true }
+    return $false
+}
 
 function Build-SourceCodeView([string]$FullPath) {
     $rawLines = [IO.File]::ReadAllLines($FullPath, [Text.Encoding]::UTF8)
@@ -205,14 +213,19 @@ function Build-SourceCodeView([string]$FullPath) {
     }
 
     return [pscustomobject]@{
+        FullPath  = $FullPath
         RawLines  = $rawLines
         CodeLines = $codeLines
         CodeText  = ($codeLines -join "`n")
     }
 }
 
-function Get-ValidatedSourceView([string]$RelFile, [string]$CardFile) {
-    if ([string]::IsNullOrWhiteSpace($RelFile) -or $RelFile -match 'TODO_AUDIT_') {
+function Get-ValidatedSourceView([object]$RelFileObj, [string]$CardFile) {
+    if ($null -eq $RelFileObj -or $RelFileObj -isnot [string]) {
+        throw "AUDIT_EVIDENCE_INVALID_FILE: File path must be a non-empty string in $CardFile"
+    }
+    $RelFile = $RelFileObj.Trim()
+    if (Test-IsPlaceholderText $RelFile) {
         throw "AUDIT_EVIDENCE_INVALID_FILE: Empty or placeholder file path '$RelFile' in $CardFile"
     }
     if ([IO.Path]::IsPathRooted($RelFile) -or $RelFile -match '(^|[\\/])\.\.([\\/]|$)') {
@@ -231,24 +244,31 @@ function Get-ValidatedSourceView([string]$RelFile, [string]$CardFile) {
     return $sourceViewCache[$fullPath]
 }
 
-function Assert-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
+function Resolve-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
+    $resolvedRealPaths = [System.Collections.Generic.List[string]]::new()
     $hasProp = ($null -ne $Parsed.PSObject.Properties['contractSourcesRead'])
     if (-not $hasProp) {
         if ($RequireContractSources.IsPresent) {
             throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] is required under -RequireContractSources in $CardFile"
         }
-        return
+        return $resolvedRealPaths
     }
-    if (-not ($Parsed.contractSourcesRead -is [array]) -or $Parsed.contractSourcesRead.Count -eq 0) {
+    if ($null -eq $Parsed.contractSourcesRead -or -not ($Parsed.contractSourcesRead -is [array]) -or $Parsed.contractSourcesRead.Count -eq 0) {
         throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] must be a non-empty array of read spec/contract/interface files in $CardFile"
     }
-    $realFileCount = 0
+    $seenEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $Parsed.contractSourcesRead) {
-        $raw = [string]$entry
-        if ([string]::IsNullOrWhiteSpace($raw) -or $raw -match 'TODO_AUDIT_|^TODO$') {
-            throw "AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE: Empty or placeholder contract source '$raw' in $CardFile"
+        if ($null -eq $entry -or $entry -isnot [string]) {
+            throw "AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE: Every entry in contractSourcesRead[] must be a string in $CardFile"
         }
-        $trimmed = $raw.Trim()
+        $trimmed = $entry.Trim()
+        if (Test-IsPlaceholderText $trimmed) {
+            throw "AUDIT_EVIDENCE_INVALID_CONTRACT_SOURCE: Empty or placeholder contract source '$entry' in $CardFile"
+        }
+        $normEntry = $trimmed.Replace('\', '/')
+        if (-not $seenEntries.Add($normEntry)) {
+            throw "AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE: Duplicate contract source '$normEntry' in $CardFile"
+        }
         if ($trimmed -ieq 'spec:none') {
             continue
         }
@@ -262,11 +282,17 @@ function Assert-ContractSourcesRead([psobject]$Parsed, [string]$CardFile) {
         if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
             throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_NOT_FOUND: Contract/interface file '$trimmed' does not exist under '$effectiveSourceRoot' (card: $CardFile)"
         }
-        $realFileCount++
+        foreach ($forbiddenPat in $ForbiddenContractSourcePatterns) {
+            if (-not [string]::IsNullOrWhiteSpace($forbiddenPat) -and $normEntry -match $forbiddenPat) {
+                throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN: Contract source '$normEntry' matches forbidden implementation pattern '$forbiddenPat' in $CardFile"
+            }
+        }
+        $resolvedRealPaths.Add($fullPath)
     }
-    if ($realFileCount -eq 0) {
+    if ($resolvedRealPaths.Count -eq 0) {
         throw "AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES: contractSourcesRead[] must include at least one existing spec or interface/protocol file in $CardFile"
     }
+    return $resolvedRealPaths
 }
 
 function Assert-RealCodeLine([psobject]$SourceView, [object]$LineObj, [string]$RelFile, [string]$CardFile) {
@@ -286,11 +312,14 @@ function Assert-RealCodeLine([psobject]$SourceView, [object]$LineObj, [string]$R
     }
 }
 
-function Assert-SymbolExistsInSource([psobject]$SourceView, [string]$Symbol, [string]$RelFile, [string]$CardFile) {
-    if ([string]::IsNullOrWhiteSpace($Symbol) -or $Symbol -match 'TODO_AUDIT_|^TODO$') {
-        throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Empty or placeholder symbol '$Symbol' for '$RelFile' in $CardFile"
+function Assert-SymbolExistsInSource([psobject]$SourceView, [object]$SymbolObj, [string]$RelFile, [string]$CardFile) {
+    if ($null -eq $SymbolObj -or $SymbolObj -isnot [string]) {
+        throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Symbol must be a non-empty string for '$RelFile' in $CardFile"
     }
-    $trimmed = $Symbol.Trim()
+    $trimmed = $SymbolObj.Trim()
+    if (Test-IsPlaceholderText $trimmed) {
+        throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Empty or placeholder symbol '$SymbolObj' for '$RelFile' in $CardFile"
+    }
     if ($trimmed -notmatch '^[A-Za-z_$][A-Za-z0-9_$.#-]*$') {
         throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Symbol '$trimmed' is not a valid code identifier for '$RelFile' in $CardFile"
     }
@@ -384,15 +413,15 @@ foreach ($cardFile in $cards) {
         throw "AUDIT_EVIDENCE_DUPLICATE_ROLE: Duplicate auditorRole '$role' across cards (detected in $cardFile)"
     }
 
-    Assert-ContractSourcesRead -Parsed $parsed -CardFile $cardFile
+    $contractFullPaths = Resolve-ContractSourcesRead -Parsed $parsed -CardFile $cardFile
 
     $auditorModel = [string]$parsed.auditorModel
     $implementerModel = [string]$parsed.implementerModel
     if ($RequireCrossModel.IsPresent) {
-        if ([string]::IsNullOrWhiteSpace($auditorModel) -or $auditorModel -match 'TODO_AUDIT_') {
+        if ($null -eq $parsed.auditorModel -or $parsed.auditorModel -isnot [string] -or (Test-IsPlaceholderText $auditorModel.Trim())) {
             throw "AUDIT_EVIDENCE_MISSING_AUDITOR_MODEL: auditorModel is required under -RequireCrossModel in $cardFile"
         }
-        if ([string]::IsNullOrWhiteSpace($implementerModel) -or $implementerModel -match 'TODO_AUDIT_') {
+        if ($null -eq $parsed.implementerModel -or $parsed.implementerModel -isnot [string] -or (Test-IsPlaceholderText $implementerModel.Trim())) {
             throw "AUDIT_EVIDENCE_MISSING_IMPLEMENTER_MODEL: implementerModel is required under -RequireCrossModel in $cardFile"
         }
         if ($auditorModel.Trim() -ieq $implementerModel.Trim()) {
@@ -403,25 +432,27 @@ foreach ($cardFile in $cards) {
     if ($null -eq $parsed.PSObject.Properties['checks'] -or -not ($parsed.checks -is [array]) -or $parsed.checks.Count -eq 0) {
         throw "AUDIT_EVIDENCE_EMPTY_CHECKS: checks[] must be a non-empty array of verified code locations in $cardFile"
     }
+    $auditedSourceFullPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $seenCheckKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($chk in $parsed.checks) {
-        if ([string]::IsNullOrWhiteSpace([string]$chk.protocol) -or [string]$chk.protocol -match 'TODO_AUDIT_') {
+        if ($null -eq $chk.protocol -or $chk.protocol -isnot [string] -or (Test-IsPlaceholderText $chk.protocol.Trim())) {
             throw "AUDIT_EVIDENCE_INVALID_CHECK_PROTOCOL: check.protocol must be non-empty concrete entry name in $cardFile"
         }
-        if ([string]::IsNullOrWhiteSpace([string]$chk.checkPoint) -or [string]$chk.checkPoint -match 'TODO_AUDIT_') {
+        if ($null -eq $chk.checkPoint -or $chk.checkPoint -isnot [string] -or (Test-IsPlaceholderText $chk.checkPoint.Trim())) {
             throw "AUDIT_EVIDENCE_INVALID_CHECK_POINT: check.checkPoint must be non-empty in $cardFile"
         }
         $verdict = [string]$chk.verdict
         if ($verdict -notin @('OK', 'RISK')) {
             throw "AUDIT_EVIDENCE_INVALID_VERDICT: check.verdict '$verdict' must be 'OK' or 'RISK' in $cardFile"
         }
-        $chkKey = "{0}|{1}|{2}|{3}|{4}" -f ([string]$chk.protocol).Trim(), ([string]$chk.checkPoint).Trim(), ([string]$chk.file).Trim().Replace('\', '/'), [string]$chk.line, ([string]$chk.symbol).Trim()
+        $srcView = Get-ValidatedSourceView -RelFileObj $chk.file -CardFile $cardFile
+        [void]$auditedSourceFullPaths.Add($srcView.FullPath)
+        Assert-RealCodeLine -SourceView $srcView -LineObj $chk.line -RelFile ([string]$chk.file) -CardFile $cardFile
+        Assert-SymbolExistsInSource -SourceView $srcView -SymbolObj $chk.symbol -RelFile ([string]$chk.file) -CardFile $cardFile
+        $chkKey = "{0}|{1}|{2}|{3}|{4}" -f $chk.protocol.Trim(), $chk.checkPoint.Trim(), $chk.file.Trim().Replace('\', '/'), [string]$chk.line, $chk.symbol.Trim()
         if (-not $seenCheckKeys.Add($chkKey)) {
             throw "AUDIT_EVIDENCE_DUPLICATE_CHECK: Duplicate check entry '$chkKey' in $cardFile"
         }
-        $srcView = Get-ValidatedSourceView -RelFile ([string]$chk.file) -CardFile $cardFile
-        Assert-RealCodeLine -SourceView $srcView -LineObj $chk.line -RelFile ([string]$chk.file) -CardFile $cardFile
-        Assert-SymbolExistsInSource -SourceView $srcView -Symbol ([string]$chk.symbol) -RelFile ([string]$chk.file) -CardFile $cardFile
         $totalChecks++
     }
 
@@ -430,10 +461,10 @@ foreach ($cardFile in $cards) {
     }
     $seenFindingIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($fd in $parsed.findings) {
-        $fid = [string]$fd.id
-        if ([string]::IsNullOrWhiteSpace($fid) -or $fid -match 'TODO_AUDIT_') {
-            throw "AUDIT_EVIDENCE_INVALID_FINDING_ID: finding.id must be non-empty in $cardFile"
+        if ($null -eq $fd.id -or $fd.id -isnot [string] -or (Test-IsPlaceholderText $fd.id.Trim())) {
+            throw "AUDIT_EVIDENCE_INVALID_FINDING_ID: finding.id must be non-empty string in $cardFile"
         }
+        $fid = $fd.id.Trim()
         if (-not $seenFindingIds.Add($fid)) {
             throw "AUDIT_EVIDENCE_DUPLICATE_FINDING_ID: Duplicate finding.id '$fid' in $cardFile"
         }
@@ -441,25 +472,30 @@ foreach ($cardFile in $cards) {
         if ($sev -notin @('HIGH', 'MEDIUM', 'LOW')) {
             throw "AUDIT_EVIDENCE_INVALID_SEVERITY: finding '$fid' severity '$sev' must be HIGH, MEDIUM, or LOW in $cardFile"
         }
-        if ([string]::IsNullOrWhiteSpace([string]$fd.summary) -or [string]$fd.summary -match 'TODO_AUDIT_') {
-            throw "AUDIT_EVIDENCE_INVALID_SUMMARY: finding '$fid' summary must be non-empty in $cardFile"
+        if ($null -eq $fd.summary -or $fd.summary -isnot [string] -or (Test-IsPlaceholderText $fd.summary.Trim())) {
+            throw "AUDIT_EVIDENCE_INVALID_SUMMARY: finding '$fid' summary must be non-empty string in $cardFile"
         }
         $hasBasis = ($null -ne $fd.PSObject.Properties['basis'])
-        $basisStr = if ($hasBasis) { [string]$fd.basis } else { '' }
-        if ($hasBasis -and ([string]::IsNullOrWhiteSpace($basisStr) -or $basisStr -match 'TODO_AUDIT_|^TODO$')) {
-            throw "AUDIT_EVIDENCE_INVALID_BASIS: finding '$fid' basis must be concrete safety invariant or contract clause in $cardFile"
+        $basisTrimmed = ''
+        if ($hasBasis) {
+            if ($null -eq $fd.basis -or $fd.basis -isnot [string]) {
+                throw "AUDIT_EVIDENCE_INVALID_BASIS: finding '$fid' basis must be a non-empty string in $cardFile"
+            }
+            $basisTrimmed = $fd.basis.Trim()
+            if (Test-IsPlaceholderText $basisTrimmed) {
+                throw "AUDIT_EVIDENCE_INVALID_BASIS: finding '$fid' basis must be concrete safety invariant or contract clause in $cardFile"
+            }
         }
         $proofStatus = [string]$fd.proofStatus
         if ($proofStatus -notin @('UNPROVEN_OBSERVATION', 'CONFIRMED_RED')) {
             throw "AUDIT_EVIDENCE_INVALID_PROOF_STATUS: finding '$fid' proofStatus '$proofStatus' must be UNPROVEN_OBSERVATION or CONFIRMED_RED in $cardFile"
         }
-        $reproTest = [string]$fd.reproTest
         if ($proofStatus -eq 'CONFIRMED_RED') {
-            if ([string]::IsNullOrWhiteSpace($reproTest) -or $reproTest -match 'TODO_AUDIT_|^TODO$') {
+            if ($null -eq $fd.reproTest -or $fd.reproTest -isnot [string] -or (Test-IsPlaceholderText $fd.reproTest.Trim())) {
                 throw "AUDIT_EVIDENCE_MISSING_REPRO_TEST: CONFIRMED_RED finding '$fid' must provide concrete reproTest in $cardFile"
             }
-            if ($RequireContractSources.IsPresent -and $RequireConfirmedRedForFix.IsPresent -and [string]::IsNullOrWhiteSpace($basisStr)) {
-                throw "AUDIT_EVIDENCE_MISSING_FINDING_BASIS: CONFIRMED_RED finding '$fid' must specify basis (safety invariant or contract clause) under -RequireContractSources -RequireConfirmedRedForFix in $cardFile"
+            if ([string]::IsNullOrWhiteSpace($basisTrimmed)) {
+                throw "AUDIT_EVIDENCE_MISSING_FINDING_BASIS: CONFIRMED_RED finding '$fid' must specify basis (safety invariant or contract clause) in $cardFile"
             }
             $confirmedRedCount++
         } elseif ($sev -eq 'HIGH') {
@@ -468,12 +504,25 @@ foreach ($cardFile in $cards) {
                 throw "AUDIT_EVIDENCE_UNPROVEN_HIGH_FINDING: HIGH finding '$fid' is still UNPROVEN_OBSERVATION; reproduce a real RED test before editing production source ($cardFile)"
             }
         }
-        $fdView = Get-ValidatedSourceView -RelFile ([string]$fd.file) -CardFile $cardFile
+        $fdView = Get-ValidatedSourceView -RelFileObj $fd.file -CardFile $cardFile
+        [void]$auditedSourceFullPaths.Add($fdView.FullPath)
         Assert-RealCodeLine -SourceView $fdView -LineObj $fd.line -RelFile ([string]$fd.file) -CardFile $cardFile
-        if ($null -ne $fd.PSObject.Properties['symbol'] -and -not [string]::IsNullOrWhiteSpace([string]$fd.symbol)) {
-            Assert-SymbolExistsInSource -SourceView $fdView -Symbol ([string]$fd.symbol) -RelFile ([string]$fd.file) -CardFile $cardFile
+        if ($null -ne $fd.PSObject.Properties['symbol'] -and $null -ne $fd.symbol) {
+            if ($fd.symbol -isnot [string]) {
+                throw "AUDIT_EVIDENCE_INVALID_SYMBOL: finding '$fid' symbol must be a string in $cardFile"
+            }
+            if (-not [string]::IsNullOrWhiteSpace($fd.symbol)) {
+                Assert-SymbolExistsInSource -SourceView $fdView -SymbolObj $fd.symbol -RelFile ([string]$fd.file) -CardFile $cardFile
+            }
         }
         $totalFindings++
+    }
+
+    foreach ($cfp in $contractFullPaths) {
+        if ($auditedSourceFullPaths.Contains($cfp)) {
+            $relDup = [IO.Path]::GetRelativePath($effectiveSourceRoot, $cfp).Replace('\', '/')
+            throw "AUDIT_EVIDENCE_CONTRACT_SOURCE_IS_SUT_CODE: Contract source '$relDup' duplicates an audited source file in checks[]/findings[] (cannot use SUT code as contract source) in $cardFile"
+        }
     }
 }
 

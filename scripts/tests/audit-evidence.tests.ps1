@@ -351,6 +351,63 @@ try {
     $o27 = (& pwsh -NoProfile -File $checkScript -CardPath $f27 -SourceRoot $srcRoot -RequireContractSources 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $o27 -match 'AUDIT_EVIDENCE_CHECK_PASS') "Legitimate path 'todo/todo-list.proto' must not be rejected as placeholder: $o27"
 
+    # 9. Round 2 上游回传加固（D5-MED-06 + #13）：字符串内伪符号、多行文本块/here-string、限定符号伪造宿主类、RISK verdict 与 findings[] 非空联动
+    $lexJavaRel = 'src/service/LexService.java'
+    $lexJavaFull = Join-Path $srcRoot $lexJavaRel
+    [IO.File]::WriteAllLines($lexJavaFull, @(
+        'public class LexService {'               # 1
+        '    String msg = "fakeStringSymbol";'    # 2
+        '    String block = """'                  # 3
+        '        /* not a block comment */'       # 4
+        '        fakeBlockStringSymbol'           # 5
+        '        """;'                            # 6
+        '    public void realAction() {}'         # 7
+        '}'                                       # 8
+    ), [Text.UTF8Encoding]::new($false))
+
+    $fakeStrSym = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $fakeStrSym.checks = @(@{ protocol = 'p'; checkPoint = 'c'; file = $lexJavaRel; line = 2; symbol = 'fakeStringSymbol'; verdict = 'OK' })
+    $f28 = Join-Path $tempRoot 'fake-str-sym.json'
+    [IO.File]::WriteAllText($f28, ($fakeStrSym | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o28 = (& pwsh -NoProfile -File $checkScript -CardPath $f28 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o28 -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Symbol appearing only inside string literal must fail: $o28"
+
+    $fakeBlockSym = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $fakeBlockSym.checks = @(@{ protocol = 'p'; checkPoint = 'c'; file = $lexJavaRel; line = 7; symbol = 'fakeBlockStringSymbol'; verdict = 'OK' })
+    $f29 = Join-Path $tempRoot 'fake-block-sym.json'
+    [IO.File]::WriteAllText($f29, ($fakeBlockSym | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o29 = (& pwsh -NoProfile -File $checkScript -CardPath $f29 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o29 -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Symbol appearing only inside Java text block must fail: $o29"
+
+    $realAfterBlock = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $realAfterBlock.checks = @(@{ protocol = 'p'; checkPoint = 'c'; file = $lexJavaRel; line = 7; symbol = 'LexService#realAction'; verdict = 'OK' })
+    $f30 = Join-Path $tempRoot 'real-after-block.json'
+    [IO.File]::WriteAllText($f30, ($realAfterBlock | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o30 = (& pwsh -NoProfile -File $checkScript -CardPath $f30 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $o30 -match 'AUDIT_EVIDENCE_CHECK_PASS') "Valid qualified symbol after Java text block should pass: $o30"
+
+    $fakeOwnerSym = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $fakeOwnerSym.checks = @(@{ protocol = 'p'; checkPoint = 'c'; file = $lexJavaRel; line = 7; symbol = 'GhostClass#realAction'; verdict = 'OK' })
+    $f31 = Join-Path $tempRoot 'fake-owner-sym.json'
+    [IO.File]::WriteAllText($f31, ($fakeOwnerSym | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o31 = (& pwsh -NoProfile -File $checkScript -CardPath $f31 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o31 -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Qualified symbol with non-existent owner class must fail: $o31"
+
+    $riskNoFindings = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $riskNoFindings.checks = @(@{ protocol = 'p'; checkPoint = 'c'; file = $lexJavaRel; line = 7; symbol = 'realAction'; verdict = 'RISK' })
+    $riskNoFindings.findings = @()
+    $f32 = Join-Path $tempRoot 'risk-no-findings.json'
+    [IO.File]::WriteAllText($f32, ($riskNoFindings | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o32 = (& pwsh -NoProfile -File $checkScript -CardPath $f32 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $o32 -match 'AUDIT_EVIDENCE_RISK_WITHOUT_FINDINGS') "RISK verdict with empty findings[] must fail: $o32"
+
+    $riskWithFinding = $cardA | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $riskWithFinding.checks[0].verdict = 'RISK'
+    $f33 = Join-Path $tempRoot 'risk-with-finding.json'
+    [IO.File]::WriteAllText($f33, ($riskWithFinding | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o33 = (& pwsh -NoProfile -File $checkScript -CardPath $f33 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $o33 -match 'AUDIT_EVIDENCE_CHECK_PASS') "RISK verdict backed by non-empty findings[] should pass: $o33"
+
     Write-Output 'L1_AUDIT_EVIDENCE_TESTS_PASS'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

@@ -88,9 +88,15 @@ function Build-SourceCodeView([string]$FullPath) {
     $ext = [IO.Path]::GetExtension($FullPath).ToLowerInvariant()
     $isPowerShell = ($ext -in @('.ps1', '.psm1', '.psd1'))
     $isHashCommentLang = ($ext -in @('.py', '.sh', '.bash', '.zsh', '.rb', '.yaml', '.yml', '.toml'))
+    $isPython = ($ext -eq '.py')
     $codeLines = New-Object string[] $rawLines.Length
 
     $inBlockComment = $false
+    $inTripleDoubleQuote = $false
+    $inTripleSingleQuote = $false
+    $inPsHereDouble = $false
+    $inPsHereSingle = $false
+
     for ($row = 0; $row -lt $rawLines.Length; $row++) {
         $line = $rawLines[$row]
         $sb = [System.Text.StringBuilder]::new()
@@ -98,6 +104,27 @@ function Build-SourceCodeView([string]$FullPath) {
         $inDoubleQuote = $false
         $len = $line.Length
         $i = 0
+
+        # PowerShell 多行 here-string 结束标记必须位于行首（"@ 或 '@）
+        if ($inPsHereDouble) {
+            if ($line -match '^"@') {
+                $inPsHereDouble = $false
+                [void]$sb.Append('""')
+                $i = 2
+            } else {
+                $codeLines[$row] = if ([string]::IsNullOrWhiteSpace($line)) { '' } else { '""' }
+                continue
+            }
+        } elseif ($inPsHereSingle) {
+            if ($line -match "^'@") {
+                $inPsHereSingle = $false
+                [void]$sb.Append("''")
+                $i = 2
+            } else {
+                $codeLines[$row] = if ([string]::IsNullOrWhiteSpace($line)) { '' } else { "''" }
+                continue
+            }
+        }
 
         while ($i -lt $len) {
             if ($inBlockComment) {
@@ -118,25 +145,54 @@ function Build-SourceCodeView([string]$FullPath) {
                 continue
             }
 
+            if ($inTripleDoubleQuote) {
+                if ($line[$i] -eq '\' -and ($i + 1) -lt $len) {
+                    $i += 2
+                    continue
+                }
+                if ($line[$i] -eq '"' -and ($i + 2) -lt $len -and $line[$i + 1] -eq '"' -and $line[$i + 2] -eq '"') {
+                    $inTripleDoubleQuote = $false
+                    [void]$sb.Append('""')
+                    $i += 3
+                    continue
+                }
+                $i++
+                continue
+            }
+
+            if ($inTripleSingleQuote) {
+                if ($line[$i] -eq '\' -and ($i + 1) -lt $len) {
+                    $i += 2
+                    continue
+                }
+                if ($line[$i] -eq "'" -and ($i + 2) -lt $len -and $line[$i + 1] -eq "'" -and $line[$i + 2] -eq "'") {
+                    $inTripleSingleQuote = $false
+                    [void]$sb.Append("''")
+                    $i += 3
+                    continue
+                }
+                $i++
+                continue
+            }
+
             $ch = $line[$i]
             if ($inSingleQuote) {
-                [void]$sb.Append($ch)
                 if ($isPowerShell) {
                     if ($ch -eq "'") {
                         if (($i + 1) -lt $len -and $line[$i + 1] -eq "'") {
-                            [void]$sb.Append("'")
                             $i += 2
                             continue
                         }
+                        [void]$sb.Append("'")
                         $inSingleQuote = $false
                     }
                 } else {
                     if ($ch -eq '\' -and ($i + 1) -lt $len) {
-                        [void]$sb.Append($line[$i + 1])
                         $i += 2
                         continue
                     }
                     if ($ch -eq "'") {
+                        [void]$sb.Append("'")
                         $inSingleQuote = $false
                     }
                 }
@@ -145,23 +201,26 @@ function Build-SourceCodeView([string]$FullPath) {
             }
 
             if ($inDoubleQuote) {
-                [void]$sb.Append($ch)
                 if ($isPowerShell) {
                     if ($ch -eq '`' -and ($i + 1) -lt $len) {
-                        [void]$sb.Append($line[$i + 1])
                         $i += 2
                         continue
                     }
                     if ($ch -eq '"') {
+                        if (($i + 1) -lt $len -and $line[$i + 1] -eq '"') {
+                            $i += 2
+                            continue
+                        }
+                        [void]$sb.Append('"')
                         $inDoubleQuote = $false
                     }
                 } else {
                     if ($ch -eq '\' -and ($i + 1) -lt $len) {
-                        [void]$sb.Append($line[$i + 1])
                         $i += 2
                         continue
                     }
                     if ($ch -eq '"') {
+                        [void]$sb.Append('"')
                         $inDoubleQuote = $false
                     }
                 }
@@ -170,6 +229,16 @@ function Build-SourceCodeView([string]$FullPath) {
             }
 
             if ($isPowerShell) {
+                if ($ch -eq '@' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '"' -and ($i + 2 -eq $len -or $line.Substring($i + 2) -match '^\s*$')) {
+                    $inPsHereDouble = $true
+                    [void]$sb.Append('""')
+                    break
+                }
+                if ($ch -eq '@' -and ($i + 1) -lt $len -and $line[$i + 1] -eq "'" -and ($i + 2 -eq $len -or $line.Substring($i + 2) -match '^\s*$')) {
+                    $inPsHereSingle = $true
+                    [void]$sb.Append("''")
+                    break
+                }
                 if ($ch -eq '<' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '#') {
                     $inBlockComment = $true
                     $i += 2
@@ -193,6 +262,19 @@ function Build-SourceCodeView([string]$FullPath) {
                 }
             }
 
+            if (-not $isPowerShell -and $ch -eq '"' -and ($i + 2) -lt $len -and $line[$i + 1] -eq '"' -and $line[$i + 2] -eq '"') {
+                $inTripleDoubleQuote = $true
+                [void]$sb.Append('""')
+                $i += 3
+                continue
+            }
+            if ($isPython -and $ch -eq "'" -and ($i + 2) -lt $len -and $line[$i + 1] -eq "'" -and $line[$i + 2] -eq "'") {
+                $inTripleSingleQuote = $true
+                [void]$sb.Append("''")
+                $i += 3
+                continue
+            }
+
             if ($ch -eq "'") {
                 $inSingleQuote = $true
                 [void]$sb.Append($ch)
@@ -209,7 +291,11 @@ function Build-SourceCodeView([string]$FullPath) {
             [void]$sb.Append($ch)
             $i++
         }
-        $codeLines[$row] = $sb.ToString()
+        $lineResult = $sb.ToString()
+        if ([string]::IsNullOrWhiteSpace($lineResult) -and ($inTripleDoubleQuote -or $inTripleSingleQuote) -and -not [string]::IsNullOrWhiteSpace($line)) {
+            $lineResult = '""'
+        }
+        $codeLines[$row] = $lineResult
     }
 
     return [pscustomobject]@{
@@ -324,23 +410,40 @@ function Assert-SymbolExistsInSource([psobject]$SourceView, [object]$SymbolObj, 
     if (Test-IsPlaceholderText $trimmed) {
         throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Empty or placeholder symbol '$SymbolObj' for '$RelFile' in $CardFile"
     }
-    if ($trimmed -notmatch '^[A-Za-z_$][A-Za-z0-9_$.#-]*$') {
+    if ($trimmed -notmatch '^[A-Za-z_$][A-Za-z0-9_$.#-]*$' -or $trimmed -match '(^\.|\.$|\.\.)') {
         throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Symbol '$trimmed' is not a valid code identifier for '$RelFile' in $CardFile"
     }
-    $lookupToken = $trimmed
+    $tokensToVerify = [System.Collections.Generic.List[string]]::new()
     if ($trimmed.Contains('#')) {
-        $parts = $trimmed -split '#', 2
-        if ([string]::IsNullOrWhiteSpace($parts[0]) -or [string]::IsNullOrWhiteSpace($parts[1])) {
+        $allHashParts = $trimmed -split '#'
+        if ($allHashParts.Count -ne 2 -or [string]::IsNullOrWhiteSpace($allHashParts[0]) -or [string]::IsNullOrWhiteSpace($allHashParts[1])) {
             throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Malformed qualified symbol '$trimmed' for '$RelFile' in $CardFile"
         }
-        $lookupToken = $parts[1]
+        $ownerRaw = $allHashParts[0]
+        $memberRaw = $allHashParts[1]
+        if ($ownerRaw -match '(^\.|\.$|\.\.)' -or $memberRaw -match '(^\.|\.$|\.\.)') {
+            throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Malformed qualified symbol '$trimmed' for '$RelFile' in $CardFile"
+        }
+        $ownerLeaf = if ($ownerRaw.Contains('.')) { ($ownerRaw -split '\.')[-1] } else { $ownerRaw }
+        if ([string]::IsNullOrWhiteSpace($ownerLeaf) -or $forbiddenBareKeywords.Contains($ownerLeaf)) {
+            throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Invalid owner token '$ownerRaw' in symbol '$trimmed' in $CardFile"
+        }
+        if ($forbiddenBareKeywords.Contains($memberRaw)) {
+            throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Bare language keyword '$memberRaw' cannot be used as an audit symbol in $CardFile"
+        }
+        $tokensToVerify.Add($ownerLeaf)
+        $tokensToVerify.Add($memberRaw)
+    } else {
+        if ($forbiddenBareKeywords.Contains($trimmed)) {
+            throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Bare language keyword '$trimmed' cannot be used as an audit symbol in $CardFile"
+        }
+        $tokensToVerify.Add($trimmed)
     }
-    if ($forbiddenBareKeywords.Contains($lookupToken)) {
-        throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Bare language keyword '$lookupToken' cannot be used as an audit symbol in $CardFile"
-    }
-    $pattern = '(?<![A-Za-z0-9_$-])' + [regex]::Escape($lookupToken) + '(?![A-Za-z0-9_$-])'
-    if ($SourceView.CodeText -cnotmatch $pattern) {
-        throw "AUDIT_EVIDENCE_SYMBOL_NOT_FOUND: Symbol '$trimmed' (case-sensitive) not found in non-comment code of '$RelFile' (card: $CardFile)"
+    foreach ($lookupToken in $tokensToVerify) {
+        $pattern = '(?<![A-Za-z0-9_$-])' + [regex]::Escape($lookupToken) + '(?![A-Za-z0-9_$-])'
+        if ($SourceView.CodeText -cnotmatch $pattern) {
+            throw "AUDIT_EVIDENCE_SYMBOL_NOT_FOUND: Symbol '$trimmed' (token '$lookupToken', case-sensitive) not found in non-comment code of '$RelFile' (card: $CardFile)"
+        }
     }
 }
 
@@ -438,6 +541,7 @@ foreach ($cardFile in $cards) {
     }
     $auditedSourceFullPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $seenCheckKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $riskCheckCount = 0
     foreach ($chk in $parsed.checks) {
         if ($null -eq $chk.protocol -or $chk.protocol -isnot [string] -or (Test-IsPlaceholderText $chk.protocol.Trim())) {
             throw "AUDIT_EVIDENCE_INVALID_CHECK_PROTOCOL: check.protocol must be non-empty concrete entry name in $cardFile"
@@ -447,6 +551,9 @@ foreach ($cardFile in $cards) {
         }
         if ($null -eq $chk.verdict -or $chk.verdict -isnot [string] -or $chk.verdict -cnotin @('OK', 'RISK')) {
             throw "AUDIT_EVIDENCE_INVALID_VERDICT: check.verdict '$($chk.verdict)' must be 'OK' or 'RISK' in $cardFile"
+        }
+        if ($chk.verdict -ceq 'RISK') {
+            $riskCheckCount++
         }
         $srcView = Get-ValidatedSourceView -RelFileObj $chk.file -CardFile $cardFile
         [void]$auditedSourceFullPaths.Add($srcView.FullPath)
@@ -461,6 +568,9 @@ foreach ($cardFile in $cards) {
 
     if ($null -eq $parsed.PSObject.Properties['findings'] -or -not ($parsed.findings -is [array])) {
         throw "AUDIT_EVIDENCE_INVALID_FINDINGS: findings[] must be an array (may be empty) in $cardFile"
+    }
+    if ($riskCheckCount -gt 0 -and $parsed.findings.Count -eq 0) {
+        throw "AUDIT_EVIDENCE_RISK_WITHOUT_FINDINGS: Card declares $riskCheckCount RISK check(s) but findings[] is empty; every RISK verdict must be backed by at least one concrete finding in $cardFile"
     }
     $seenFindingIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($fd in $parsed.findings) {

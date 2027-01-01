@@ -439,8 +439,12 @@ function Assert-SymbolExistsInSource([psobject]$SourceView, [object]$SymbolObj, 
         }
         $tokensToVerify.Add($trimmed)
     }
+    $relExt = [IO.Path]::GetExtension($RelFile).ToLowerInvariant()
+    $hyphenIdentExts = @('.ps1', '.psm1', '.psd1', '.css', '.scss', '.yaml', '.yml', '.xml', '.html', '.htm', '.toml')
+    $fileAllowsHyphenIdent = $hyphenIdentExts -contains $relExt
     foreach ($lookupToken in $tokensToVerify) {
-        $pattern = '(?<![A-Za-z0-9_$-])' + [regex]::Escape($lookupToken) + '(?![A-Za-z0-9_$-])'
+        $boundaryClass = if ($fileAllowsHyphenIdent -or $lookupToken.Contains('-')) { '[A-Za-z0-9_$-]' } else { '[A-Za-z0-9_$]' }
+        $pattern = "(?<!$boundaryClass)" + [regex]::Escape($lookupToken) + "(?!$boundaryClass)"
         if ($SourceView.CodeText -cnotmatch $pattern) {
             throw "AUDIT_EVIDENCE_SYMBOL_NOT_FOUND: Symbol '$trimmed' (token '$lookupToken', case-sensitive) not found in non-comment code of '$RelFile' (card: $CardFile)"
         }
@@ -471,7 +475,7 @@ function Resolve-TargetCards {
         if ($Feature -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
             throw "AUDIT_EVIDENCE_INVALID_FEATURE: -Feature '$Feature' must be a single alphanumeric feature directory name"
         }
-        $dirToScan = Join-Path $hostRoot ".ai-specs/features/$Feature/findings"
+        $dirToScan = Join-Path $effectiveSourceRoot ".ai-specs/features/$Feature/findings"
     } elseif (-not [string]::IsNullOrWhiteSpace($env:AI_SOP_SPEC_DIR)) {
         $dirToScan = Join-Path $env:AI_SOP_SPEC_DIR 'findings'
     } else {

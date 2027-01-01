@@ -408,6 +408,34 @@ try {
     $o33 = (& pwsh -NoProfile -File $checkScript -CardPath $f33 -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $o33 -match 'AUDIT_EVIDENCE_CHECK_PASS') "RISK verdict backed by non-empty findings[] should pass: $o33"
 
+    # 10. Round 3 上游回传加固（D5-MED-04）：减号相邻符号与 -Feature 遵守 -SourceRoot
+    $opJavaRel = 'src/service/MinusOpService.java'
+    $opJavaFull = Join-Path $srcRoot $opJavaRel
+    [IO.File]::WriteAllLines($opJavaFull, @(
+        'public class MinusOpService {'     # 1
+        '    int remain(int quota) {'        # 2
+        '        return MAX_BUY-1 + --quota;' # 3
+        '    }'                              # 4
+        '}'                                  # 5
+    ), [Text.UTF8Encoding]::new($false))
+
+    $minusSymCard = $cardB | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $minusSymCard.checks = @(
+        @{ protocol = 'p'; checkPoint = 'c1'; file = $opJavaRel; line = 3; symbol = 'MAX_BUY'; verdict = 'OK' },
+        @{ protocol = 'p'; checkPoint = 'c2'; file = $opJavaRel; line = 3; symbol = 'quota'; verdict = 'OK' }
+    )
+    $f34 = Join-Path $tempRoot 'minus-adj-sym.json'
+    [IO.File]::WriteAllText($f34, ($minusSymCard | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o34 = (& pwsh -NoProfile -File $checkScript -CardPath $f34 -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $o34 -match 'AUDIT_EVIDENCE_CHECK_PASS') "Java symbol adjacent to '-' operator must be matched: $o34"
+
+    $featFindingsDir = Join-Path $srcRoot '.ai-specs/features/DemoRemoteFeat/findings'
+    New-Item -ItemType Directory -Path $featFindingsDir -Force | Out-Null
+    $featCardPath = Join-Path $featFindingsDir 'audit-evidence-card-demo.json'
+    [IO.File]::WriteAllText($featCardPath, ($minusSymCard | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $o35 = (& pwsh -NoProfile -File $checkScript -Feature 'DemoRemoteFeat' -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $o35 -match 'AUDIT_EVIDENCE_CHECK_PASS') "-Feature must resolve findings under -SourceRoot instead of script hostRoot: $o35"
+
     Write-Output 'L1_AUDIT_EVIDENCE_TESTS_PASS'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

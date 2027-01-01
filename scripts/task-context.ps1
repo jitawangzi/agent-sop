@@ -65,6 +65,20 @@ function Get-AiSopTaskSpecDigest {
         } else { $raw = ($raw -replace "`r`n", "`n").TrimEnd() }
         $parts += "${name}:$(Get-AiSopWorkflowSha256 $raw)"
     }
+    foreach ($subSpec in @(
+        @{ Dir = 'findings'; Filter = '*.json'; Prefix = 'findings' },
+        @{ Dir = 'models'; Filter = '*.qnt'; Prefix = 'models' }
+    )) {
+        $subDirPath = Join-Path $SpecDirectory $subSpec.Dir
+        if (-not (Test-Path -LiteralPath $subDirPath -PathType Container)) { continue }
+        $subFiles = @(Get-ChildItem -LiteralPath $subDirPath -Recurse -File -Filter $subSpec.Filter -ErrorAction SilentlyContinue |
+            Sort-Object { [IO.Path]::GetRelativePath($SpecDirectory, $_.FullName).Replace('\', '/') } -CaseSensitive)
+        foreach ($sf in $subFiles) {
+            $relSub = [IO.Path]::GetRelativePath($SpecDirectory, $sf.FullName).Replace('\', '/')
+            $subRaw = ([IO.File]::ReadAllText($sf.FullName) -replace "`r`n", "`n").TrimEnd()
+            $parts += "${relSub}:$(Get-AiSopWorkflowSha256 $subRaw)"
+        }
+    }
     $digest = Get-AiSopWorkflowSha256 ($parts -join "`n")
     if ($ValidationContext) { $ValidationContext.specDigests[$SpecDirectory]=@{value=$digest} }
     return $digest

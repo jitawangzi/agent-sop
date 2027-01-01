@@ -469,7 +469,27 @@ try {
     & $stateEntry -Operation ValidateTestCoverage -Path (Join-Path $spec '05_test_coverage.json') -TaskId 't4-default-batch' | Out-Null
     Assert ($LASTEXITCODE -eq 0) 'ValidateTestCoverage with coldReloadPatterns in verification-commands.json failed'
 
-    # 18. Legacy owner adoption via Resume inherits feature-state tier=T4 and emits T4_HOST_GATES
+    # 18. Round 3 (D5-HIGH-01): modifying findings/*.json or models/*.qnt after Task Run must invalidate specDigest for T4
+    Write-Artifact '.ai-workspace/specs/features/Example/findings/audit-evidence-card-a.json' '{"schemaVersion":"1.0","checks":[],"findings":[]}'
+    Write-Artifact '.ai-workspace/specs/features/Example/models/transfer.qnt' "module Transfer { var x: int`n action init = x' = 0`n action step = x' = x`n val InvOk = x >= 0 }"
+    Task Start 't4-spec-subfiles' @{ Tier = 'T4'; Objective = 'Verify findings and models participate in specDigest'; UserRequest = '按 T4 校验子目录凭证哈希' } | Out-Null
+    Task SetCaseScope 't4-spec-subfiles' @{ CaseIds = @('TC-01'); Reason = 'Cover TC-01' } | Out-Null
+    Task Run 't4-spec-subfiles' @{ Profile = 'build' } | Out-Null
+    Task Run 't4-spec-subfiles' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task Run 't4-spec-subfiles' @{ Profile = 'live_profile_default' } | Out-Null
+    Write-Artifact '.ai-workspace/specs/features/Example/findings/audit-evidence-card-a.json' '{"schemaVersion":"1.0","checks":[],"findings":[{"tampered":true}]}'
+    Fails { Task Complete 't4-spec-subfiles' } 'T4_REQUIRED_BATCH_STALE_SPEC|STALE_SPEC_EVIDENCE'
+    Task Run 't4-spec-subfiles' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task Run 't4-spec-subfiles' @{ Profile = 'live_profile_default' } | Out-Null
+    Write-Artifact '.ai-workspace/specs/features/Example/models/transfer.qnt' "module Transfer { var x: int`n action init = x' = 0`n action step = x' = x`n val InvOk = true }"
+    Fails { Task Complete 't4-spec-subfiles' } 'T4_REQUIRED_BATCH_STALE_SPEC|STALE_SPEC_EVIDENCE'
+    Task SetCaseScope 't4-spec-subfiles' @{ CaseIds = @('TC-01'); Reason = 'Re-confirm TC-01 after findings/models update' } | Out-Null
+    Task Run 't4-spec-subfiles' @{ Kind = 'test'; Batch = 'unit'; Executable = 'pwsh'; Arguments = @('-NoProfile','-Command','exit 0'); CaseIds = @('TC-01') } | Out-Null
+    Task Run 't4-spec-subfiles' @{ Profile = 'live_profile_default' } | Out-Null
+    $subfileComplete = (Task Complete 't4-spec-subfiles') | Out-String
+    Assert ($subfileComplete -match 'TASK_COMPLETED:Example/t4-spec-subfiles tier=T4 status=DONE') "Re-verified T4 task after findings/models change should complete: $subfileComplete"
+
+    # 19. Legacy owner adoption via Resume inherits feature-state tier=T4 and emits T4_HOST_GATES
     $legacySpec = Join-Path $workspace '.ai-workspace/specs/features/LegacyT4'
     [IO.Directory]::CreateDirectory($legacySpec) | Out-Null
     Copy-Item -LiteralPath (Join-Path $spec '01_server_rules.md') -Destination $legacySpec

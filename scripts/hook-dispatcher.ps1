@@ -1499,7 +1499,7 @@ function Add-AiSopHarnessSessionContext {
         [string]$WorkspacePath = $script:DispatcherWorkspaceRoot
     )
     $payload=ConvertFrom-AiSopJson $RawPayload
-    $sessionId=if ($payload.Contains('conversationId')) { $payload.conversationId } elseif ($payload.Contains('conversation_id')) { $payload.conversation_id } else { $payload.session_id }
+    $sessionId=if ($payload.Contains('conversationId')) { $payload.conversationId } elseif ($payload.Contains('conversation_id')) { $payload.conversation_id } elseif ($payload.Contains('sessionId')) { $payload.sessionId } else { $payload.session_id }
     if ($Result.Agent -ceq 'CLAUDE_CODE') { $sessionId=Get-AiSopClaudeExecutionSessionId -Payload $payload }
     if ($Result.Agent -ceq 'CODEX' -and $payload.Contains('agent_id')) { $sessionId=$payload.agent_id }
     if ($sessionId -isnot [string] -or $sessionId -notmatch '^[A-Za-z0-9._:-]+$') { return $Result.Envelope }
@@ -1582,6 +1582,7 @@ function Add-AiSopHarnessSessionContext {
         }
         switch ($Result.Agent) {
             { $_ -in @('CLAUDE_CODE','CODEX') } { $envelope.hookSpecificOutput.permissionDecisionReason+=" $denyMessage" }
+            'COPILOT' { $envelope.permissionDecisionReason+=" $denyMessage" }
             'CURSOR' {
                 $envelope.agent_message+=" $denyMessage"
                 # 部分客户端只向模型展示 user_message，两个通道都提供正常启动入口。
